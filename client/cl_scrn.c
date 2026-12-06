@@ -537,6 +537,7 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame )
 	if( cls.keyCatchers & KEYCATCH_UI && uivm )
 	{
 		VM_Call( uivm, UI_REFRESH, cls.realtime );
+		re.SetFull2DWindow();
 	}
 
 	// console draws next

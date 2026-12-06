@@ -304,11 +304,18 @@ static void SV_MapRestart_f( void )
 	sv.restarting = qtrue;
 
 	SV_RestartGameProgs();
+	if( SV_FGame_Active() )
+	{
+		SV_FGame_SpawnEntities( sv_mapname->string );
+	}
 
 	// run a few frames to allow everything to settle
 	for( i = 0; i < 3; i++ )
 	{
-		VM_Call( gvm, GAME_RUN_FRAME, svs.time );
+		if( SV_FGame_Active() )
+			SV_FGame_RunFrame( svs.time, 100 );
+		else
+			VM_Call( gvm, GAME_RUN_FRAME, svs.time );
 		svs.time += 100;
 	}
 
@@ -339,7 +346,10 @@ static void SV_MapRestart_f( void )
 		SV_AddServerCommand( client, "map_restart\n" );
 
 		// connect the client again, without the firstTime flag
-		denied = VM_ExplicitArgPtr( gvm, VM_Call( gvm, GAME_CLIENT_CONNECT, i, qfalse, isBot ));
+		if( SV_FGame_Active() )
+			denied = SV_FGame_ClientConnect( i, qfalse );
+		else
+			denied = VM_ExplicitArgPtr( gvm, VM_Call( gvm, GAME_CLIENT_CONNECT, i, qfalse, isBot ));
 		if( denied )
 		{
 			// this generally shouldn't happen, because the client
@@ -355,7 +365,10 @@ static void SV_MapRestart_f( void )
 	}
 
 	// run another frame to allow things to look at all the players
-	VM_Call( gvm, GAME_RUN_FRAME, svs.time );
+	if( SV_FGame_Active() )
+		SV_FGame_RunFrame( svs.time, 100 );
+	else
+		VM_Call( gvm, GAME_RUN_FRAME, svs.time );
 	svs.time += 100;
 }
 

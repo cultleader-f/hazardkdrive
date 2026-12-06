@@ -484,6 +484,10 @@ void SV_SpawnServer( char *server, qboolean killBots )
 
 	// load and spawn all other entities
 	SV_InitGameProgs();
+	if( SV_FGame_Active() )
+	{
+		SV_FGame_SpawnEntities( server );
+	}
 
 	// don't allow a map_restart if game is modified
 	sv_gametype->modified = qfalse;
@@ -491,7 +495,10 @@ void SV_SpawnServer( char *server, qboolean killBots )
 	// run a few frames to allow everything to settle
 	for( i = 0; i < 3; i++ )
 	{
-		VM_Call( gvm, GAME_RUN_FRAME, svs.time );
+		if( SV_FGame_Active() )
+			SV_FGame_RunFrame( svs.time, 100 );
+		else
+			VM_Call( gvm, GAME_RUN_FRAME, svs.time );
 		svs.time += 100;
 	}
 
@@ -520,7 +527,10 @@ void SV_SpawnServer( char *server, qboolean killBots )
 			}
 
 			// connect the client again
-			denied = VM_ExplicitArgPtr( gvm, VM_Call( gvm, GAME_CLIENT_CONNECT, i, qfalse, isBot )); // firstTime = qfalse
+			if( SV_FGame_Active() )
+				denied = SV_FGame_ClientConnect( i, qfalse );
+			else
+				denied = VM_ExplicitArgPtr( gvm, VM_Call( gvm, GAME_CLIENT_CONNECT, i, qfalse, isBot )); // firstTime = qfalse
 			if( denied )
 			{
 				// this generally shouldn't happen, because the client
@@ -549,14 +559,20 @@ void SV_SpawnServer( char *server, qboolean killBots )
 					client->deltaMessage = -1;
 					client->nextSnapshotTime = svs.time; // generate a snapshot immediately
 
-					VM_Call( gvm, GAME_CLIENT_BEGIN, i );
+					if( SV_FGame_Active() )
+						SV_FGame_ClientBegin( i );
+					else
+						VM_Call( gvm, GAME_CLIENT_BEGIN, i );
 				}
 			}
 		}
 	}
 
 	// run another frame to allow things to look at all the players
-	VM_Call( gvm, GAME_RUN_FRAME, svs.time );
+	if( SV_FGame_Active() )
+		SV_FGame_RunFrame( svs.time, 100 );
+	else
+		VM_Call( gvm, GAME_RUN_FRAME, svs.time );
 	svs.time += 100;
 
 	if( sv_pure->integer )

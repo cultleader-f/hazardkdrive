@@ -518,6 +518,11 @@ Called every time a map changes
 */
 void SV_ShutdownGameProgs( void )
 {
+	if( SV_FGame_Active() )
+	{
+		SV_FGame_ShutdownProgs();
+		return;
+	}
 	if( !gvm )
 	{
 		return;
@@ -564,6 +569,12 @@ Called on a map_restart, but not on a normal map change
 */
 void SV_RestartGameProgs( void )
 {
+	if( SV_FGame_Active() )
+	{
+		SV_FGame_ShutdownProgs();
+		SV_FGame_InitProgs();
+		return;
+	}
 	if( !gvm )
 	{
 		return;
@@ -589,6 +600,13 @@ Called on a normal map change, not on a map_restart
 */
 void SV_InitGameProgs( void )
 {
+	Com_Printf( "SV_InitGameProgs: sv_fgame=%d\n", SV_FGame_Enabled() ? 1 : 0 );
+	if( SV_FGame_Enabled() )
+	{
+		SV_FGame_InitProgs();
+		return;
+	}
+
 	// load the dll or bytecode
 	gvm = VM_Create( "qagame", SV_GameSystemCalls, Cvar_VariableValue( "vm_game" ));
 	if( !gvm )
@@ -611,6 +629,11 @@ qboolean SV_GameCommand( void )
 	if( sv.state != SS_GAME )
 	{
 		return qfalse;
+	}
+
+	if( SV_FGame_Active() )
+	{
+		return SV_FGame_ConsoleCommand();
 	}
 
 	return VM_Call( gvm, GAME_CONSOLE_COMMAND );

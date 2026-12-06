@@ -940,7 +940,10 @@ void SV_Frame( int msec )
 		svs.time += frameMsec;
 
 		// let everything in the world think and move
-		VM_Call( gvm, GAME_RUN_FRAME, svs.time );
+		if( SV_FGame_Active() )
+			SV_FGame_RunFrame( svs.time, frameMsec );
+		else
+			VM_Call( gvm, GAME_RUN_FRAME, svs.time );
 	}
 
 	if( com_speeds->integer )

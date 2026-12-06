@@ -332,7 +332,24 @@ sharedEntity_t *SV_GEntityForSvEntity( svEntity_t *svEnt );
 void SV_InitGameProgs( void );
 void SV_ShutdownGameProgs( void );
 void SV_RestartGameProgs( void );
+void SV_GameSendServerCommand( int clientNum, const char *text );
 qboolean SV_inPVS( const vec3_t p1, const vec3_t p2 );
+qboolean SV_inPVSIgnorePortals( const vec3_t p1, const vec3_t p2 );
+
+// sv_fgame.c (native GetGameApi bridge, enabled via sv_fgame 1)
+qboolean SV_FGame_Active( void );
+qboolean SV_FGame_Enabled( void );
+void SV_FGame_InitProgs( void );
+void SV_FGame_ShutdownProgs( void );
+void SV_FGame_SpawnEntities( const char *mapname );
+char *SV_FGame_ClientConnect( int clientNum, qboolean firstTime );
+void SV_FGame_ClientBegin( int clientNum );
+void SV_FGame_ClientUserinfoChanged( int clientNum );
+void SV_FGame_ClientDisconnect( int clientNum );
+void SV_FGame_ClientCommand( int clientNum );
+void SV_FGame_ClientThink( int clientNum, usercmd_t *cmd );
+void SV_FGame_RunFrame( int levelTime, int frameTime );
+qboolean SV_FGame_ConsoleCommand( void );
 
 // ============================================================
 //

@@ -478,12 +478,21 @@ gotnewcl:
 	Q_strncpyz( newcl->userinfo, userinfo, sizeof( newcl->userinfo ));
 
 	// get the game a chance to reject this connection or modify the userinfo
-	denied = (char *)VM_Call( gvm, GAME_CLIENT_CONNECT, clientNum, qtrue, qfalse ); // firstTime = qtrue
+	if( SV_FGame_Active() )
+	{
+		denied = SV_FGame_ClientConnect( clientNum, qtrue );
+	}
+	else
+	{
+		denied = (char *)VM_Call( gvm, GAME_CLIENT_CONNECT, clientNum, qtrue, qfalse ); // firstTime = qtrue
+		if( denied )
+		{
+			// we can't just use VM_ArgPtr, because that is only valid inside a VM_Call
+			denied = VM_ExplicitArgPtr( gvm, (int)denied );
+		}
+	}
 	if( denied )
 	{
-		// we can't just use VM_ArgPtr, because that is only valid inside a VM_Call
-		denied = VM_ExplicitArgPtr( gvm, (int)denied );
-
 		NET_OutOfBandPrint( NS_SERVER, from, "print\n%s\n", denied );
 		Com_DPrintf( "Game rejected a connection: %s.\n", denied );
 		return;
@@ -573,7 +582,10 @@ void SV_DropClient( client_t *drop, const char *reason )
 
 	// call the prog function for removing a client
 	// this will remove the body, among other things
-	VM_Call( gvm, GAME_CLIENT_DISCONNECT, drop - svs.clients );
+	if( SV_FGame_Active() )
+		SV_FGame_ClientDisconnect( drop - svs.clients );
+	else
+		VM_Call( gvm, GAME_CLIENT_DISCONNECT, drop - svs.clients );
 
 	// add the disconnect command
 	SV_SendServerCommand( drop, "disconnect \"%s\"", reason );
@@ -702,7 +714,10 @@ void SV_ClientEnterWorld( client_t *client, usercmd_t *cmd )
 	client->lastUsercmd = *cmd;
 
 	// call the game begin function
-	VM_Call( gvm, GAME_CLIENT_BEGIN, client - svs.clients );
+	if( SV_FGame_Active() )
+		SV_FGame_ClientBegin( client - svs.clients );
+	else
+		VM_Call( gvm, GAME_CLIENT_BEGIN, client - svs.clients );
 }
 
 /*
@@ -1334,7 +1349,10 @@ static void SV_UpdateUserinfo_f( client_t *cl )
 
 	SV_UserinfoChanged( cl );
 	// call prog code to allow overrides
-	VM_Call( gvm, GAME_CLIENT_USERINFO_CHANGED, cl - svs.clients );
+	if( SV_FGame_Active() )
+		SV_FGame_ClientUserinfoChanged( cl - svs.clients );
+	else
+		VM_Call( gvm, GAME_CLIENT_USERINFO_CHANGED, cl - svs.clients );
 }
 
 typedef struct
@@ -1386,7 +1404,10 @@ void SV_ExecuteClientCommand( client_t *cl, const char *s, qboolean clientOK )
 		// pass unknown strings to the game
 		if( !u->name && sv.state == SS_GAME )
 		{
-			VM_Call( gvm, GAME_CLIENT_COMMAND, cl - svs.clients );
+			if( SV_FGame_Active() )
+				SV_FGame_ClientCommand( cl - svs.clients );
+			else
+				VM_Call( gvm, GAME_CLIENT_COMMAND, cl - svs.clients );
 		}
 	}
 	else if( !bProcessed )
@@ -1471,7 +1492,10 @@ void SV_ClientThink( client_t *cl, usercmd_t *cmd )
 		return; // may have been kicked during the last usercmd
 	}
 
-	VM_Call( gvm, GAME_CLIENT_THINK, cl - svs.clients );
+	if( SV_FGame_Active() )
+		SV_FGame_ClientThink( cl - svs.clients, cmd );
+	else
+		VM_Call( gvm, GAME_CLIENT_THINK, cl - svs.clients );
 }
 
 /*

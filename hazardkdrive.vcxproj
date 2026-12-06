@@ -105,6 +105,7 @@
     <!-- server -->
     <ClCompile Include="server\sv_ccmds.c" />
     <ClCompile Include="server\sv_client.c" />
+    <ClCompile Include="server\sv_fgame.c" />
     <ClCompile Include="server\sv_game.c" />
     <ClCompile Include="server\sv_init.c" />
     <ClCompile Include="server\sv_main.c" />
