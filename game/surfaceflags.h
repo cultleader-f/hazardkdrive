@@ -75,6 +75,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #define SURF_NODLIGHT BIT( 23 ) // don't dlight even if solid (solid lava, skies)
 #define SURF_HINT     BIT( 24 ) // choose this plane as a partitioner
+#define SURF_SLIDE    BIT( 25 )
 
 #define SURF_PATCH BIT( 29 )
 #define SURF_KEEP  ( SURF_PATCH )

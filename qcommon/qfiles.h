@@ -668,5 +668,207 @@ typedef enum
 	emit_sun
 } emittype_t;
 
+/*
+==============================================================================
+
+TIKI / TAN / SKL / SKA model formats (FAKK2 / Alice)
+
+==============================================================================
+*/
+
+#define TIKI_MAX_SKINS            4
+#define TIKI_MAX_TAGS             16
+#define TIKI_SKEL_VERSION         3
+#define TIKI_SKEL_MAXBONES        100
+#define TIKI_BONE_QUAT_MULTIPLIER 32767
+#define TIKI_BONE_OFFSET_MULTIPLIER 63
+
+typedef struct dtikisurface_s
+{
+	char  name[MAX_QPATH];
+	char  shader[TIKI_MAX_SKINS][MAX_QPATH];
+	int   hShader[TIKI_MAX_SKINS];
+	int   numskins;
+	int   flags;
+	float damage_multiplier;
+} dtikisurface_t;
+
+typedef struct dtikianimdef_s
+{
+	char  alias[48];
+	char  fullname[128];
+	float weight;
+	int   blendtime;
+	int   handle;
+	int   flags;
+	int   num_client_cmds;
+	int   ofs_client_cmds;
+	int   num_server_cmds;
+	int   ofs_server_cmds;
+} dtikianimdef_t;
+
+typedef struct dtiki_s
+{
+	char  name[128];
+	int   num_surfaces;
+	int   num_tags;
+	int   num_anims;
+	void *alias_list;
+	int   num_client_initcmds;
+	int   ofs_client_initcmds;
+	int   num_server_initcmds;
+	int   ofs_server_initcmds;
+	int   ofs_surfaces;
+	float load_scale;
+	float lod_scale;
+	float lod_bias;
+	vec3_t light_offset;
+	vec3_t load_origin;
+	vec3_t mins;
+	vec3_t maxs;
+	float radius;
+	int   skelIndex;
+	char  skelName[128];
+	int   ofs_animdefs[1];
+} dtiki_t;
+
+/* ---- vertex-animated models (.tan) --------------------------------------- */
+
+typedef struct tikiXyzNormal_s
+{
+	unsigned short xyz[3];
+	short          normal;
+} tikiXyzNormal_t;
+
+typedef struct tikiFrame_s
+{
+	vec3_t bounds[2];
+	vec3_t scale;
+	vec3_t offset;
+	vec3_t delta;
+	float  radius;
+	float  frametime;
+} tikiFrame_t;
+
+typedef struct tikiSurface_s
+{
+	int  ident;
+	char name[MAX_QPATH];
+	int  numFrames;
+	int  numVerts;
+	int  minLod;
+	int  numTriangles;
+	int  ofsTriangles;
+	int  ofsCollapseMap;
+	int  ofsSt;
+	int  ofsXyzNormals;
+	int  ofsEnd;
+} tikiSurface_t;
+
+typedef struct tikiHeader_s
+{
+	int    ident;
+	int    version;
+	char   name[MAX_QPATH];
+	int    numFrames;
+	int    numTags;
+	int    numSurfaces;
+	float  totaltime;
+	vec3_t totaldelta;
+	int    ofsFrames;
+	int    ofsSurfaces;
+	int    ofsTags[TIKI_MAX_TAGS];
+	int    ofsEnd;
+} tikiHeader_t;
+
+/* ---- skeletal models (.skl, .ska) ---------------------------------------- */
+
+typedef struct skelWeight_s
+{
+	int    boneIndex;
+	float  boneWeight;
+	vec3_t offset;
+} skelWeight_t;
+
+typedef struct skelVertex_s
+{
+	vec3_t       normal;
+	float        texCoords[2];
+	int          numWeights;
+	skelWeight_t weights[1];
+} skelVertex_t;
+
+typedef struct skelBone_s
+{
+	short shortQuat[4];
+	short shortOffset[3];
+	short padding_do_not_use;
+} skelBone_t;
+
+typedef struct skelBoneCache_s
+{
+	float  quat[4];
+	vec3_t offset;
+	vec3_t matrix[3];
+} skelBoneCache_t;
+
+typedef struct skelFrame_s
+{
+	vec3_t     bounds[2];
+	float      radius;
+	vec3_t     delta;
+	skelBone_t bones[1];
+} skelFrame_t;
+
+typedef struct skelTriangle_s
+{
+	int indexes[3];
+} skelTriangle_t;
+
+typedef struct skelSurface_s
+{
+	int  ident;
+	char name[MAX_QPATH];
+	int  numTriangles;
+	int  numVerts;
+	int  minLod;
+	int  ofsTriangles;
+	int  ofsVerts;
+	int  ofsCollapse;
+	int  ofsEnd;
+} skelSurface_t;
+
+typedef struct skelBoneName_s
+{
+	int  parent;
+	int  flags;
+	char name[MAX_QPATH];
+} skelBoneName_t;
+
+typedef struct skelHeader_s
+{
+	int  ident;
+	int  version;
+	char name[MAX_QPATH];
+	int  numsurfaces;
+	int  numbones;
+	int  ofsBones;
+	int  ofsSurfaces;
+	int  ofsEnd;
+} skelHeader_t;
+
+typedef struct skelAnimHeader_s
+{
+	int    ident;
+	int    version;
+	char   name[MAX_QPATH];
+	int    type;
+	int    numFrames;
+	int    numbones;
+	float  totaltime;
+	float  frametime;
+	vec3_t totaldelta;
+	int    ofsFrames;
+} skelAnimHeader_t;
 
 #endif

@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Both configurations compile like the tested library (optimized, /MT,
+     /fp:precise, the listed files /arch:IA32): keep these settings, the float
+     results depend on them. -->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32"><Configuration>Debug</Configuration><Platform>Win32</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32"><Configuration>Release</Configuration><Platform>Win32</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{5C3E8F21-7A4D-4B6E-9D12-3F0A6B8C4E57}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword><RootNamespace>RendererLib</RootNamespace><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration"><ConfigurationType>StaticLibrary</ConfigurationType><PlatformToolset>v143</PlatformToolset><UseDebugLibraries>false</UseDebugLibraries><CharacterSet>MultiByte</CharacterSet></PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup><OutDir>$(SolutionDir)out\$(Configuration)\</OutDir><IntDir>$(SolutionDir)intermediate\$(ProjectName)\$(Configuration)\</IntDir><TargetName>renderer</TargetName></PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><Optimization>MaxSpeed</Optimization><RuntimeLibrary>MultiThreaded</RuntimeLibrary><FloatingPointModel>Precise</FloatingPointModel><DebugInformationFormat>ProgramDatabase</DebugInformationFormat><PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions><AdditionalIncludeDirectories>$(MSBuildThisFileDirectory);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="tr_surface.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_bsp.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_image.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_ghost.cpp"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="win_glimp_mode.c" />
+    <ClCompile Include="win_glimp_thread.c" />
+    <ClCompile Include="win_glimp_frame.c" />
+    <ClCompile Include="win_glimp_start.c" />
+    <ClCompile Include="win_glimp_extensions.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="win_glimp_init.c" />
+    <ClCompile Include="tr_sphere_shade.cpp"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_sun_flare.cpp"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_backend.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_shade.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_shade_calc.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_shader.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_noise.c" />
+    <ClCompile Include="surfaceflags.c" />
+    <ClCompile Include="tr_swipe.c" />
+    <ClCompile Include="tr_animation.c" />
+    <ClCompile Include="tr_sprite.c" />
+    <ClCompile Include="tr_flares.c" />
+    <ClCompile Include="tr_marks.c" />
+    <ClCompile Include="tr_world.c" />
+    <ClCompile Include="tr_cmds.c" />
+    <ClCompile Include="tr_shadows.c" />
+    <ClCompile Include="tr_main.c" />
+    <ClCompile Include="tr_model.c" />
+    <ClCompile Include="tr_sky.c" />
+    <ClCompile Include="win_qgl.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_draw.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_init.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_mesh.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_sky_x87.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_main_x87.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_curve.c" />
+    <ClCompile Include="tr_light.c" />
+    <ClCompile Include="tr_sky_portal.cpp" />
+    <ClCompile Include="tr_sky_math.cpp"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="win_gamma.c" />
+    <ClCompile Include="tr_scene.c" />
+    <ClCompile Include="tr_font.cpp" />
+    <ClCompile Include="tr_font_x87.cpp"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+    <ClCompile Include="tr_util.c"><AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="qgl.h" />
+    <ClInclude Include="tr_draw_images.h" />
+    <ClInclude Include="tr_local.h" />
+    <ClInclude Include="tr_public.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

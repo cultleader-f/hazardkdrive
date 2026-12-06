@@ -27,22 +27,22 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define MAX_DLIGHTS  32                 // can't be increased, because bit flags are used on surfaces
 #define MAX_ENTITIES 1023               // can't be increased without changing drawsurf bit packing
 
-// renderfx flags
-#define RF_MINLIGHT     1                       // allways have some light (viewmodel, some items)
-#define RF_THIRD_PERSON 2                       // don't draw through eyes, only mirrors (player bodies, chat sprites)
-#define RF_FIRST_PERSON 4                       // only draw through eyes (view weapon, damage blood blob)
-#define RF_DEPTHHACK    8                       // for view weapon Z crunching
-#define RF_NOSHADOW     64                      // don't add stencil shadows
-
-// #define RF_DEPTHHACK 4 (fakk 2 defines it that way)
-
-#define RF_LIGHTING_ORIGIN 128                  // use refEntity->lightingOrigin instead of refEntity->origin
-// for lighting.  This allows entities to sink into the floor
-// with their origin going solid, and allows all parts of a
-// player to get the same lighting
-#define RF_SHADOW_PLANE 256                     // use refEntity->shadowPlane
-#define RF_WRAP_FRAMES  512                     // mod the model frames by the maxframes to allow continuous
-// animation without needing to know the frame count
+// renderfx flags (FAKK2 / Alice)
+#define RF_THIRD_PERSON    ( 1 << 0 )           // drawn only in portal (mirror) views
+#define RF_FIRST_PERSON    ( 1 << 1 )           // only draw through eyes
+#define RF_DEPTHHACK       ( 1 << 2 )           // for view weapon Z crunching
+#define RF_NOSHADOW        0                    // Q3A cgame compatibility
+#define RF_SHADOW          ( 1 << 11 )          // r_shadows 2 shadow
+#define RF_SKYENTITY       ( 1 << 14 )          // only visible through a sky portal
+#define RF_LIGHTOFFSET     ( 1 << 15 )          // shaderRGBA is added to ambient light
+#define RF_MINLIGHT        ( 1 << 17 )          // always have some light
+#define RF_FULLBRIGHT      ( 1 << 18 )
+#define RF_LIGHTING_ORIGIN ( 1 << 19 )          // use refEntity->lightingOrigin instead of origin
+#define RF_SHADOW_PLANE    ( 1 << 20 )          // r_shadows 3 shadow
+#define RF_WRAP_FRAMES     ( 1 << 21 )          // frame %= numFrames
+#define RF_PORTALENTITY    ( 1 << 22 )          // drawn only from a portal
+#define RF_DUALENTITY      ( 1 << 23 )          // drawn both in the portal and outside it
+#define RF_SHADOW_PRECISE  ( 1 << 26 )          // may get a shadow (both r_shadows 2 and 3)
 
 // refdef flags
 #define RDF_NOWORLDMODEL 1                      // used for player configuration screen
@@ -78,8 +78,17 @@ typedef enum
 
 typedef struct
 {
+	int    tag;
+	vec3_t angles;
+	vec4_t quat;
+	float  weight;
+} refEntityController_t;
+
+typedef struct refEntity_s
+{
 	refEntityType_t reType;
 	int renderfx;
+	int unknown08;                          // Alice extension
 
 	qhandle_t hModel; // opaque type outside refresh
 
@@ -90,26 +99,62 @@ typedef struct
 	vec3_t    axis[3];                      // rotation vectors
 	qboolean  nonNormalizedAxes;            // axis are not normalized, i.e. they have scale
 	float     origin[3];                    // also used as MODEL_BEAM's "from"
-	int       frame;                        // also used as MODEL_BEAM's diameter
+
+	int            animation;               // current skeletal animation
+	int            oldAnimation;
+	unsigned short oldframe;
+	unsigned short frame;                   // also used as MODEL_BEAM's diameter
+	float          scale;
+
+	// FAKK2 / Alice skeletal & crossblend fields
+	qboolean useAngles;
+	int      torso_anim;
+	int      torso_oldanim;
+	short    torso_frame;
+	short    torso_oldframe;
+	float    crossblend_lerp;
+	float    crossblend_backlerp;
+	int      crossblend_anim;
+	short    crossblend_frame;
+	short    crossblend_oldframe;
+	int      uselegs;
+	float    torso_crossblend_lerp;
+	float    torso_crossblend_backlerp;
+	int      torso_crossblend_anim;
+	short    torso_crossblend_frame;
+	short    torso_crossblend_oldframe;
+	int      usetorso;
 
 	// previous data for frame interpolation
 	float     oldorigin[3];                 // also used as MODEL_BEAM's "to"
-	int       oldframe;
-	float     backlerp;                             // 0.0 = current, 1.0 = old
+	float     backlerp;                     // 0.0 = current, 1.0 = old
+	float     torso_backlerp;
 
 	// texturing
-	int       skinNum;      // inline skin index
-	qhandle_t customSkin;   // NULL for default skin
-	qhandle_t customShader; // use one image for the entire thing
+	int       skinNum;                      // inline skin index
+	qhandle_t customSkin;                   // NULL for default skin
+	qhandle_t customShader;                 // use one image for the entire thing
 
 	// misc
 	byte      shaderRGBA[4];                // colors used by rgbgen entity shaders
 	float     shaderTexCoord[2];            // texture coordinates used by tcMod entity modifiers
 	float     shaderTime;                   // subtracted from refdef time to control effect start times
+	int       entityNumber;                 // RE_GetRenderEntity key
 
-	// extra sprite information
+	byte                  surfaces[32];     // 0x0d0: surface flags (hidden, etc.)
+	byte                  shader_data[4];   // 0x0f0
+	refEntityController_t controllers[5];   // 0x0f4: bone controllers
+	unsigned int sphereOldFrameAddress;     // 0x1a8: old frame for TIKI lerp
+	unsigned int sphereFrameAddress;        // 0x1ac: frame bounds used by sphere lighting
+	unsigned int sphereTikiAddress;         // 0x1b0: dtiki_t used by sphere lighting
+	byte      opaque1b4_to_1b7[0x04];
+
+	// extra sprite / shadow information
 	float     radius;
 	float     rotation;
+	byte      opaque1c0_to_1c3[0x04];
+	float     shadowRotation;
+	byte      opaque1c8_to_1cb[0x04];
 } refEntity_t;
 
 
@@ -133,6 +178,16 @@ typedef struct
 
 	// text messages for deform text shaders
 	char   text[MAX_RENDER_STRINGS][MAX_RENDER_STRING_LENGTH];
+
+	// Alice / FAKK2 extensions (0x170 .. 0x1bf)
+	float    farplane_distance;
+	vec3_t   farplane_color;
+	qboolean farplane_cull;
+	qboolean sky_portal;
+	float    sky_alpha;
+	vec3_t   sky_origin;
+	vec3_t   sky_axis[3];
+	int      extension1bc;
 } refdef_t;
 
 
@@ -184,7 +239,7 @@ typedef struct
 	char renderer_string[MAX_STRING_CHARS];
 	char vendor_string[MAX_STRING_CHARS];
 	char version_string[MAX_STRING_CHARS];
-	char extensions_string[BIG_INFO_STRING];
+	char extensions_string[2048]; /* retail Alice/FAKK2 glconfig_t size (0x800; total struct 0x1448 bytes) */
 
 	int  maxTextureSize;                                                            // queried from GL
 	int  maxActiveTextures;                                                         // multitexture ability
@@ -197,6 +252,7 @@ typedef struct
 	qboolean deviceSupportsGamma;
 	textureCompression_t textureCompression;
 	qboolean textureEnvAddAvailable;
+	int      loadingNarrow;
 
 	int      vidWidth, vidHeight;
 	// aspect is the screen's physical width / height, which may be different

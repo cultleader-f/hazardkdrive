@@ -82,6 +82,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <ctype.h>
 #include <limits.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #ifdef _WIN32
 
 // #pragma intrinsic( memset, memcpy )
@@ -376,7 +380,8 @@ typedef enum
 	PRINT_ALL,
 	PRINT_DEVELOPER, // only print when "developer 1"
 	PRINT_WARNING,
-	PRINT_ERROR
+	PRINT_ERROR,
+	PRINT_DEVELOPER_2 // only print when "developer 2"
 } printParm_t;
 
 
@@ -471,6 +476,7 @@ typedef vec_t vec2_t[2];
 typedef vec_t vec3_t[3];
 typedef vec_t vec4_t[4];
 typedef vec_t vec5_t[5];
+typedef vec3_t axis_t[3];
 
 typedef int fixed4_t;
 typedef int fixed8_t;
@@ -1002,8 +1008,10 @@ typedef struct
 // markfragments are returned by CM_MarkFragments()
 typedef struct
 {
-	int firstPoint;
-	int numPoints;
+	int    firstPoint;
+	int    numPoints;
+	vec3_t normal;
+	float  distance;
 } markFragment_t;
 
 
@@ -1410,5 +1418,9 @@ typedef enum _flag_status
 #define CDKEY_LEN    16
 #define CDCHKSUM_LEN 2
 
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif // __Q_SHARED_H
