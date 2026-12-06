@@ -343,8 +343,9 @@ typedef struct
 #define BSP_HEADER (( 'K' << 24 ) + ( 'K' << 16 ) + ( 'A' << 8 ) + 'F' )
 // little-endian "FAKK"
 
-#define BSP_VERSION       12
-#define BSP_ALICE_VERSION 42
+#define BSP_VERSION_FAKK2 12
+#define BSP_VERSION_ALICE 42
+#define BSP_VERSION       BSP_VERSION_FAKK2
 
 
 // there shouldn't be any problem with increasing these values at the

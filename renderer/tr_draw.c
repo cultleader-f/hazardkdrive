@@ -41,8 +41,7 @@ static void *DrawShader(int hShader)
 
 static void Color2D(void)
 {
-    RB_Color4f((float)backEnd.color2D[0], (float)backEnd.color2D[1], (float)backEnd.color2D[2],
-               (float)backEnd.color2D[3]);
+    RB_Color4bv(backEnd.color2D);
 }
 
 void __cdecl Draw_SetColor(const float *rgba)

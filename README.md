@@ -16,14 +16,14 @@ engine todo:
 - [ ] get rid of legacy unix/win32/macos code, port to SDL3
 
 renderer todo:
-- [ ] support FAKK2 BSP version 12 maps, in progress
-- [ ] support Alice BSP version 42 maps, in progress
+- [x] support FAKK2 BSP version 12 maps
+- [x] support Alice BSP version 42 maps
 - [x] implement missing shader options (see shader_manual_new.doc from fakk2-sdk)
 - [x] implement multitexturing path (if mtex in shaders)
-- [ ] implement actual drawing of these shader options (in progress)
+- [x] implement actual drawing of these shader options
 
 UI todo:
-- [ ] because renderer now misses stuff like setcolor/drawstretch, ALL 2D rendering is broken
+- [x] 2D rendering fixed with `renderer/` `Draw_SetColor`, `Draw_StretchPic`, `DrawBox`, `SetFull2DWindow`
 	- [ ] port UI lib from openmohaa?
 
 ## How to run:

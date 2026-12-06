@@ -652,10 +652,10 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum )
 		((int *)&header )[i] = LittleLong(((int *)&header )[i] );
 	}
 
-	if( header.version != BSP_VERSION && header.version != BSP_ALICE_VERSION )
+	if( header.version != BSP_VERSION_FAKK2 && header.version != BSP_VERSION_ALICE )
 	{
 		Com_Error( ERR_DROP, "CM_LoadMap: %s has wrong version number (%i should be %i or %i)",
-			   name, header.version, BSP_VERSION, BSP_ALICE_VERSION );
+			   name, header.version, BSP_VERSION_FAKK2, BSP_VERSION_ALICE );
 	}
 
 	cmod_base = (byte *)buf;

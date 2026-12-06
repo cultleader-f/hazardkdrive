@@ -83,7 +83,7 @@ void __cdecl R_Sky_Render(void)
     viewParms_t savedView, portalView;
     float axes[9];
     int i, count=tr.numSkySurfaces;
-    if (!count || !tr.refdef.sky_portal || tr.skyRendered) return;
+    if (!count || (!tr.refdef.sky_portal && !r_skyportal->integer) || tr.skyRendered) return;
     if (tr.renderingSkyPortal) {
         ri.Printf(3,"WARNING: Recursive skies found!  Make that not happen!\n");
         return;

@@ -16,10 +16,8 @@ version 2 or later (see COPYING.txt).
 int c_gridVerts;
 int c_subdivisions;
 
-/* ---- file formats (Alice BSP version 42) --------------------------------- */
+/* ---- file formats (Alice BSP version 42 & FAKK2 BSP version 12) -------- */
 
-#undef BSP_VERSION
-#define BSP_VERSION BSP_ALICE_VERSION
 enum
 {
     LUMP_SPHERELIGHTS = 17,
@@ -33,7 +31,12 @@ typedef struct
     int length;
 } loadedLump_t;
 
-/* The sphere-light record (60 bytes). */
+/* The sphere-light record (Alice: 60 bytes; FAKK2 v12: 56 bytes without maxIntensity). */
+typedef struct {
+    float origin[3], color[3], intensity;
+    int leaf, needsTrace, spotLight;
+    float spotDirection[3], spotRadiusByDistance;
+} dspherel_v12_t;
 typedef struct {
     float origin[3], color[3], intensity;
     int leaf, needsTrace, spotLight;
@@ -43,6 +46,7 @@ typedef struct {
 typedef char dshader_size[(sizeof(dshader_t) == 76) ? 1 : -1];
 typedef char dsurface_size[(sizeof(dsurface_t) == 108 && offsetof(dsurface_t, subdivisions) == 0x68) ? 1 : -1];
 typedef char dheader_size[(sizeof(dheader_t) == 172) ? 1 : -1];
+typedef char dspherel_v12_size[(sizeof(dspherel_v12_t) == 56) ? 1 : -1];
 typedef char dspherel_size[(sizeof(dspherel_t) == 60) ? 1 : -1];
 
 enum
@@ -226,15 +230,17 @@ static void R_LoadVisibility(const loadedLump_t *l)
 
 /* ---- sphere lights (Alice) --------------------------------------------------- */
 
-void __cdecl R_LoadSphereLights(const loadedLump_t *l)
+static void R_LoadSphereLightsForVersion(const loadedLump_t *l, int bspVersion)
 {
-    const dspherel_t *in;
+    const unsigned char *p;
+    size_t recordSize;
     sphereLight_t *out;
     unsigned int count;
     int i, j;
 
-    count = (unsigned int)l->length / sizeof(*in);
-    if ((unsigned int)l->length % sizeof(*in)) {
+    recordSize = (bspVersion == BSP_VERSION_FAKK2) ? sizeof(dspherel_v12_t) : sizeof(dspherel_t);
+    count = (unsigned int)l->length / (unsigned int)recordSize;
+    if ((unsigned int)l->length % (unsigned int)recordSize) {
         ri.Error(ERR_DROP, "LoadMap: funny lump size in spherelight data for %s\n", s_worldData.name);
         return;
     }
@@ -244,9 +250,10 @@ void __cdecl R_LoadSphereLights(const loadedLump_t *l)
         return;
     }
 
-    in = (const dspherel_t *)l->data;
+    p = l->data;
     out = tr.sphereStaticLights;
-    for (i = 0; i < (int)count; i++, in++, out++) {
+    for (i = 0; i < (int)count; i++, p += recordSize, out++) {
+        const dspherel_v12_t *in = (const dspherel_v12_t *)p;
         /* the vectors are copied first and swapped in place */
         for (j = 0; j < 3; j++) {
             out->origin[j] = in->origin[j];
@@ -263,9 +270,19 @@ void __cdecl R_LoadSphereLights(const loadedLump_t *l)
         out->spotLight = LittleLong(in->spotLight);
         out->needsTrace = LittleLong(in->needsTrace);
         out->leaf = &WORLD_NODES[LittleLong(in->leaf) + s_worldData.numDecisionNodes];
-        out->maxIntensity = LittleFloat(&in->maxIntensity);
+        if (bspVersion == BSP_VERSION_FAKK2) {
+            out->maxIntensity = out->intensity;
+        } else {
+            const dspherel_t *in42 = (const dspherel_t *)p;
+            out->maxIntensity = LittleFloat(&in42->maxIntensity);
+        }
     }
     tr.numSphereStaticLights = (int)count;
+}
+
+void __cdecl R_LoadSphereLights(const loadedLump_t *l)
+{
+    R_LoadSphereLightsForVersion(l, BSP_VERSION_ALICE);
 }
 
 /* Per leaf: the indexes of the sphere lights that can reach it, ended by -1.
@@ -1146,9 +1163,9 @@ void __cdecl RE_LoadWorldMap(const char *name)
     tr.refdef.numDrawSurfs = 0;
     tr.numLightmaps = 0;
 
-    if (header.version != BSP_VERSION)
-        ri.Error(ERR_DROP, "RE_LoadWorldMap: %s has wrong version number (%i should be %i)", name, header.version,
-                 BSP_VERSION);
+    if (header.version != BSP_VERSION_ALICE && header.version != BSP_VERSION_FAKK2)
+        ri.Error(ERR_DROP, "RE_LoadWorldMap: %s has wrong version number (%i should be %i or %i)", name,
+                 header.version, BSP_VERSION_FAKK2, BSP_VERSION_ALICE);
 
     /* load into heap; each lump is read into temporary memory and freed
      * after use */
@@ -1216,7 +1233,7 @@ void __cdecl RE_LoadWorldMap(const char *name)
     CL_UpdateLoadingScreen();
 
     R_LoadLump(f, &header.lumps[LUMP_SPHERELIGHTS], &a);
-    R_LoadSphereLights(&a);
+    R_LoadSphereLightsForVersion(&a, header.version);
     R_FreeLump(&a);
     CL_UpdateLoadingScreen();
 

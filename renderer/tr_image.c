@@ -913,6 +913,35 @@ static void R_CreateDlightImage(void)
 {
     image_t *image = R_FindImageFile("gfx/2d/proj_lobe.tga", 0, 0, 1, GL_CLAMP);
 
+    if (!image) {
+        enum { DLIGHT_FALLBACK_SIZE = 64 };
+        unsigned char data[DLIGHT_FALLBACK_SIZE][DLIGHT_FALLBACK_SIZE][4];
+        int x, y;
+
+        /* Procedural radial falloff fallback when gfx/2d/proj_lobe.tga is absent (e.g. FAKK2 assets). */
+        for (y = 0; y < DLIGHT_FALLBACK_SIZE; y++) {
+            float dy = (y + 0.5f) / (DLIGHT_FALLBACK_SIZE * 0.5f) - 1.0f;
+            for (x = 0; x < DLIGHT_FALLBACK_SIZE; x++) {
+                float dx = (x + 0.5f) / (DLIGHT_FALLBACK_SIZE * 0.5f) - 1.0f;
+                float r = (float)sqrt((double)(dx * dx + dy * dy));
+                int v = 0;
+                if (r < 1.0f) {
+                    float falloff = 1.0f - r;
+                    v = (int)(255.0f * falloff * falloff + 0.5f);
+                    if (v > 255)
+                        v = 255;
+                }
+                data[y][x][0] = (unsigned char)v;
+                data[y][x][1] = (unsigned char)v;
+                data[y][x][2] = (unsigned char)v;
+                data[y][x][3] = 255;
+            }
+        }
+        ri.Printf(PRINT_DEVELOPER, "R_CreateDlightImage: gfx/2d/proj_lobe.tga missing, using procedural fallback\n");
+        image = R_CreateImage("*dlight", (const unsigned char *)data, DLIGHT_FALLBACK_SIZE, DLIGHT_FALLBACK_SIZE,
+                              0, 0, 0, 1, GL_CLAMP);
+    }
+
     tr.dlightImage = image;
     if (image)
         image->registrationSequence = -1;

@@ -341,7 +341,7 @@ static void R_MarkLeaves(void)
             continue;
         if (!(vis[cluster >> 3] & (1 << (cluster & 7))))
             continue;
-        if (tr.refdef.areamask[nodes[i].area >> 3] & (1 << (nodes[i].area & 7)))
+        if (!tr.renderingSkyPortal && tr.refdef.areamask[nodes[i].area >> 3] & (1 << (nodes[i].area & 7)))
             continue;    /* not visible */
         parent = &nodes[i];
         do {
