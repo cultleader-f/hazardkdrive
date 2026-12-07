@@ -553,7 +553,7 @@ void __cdecl RE_BeginRegistration(void *glconfigOut)
 {
     int i;
 
-    if (!tr.registered)
+    if (!backEndData[0])
         R_Init();
 
     R_SyncRenderThread();
