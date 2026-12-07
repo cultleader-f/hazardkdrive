@@ -88,6 +88,7 @@
     <ClCompile Include="qcommon\vm.c" />
     <!-- client -->
     <ClCompile Include="client\cl_cgame.c" />
+    <ClCompile Include="client\cl_cgame_fakk.c" />
     <ClCompile Include="client\cl_cin.c" />
     <ClCompile Include="client\cl_console.c" />
     <ClCompile Include="client\cl_input.c" />

@@ -394,10 +394,15 @@ static const char *FG_GameDir( void )
 
 /* --- TIKI stubs (logged on first use so Milestone 3 bring-up is transparent) --- */
 
-static qboolean FG_IsModel( int index ) { (void)index; return qfalse; }
+static qboolean FG_IsModel( int index )
+{
+	Com_Printf( "[FG_STUB] IsModel(%d)\n", index );
+	return qfalse;
+}
 
 static void FG_SetModel( fgame_gentity_t *ent, const char *name )
 {
+	Com_Printf( "[FG_STUB] setmodel(%d, '%s')\n", ent ? ent->s.number : -1, name ? name : "(null)" );
 	if ( !ent )
 	{
 		return;
@@ -427,7 +432,11 @@ static void FG_CalculateBounds( int modelindex, float scale, vec3_t mins, vec3_t
 }
 
 static const char *FG_Anim_NameForNum( int m, int a ) { (void)m; (void)a; return ""; }
-static int FG_Anim_NumForName( int m, const char *n ) { (void)m; (void)n; return -1; }
+static int FG_Anim_NumForName( int m, const char *n )
+{
+	Com_Printf( "[FG_STUB] Anim_NumForName(%d, '%s')\n", m, n ? n : "(null)" );
+	return -1;
+}
 static int FG_Anim_Random( int m, const char *n ) { (void)m; (void)n; return -1; }
 static int FG_Anim_NumFrames( int m, int a ) { (void)m; (void)a; return 0; }
 static float FG_Anim_Time( int m, int a ) { (void)m; (void)a; return 0.0f; }
@@ -455,7 +464,11 @@ static const char *FG_Surface_NumToName( int m, int n ) { (void)m; (void)n; retu
 static int FG_Surface_Flags( int m, int n ) { (void)m; (void)n; return 0; }
 static int FG_Surface_NumSkins( int m, int n ) { (void)m; (void)n; return 0; }
 
-static int FG_Tag_NumForName( int m, const char *n ) { (void)m; (void)n; return -1; }
+static int FG_Tag_NumForName( int m, const char *n )
+{
+	Com_Printf( "[FG_STUB] Tag_NumForName(%d, '%s')\n", m, n ? n : "(null)" );
+	return -1;
+}
 static const char *FG_Tag_NameForNum( int m, int n ) { (void)m; (void)n; return ""; }
 
 static orientation_t FG_Tag_Orientation( int m, int a, int f, int n, float s, int *bt, vec4_t *bq )
@@ -481,7 +494,11 @@ static qboolean FG_Alias_Add( int m, const char *al, const char *n, const char *
 {
 	(void)m; (void)al; (void)n; (void)p; return qfalse;
 }
-static const char *FG_Alias_FindRandom( int m, const char *al ) { (void)m; (void)al; return NULL; }
+static const char *FG_Alias_FindRandom( int m, const char *al )
+{
+	Com_Printf( "[FG_STUB] Alias_FindRandom(%d, '%s')\n", m, al ? al : "(null)" );
+	return NULL;
+}
 static void FG_Alias_Dump( int m ) { (void)m; }
 static void FG_Alias_Clear( int m ) { (void)m; }
 static const char *FG_Alias_FindDialog( int m, const char *al, int r, int e )

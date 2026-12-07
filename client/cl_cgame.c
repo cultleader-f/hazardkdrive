@@ -425,6 +425,11 @@ void CL_ShutdownCGame( void )
 {
 	cls.keyCatchers &= ~KEYCATCH_CGAME;
 	cls.cgameStarted = qfalse;
+	if( CL_FCGame_Active() )
+	{
+		CL_FCGame_Shutdown();
+		return;
+	}
 	if( !cgvm )
 	{
 		return;
@@ -764,31 +769,38 @@ void CL_InitCGame( void )
 	mapname = Info_ValueForKey( info, "mapname" );
 	Com_sprintf( cl.mapname, sizeof( cl.mapname ), "maps/%s.bsp", mapname );
 
-	// load the dll or bytecode
-	if( cl_connectedToPureServer != 0 )
+	if( CL_FCGame_Enabled() )
 	{
-		// if sv_pure is set we only allow qvms to be loaded
-		interpret = VMI_COMPILED;
+		CL_FCGame_Init();
 	}
 	else
 	{
-		interpret = Cvar_VariableValue( "vm_cgame" );
-	}
-	cgvm = VM_Create( "cgame", CL_CgameSystemCalls, interpret );
-	if( !cgvm )
-	{
-		Com_Error( ERR_DROP, "VM_Create on cgame failed" );
-	}
-	cls.state = CA_LOADING;
+		// load the dll or bytecode
+		if( cl_connectedToPureServer != 0 )
+		{
+			// if sv_pure is set we only allow qvms to be loaded
+			interpret = VMI_COMPILED;
+		}
+		else
+		{
+			interpret = Cvar_VariableValue( "vm_cgame" );
+		}
+		cgvm = VM_Create( "cgame", CL_CgameSystemCalls, interpret );
+		if( !cgvm )
+		{
+			Com_Error( ERR_DROP, "VM_Create on cgame failed" );
+		}
+		cls.state = CA_LOADING;
 
-	// init for this gamestate
-	// use the lastExecutedServerCommand instead of the serverCommandSequence
-	// otherwise server commands sent just before a gamestate are dropped
-	VM_Call( cgvm, CG_INIT, clc.serverMessageSequence, clc.lastExecutedServerCommand, clc.clientNum );
+		// init for this gamestate
+		// use the lastExecutedServerCommand instead of the serverCommandSequence
+		// otherwise server commands sent just before a gamestate are dropped
+		VM_Call( cgvm, CG_INIT, clc.serverMessageSequence, clc.lastExecutedServerCommand, clc.clientNum );
 
-	// we will send a usercmd this frame, which
-	// will cause the server to send us the first snapshot
-	cls.state = CA_PRIMED;
+		// we will send a usercmd this frame, which
+		// will cause the server to send us the first snapshot
+		cls.state = CA_PRIMED;
+	}
 
 	t2 = Sys_Milliseconds();
 
@@ -817,6 +829,10 @@ See if the current console command is claimed by the cgame
 */
 qboolean CL_GameCommand( void )
 {
+	if( CL_FCGame_Active() )
+	{
+		return CL_FCGame_ConsoleCommand();
+	}
 	if( !cgvm )
 	{
 		return qfalse;
@@ -832,6 +848,11 @@ CL_CGameRendering
 */
 void CL_CGameRendering( stereoFrame_t stereo )
 {
+	if( CL_FCGame_Active() )
+	{
+		CL_FCGame_DrawActiveFrame( stereo );
+		return;
+	}
 	VM_Call( cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime, stereo, clc.demoplaying );
 	VM_Debug( 0 );
 }

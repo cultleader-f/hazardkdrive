@@ -527,6 +527,11 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame )
 			break;
 		case CA_ACTIVE:
 			CL_CGameRendering( stereoFrame );
+			if( CL_FCGame_Active() )
+			{
+				re.SetFull2DWindow();
+				CL_FCGame_Draw2D();
+			}
 			SCR_DrawDemoRecording();
 			break;
 		}

@@ -502,6 +502,15 @@ void CIN_CloseAllVideos( void );
 // cl_cgame.c
 //
 void CL_InitCGame( void );
+
+// cl_cgame_fakk.c (native GetCGameAPI bridge, enabled when sv_fgame 1 or cl_fgame 1)
+qboolean CL_FCGame_Active( void );
+qboolean CL_FCGame_Enabled( void );
+void CL_FCGame_Init( void );
+void CL_FCGame_Shutdown( void );
+qboolean CL_FCGame_ConsoleCommand( void );
+void CL_FCGame_DrawActiveFrame( stereoFrame_t stereo );
+void CL_FCGame_Draw2D( void );
 void CL_ShutdownCGame( void );
 qboolean CL_GameCommand( void );
 void CL_CGameRendering( stereoFrame_t stereo );
