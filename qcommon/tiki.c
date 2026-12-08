@@ -1672,53 +1672,101 @@ const char *TIKI_Tag_NameForNum( int handle, int tagnum )
 	return bones[tagnum].name;
 }
 
-static void TIKI_QuatToMat3( const float q[4], vec3_t m[3] )
+static void TIKI_QuatMult( const float a[4], const float b[4], float out[4] )
 {
-	float xx = q[0] * q[0], xy = q[0] * q[1], xz = q[0] * q[2], xw = q[0] * q[3];
-	float yy = q[1] * q[1], yz = q[1] * q[2], yw = q[1] * q[3];
-	float zz = q[2] * q[2], zw = q[2] * q[3];
-
-	m[0][0] = 1.0f - 2.0f * ( yy + zz );
-	m[0][1] = 2.0f * ( xy + zw );
-	m[0][2] = 2.0f * ( xz - yw );
-	m[1][0] = 2.0f * ( xy - zw );
-	m[1][1] = 1.0f - 2.0f * ( xx + zz );
-	m[1][2] = 2.0f * ( yz + xw );
-	m[2][0] = 2.0f * ( xz + yw );
-	m[2][1] = 2.0f * ( yz - xw );
-	m[2][2] = 1.0f - 2.0f * ( xx + yy );
+	out[0] = a[0] * b[3] + b[0] * a[3] + a[1] * b[2] - a[2] * b[1];
+	out[1] = b[1] * a[3] + a[1] * b[3] + a[2] * b[0] - a[0] * b[2];
+	out[2] = a[2] * b[3] + b[2] * a[3] + b[1] * a[0] - a[1] * b[0];
+	out[3] = a[3] * b[3] - a[0] * b[0] - b[1] * a[1] - a[2] * b[2];
 }
 
-orientation_t TIKI_Tag_Orientation( int handle, int anim, int frame, int tagnum, float scale,
-                                    int *bone_tag, vec4_t *bone_quat )
+/* Matches QuatToMat / ScaleQuatToMat in renderer_glue.c and tr_mesh.c */
+static void TIKI_QuatToMat3( const float q[4], vec3_t m[3] )
+{
+	float x2 = q[0] + q[0], y2 = q[1] + q[1], z2 = q[2] + q[2];
+	float xx = q[0] * x2, xy = q[0] * y2, xz = q[0] * z2;
+	float yy = q[1] * y2, yz = q[1] * z2, zz = q[2] * z2;
+	float wx = q[3] * x2, wy = q[3] * y2, wz = q[3] * z2;
+
+	m[0][0] = 1.0f - ( yy + zz );
+	m[0][1] = xy - wz;
+	m[0][2] = xz + wy;
+	m[1][0] = xy + wz;
+	m[1][1] = 1.0f - ( xx + zz );
+	m[1][2] = yz - wx;
+	m[2][0] = xz - wy;
+	m[2][1] = yz + wx;
+	m[2][2] = 1.0f - ( xx + yy );
+}
+
+static void TIKI_ReadSkelBone( int version, const skelAnimHeader_t *sah, int frame, int bone,
+                               float q[4], float offset[3] )
+{
+	int k;
+	if ( !sah || sah->numFrames <= 0 || bone < 0 || bone >= sah->numbones )
+	{
+		q[0] = q[1] = q[2] = 0.0f; q[3] = 1.0f;
+		offset[0] = offset[1] = offset[2] = 0.0f;
+		return;
+	}
+	if ( frame < 0 || frame >= sah->numFrames ) frame = 0;
+
+	if ( version == 2 )
+	{
+		/* Alice v2: 0x28-byte frame header + 28-byte float bones (quat[4], offset[3]) */
+		int stride = 0x28 + sah->numbones * 28;
+		const float *bf = (const float *)( (const uint8_t *)sah + sah->ofsFrames + frame * stride + 0x28 + bone * 28 );
+		for ( k = 0; k < 4; k++ ) q[k] = bf[k];
+		for ( k = 0; k < 3; k++ ) offset[k] = bf[4 + k];
+	}
+	else
+	{
+		/* FAKK2 v3: compressed short bones */
+		int stride = (int)offsetof( skelFrame_t, bones ) + sah->numbones * (int)sizeof( skelBone_t );
+		const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + frame * stride );
+		const skelBone_t *sb = &sf->bones[bone];
+		for ( k = 0; k < 4; k++ ) q[k] = (float)sb->shortQuat[k] / (float)TIKI_BONE_QUAT_MULTIPLIER;
+		for ( k = 0; k < 3; k++ ) offset[k] = (float)sb->shortOffset[k] / (float)TIKI_BONE_OFFSET_MULTIPLIER;
+	}
+}
+
+static orientation_t TIKI_EvalTagOrientation( int handle, int anim, int frame, int tagnum, float scale,
+                                              int *bone_tag, vec4_t *bone_quat,
+                                              qboolean uselegs, qboolean usetorso,
+                                              int torso_anim, int torso_frame )
 {
 	orientation_t out;
 	dtiki_t *dt = TIKI_GetTiki( handle );
-	const dtikianimdef_t *ad;
+	const dtikianimdef_t *adLeg, *adTorso;
 	const skelHeader_t *skel;
-	const skelAnimHeader_t *sah;
+	const skelAnimHeader_t *sahLeg = NULL, *sahTorso = NULL;
 	const skelBoneName_t *boneDefs;
-	const skelFrame_t *sf;
-	int chain[TIKI_SKEL_MAXBONES], chainLen = 0, cur, stride;
+	int chain[TIKI_SKEL_MAXBONES], chainLen = 0, cur;
 	vec3_t curAxis[3], curOrigin;
+	float curQuat[4];
+	qboolean hasParent = qfalse;
 	float totalScale;
 
-	(void)bone_tag;
-	(void)bone_quat;
 	Com_Memset( &out, 0, sizeof( out ) );
 	AxisClear( out.axis );
 	if ( !dt || dt->skelIndex < 0 ) return out;
 	skel = (const skelHeader_t *)TIKI_GetSkel( dt->skelIndex );
 	if ( !skel || tagnum < 0 || tagnum >= skel->numbones ) return out;
 
-	ad = TIKI_GetAnimDef( dt, anim >= 0 ? anim : 0 );
-	if ( !ad ) return out;
-	sah = (const skelAnimHeader_t *)TIKI_GetAnim( ad->handle );
-	if ( !sah || sah->numFrames <= 0 ) return out;
-	if ( frame < 0 || frame >= sah->numFrames ) frame = 0;
+	if ( uselegs || !usetorso )
+	{
+		adLeg = TIKI_GetAnimDef( dt, anim >= 0 ? anim : 0 );
+		if ( adLeg ) sahLeg = (const skelAnimHeader_t *)TIKI_GetAnim( adLeg->handle );
+	}
+	if ( usetorso )
+	{
+		adTorso = TIKI_GetAnimDef( dt, torso_anim >= 0 ? torso_anim : 0 );
+		if ( adTorso ) sahTorso = (const skelAnimHeader_t *)TIKI_GetAnim( adTorso->handle );
+	}
+	if ( !sahLeg && !sahTorso ) return out;
+	if ( !sahLeg ) sahLeg = sahTorso;
+	if ( !sahTorso ) sahTorso = sahLeg;
 
-	stride = (int)offsetof( skelFrame_t, bones ) + sah->numbones * (int)sizeof( skelBone_t );
-	sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + frame * stride );
 	boneDefs = (const skelBoneName_t *)( (const uint8_t *)skel + skel->ofsBones );
 
 	cur = tagnum;
@@ -1730,32 +1778,80 @@ orientation_t TIKI_Tag_Orientation( int handle, int anim, int frame, int tagnum,
 
 	AxisClear( curAxis );
 	VectorClear( curOrigin );
+	curQuat[0] = curQuat[1] = curQuat[2] = 0.0f; curQuat[3] = 1.0f;
 	totalScale = dt->load_scale * scale;
 
 	while ( chainLen > 0 )
 	{
 		int b = chain[--chainLen];
-		const skelBone_t *sb = &sf->bones[b];
-		float q[4], offset[3];
-		vec3_t localMat[3], nextAxis[3], worldOff;
+		const skelAnimHeader_t *sah;
+		int useFrame;
+		float q[4], offset[3], nextQuat[4];
+		vec3_t worldOff;
 		int k;
 
-		for ( k = 0; k < 4; k++ ) q[k] = (float)sb->shortQuat[k] / (float)TIKI_BONE_QUAT_MULTIPLIER;
-		for ( k = 0; k < 3; k++ ) offset[k] = (float)sb->shortOffset[k] / (float)TIKI_BONE_OFFSET_MULTIPLIER;
-
-		for ( k = 0; k < 3; k++ )
+		if ( usetorso && ( !uselegs || boneDefs[b].flags != 1 ) )
 		{
-			worldOff[k] = curAxis[0][k] * offset[0] + curAxis[1][k] * offset[1] + curAxis[2][k] * offset[2];
-			curOrigin[k] += worldOff[k];
+			sah = sahTorso;
+			useFrame = torso_frame;
 		}
-		TIKI_QuatToMat3( q, localMat );
-		MatrixMultiply( localMat, curAxis, nextAxis );
-		AxisCopy( nextAxis, curAxis );
+		else
+		{
+			sah = sahLeg;
+			useFrame = frame;
+		}
+
+		TIKI_ReadSkelBone( skel->version, sah, useFrame, b, q, offset );
+
+		if ( !hasParent )
+		{
+			VectorCopy( offset, curOrigin );
+			for ( k = 0; k < 4; k++ ) curQuat[k] = q[k];
+			hasParent = qtrue;
+		}
+		else
+		{
+			for ( k = 0; k < 3; k++ )
+			{
+				worldOff[k] = curAxis[0][k] * offset[0] + curAxis[1][k] * offset[1] + curAxis[2][k] * offset[2];
+				curOrigin[k] += worldOff[k];
+			}
+			TIKI_QuatMult( q, curQuat, nextQuat );
+			for ( k = 0; k < 4; k++ ) curQuat[k] = nextQuat[k];
+		}
+
+		/* Apply bone controller rotation if present (NUM_BONE_CONTROLLERS = 5) */
+		if ( bone_tag && bone_quat )
+		{
+			for ( k = 0; k < 5; k++ )
+			{
+				if ( bone_tag[k] == b )
+				{
+					TIKI_QuatMult( curQuat, bone_quat[k], nextQuat );
+					curQuat[0] = nextQuat[0];
+					curQuat[1] = nextQuat[1];
+					curQuat[2] = nextQuat[2];
+					curQuat[3] = nextQuat[3];
+					break;
+				}
+			}
+		}
+
+		TIKI_QuatToMat3( curQuat, curAxis );
 	}
 
-	VectorScale( curOrigin, totalScale, out.origin );
+	out.origin[0] = ( curOrigin[0] + dt->load_origin[0] ) * totalScale;
+	out.origin[1] = ( curOrigin[1] + dt->load_origin[1] ) * totalScale;
+	out.origin[2] = ( curOrigin[2] + dt->load_origin[2] ) * totalScale;
 	AxisCopy( curAxis, out.axis );
 	return out;
+}
+
+orientation_t TIKI_Tag_Orientation( int handle, int anim, int frame, int tagnum, float scale,
+                                    int *bone_tag, vec4_t *bone_quat )
+{
+	return TIKI_EvalTagOrientation( handle, anim, frame, tagnum, scale, bone_tag, bone_quat,
+	                                qtrue, qfalse, 0, 0 );
 }
 
 orientation_t TIKI_Tag_OrientationEx( int handle, int anim, int frame, int tagnum, float scale,
@@ -1766,9 +1862,9 @@ orientation_t TIKI_Tag_OrientationEx( int handle, int anim, int frame, int tagnu
                                       float torso_crossblend_lerp )
 {
 	(void)crossblend_anim; (void)crossblend_frame; (void)crossblend_lerp;
-	(void)uselegs; (void)usetorso; (void)torso_anim; (void)torso_frame;
 	(void)torso_crossblend_anim; (void)torso_crossblend_frame; (void)torso_crossblend_lerp;
-	return TIKI_Tag_Orientation( handle, anim, frame, tagnum, scale, bone_tag, bone_quat );
+	return TIKI_EvalTagOrientation( handle, anim, frame, tagnum, scale, bone_tag, bone_quat,
+	                                uselegs, usetorso, torso_anim, torso_frame );
 }
 
 /* -------------------------------------------------------------------------
