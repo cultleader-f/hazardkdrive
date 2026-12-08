@@ -62,6 +62,7 @@ fileHandle_t com_journalDataFile; // config files are written here
 
 cvar_t       *com_viewlog;
 cvar_t       *com_speeds;
+cvar_t       *com_hitchlog;
 cvar_t       *com_developer;
 cvar_t       *com_dedicated;
 cvar_t       *com_timescale;
@@ -2742,6 +2743,7 @@ void Com_Init( char *commandLine )
 	com_dropsim = Cvar_Get( "com_dropsim", "0", CVAR_CHEAT );
 	com_viewlog = Cvar_Get( "viewlog", "0", CVAR_CHEAT );
 	com_speeds = Cvar_Get( "com_speeds", "0", 0 );
+	com_hitchlog = Cvar_Get( "com_hitchlog", "0", 0 );
 	com_timedemo = Cvar_Get( "timedemo", "0", CVAR_CHEAT );
 	com_cameraMode = Cvar_Get( "com_cameraMode", "0", CVAR_CHEAT );
 
@@ -3057,7 +3059,7 @@ void Com_Frame( void )
 	//
 	// server side
 	//
-	if( com_speeds->integer )
+	if( com_speeds->integer || ( com_hitchlog && com_hitchlog->integer > 0 ) )
 	{
 		timeBeforeServer = Sys_Milliseconds();
 	}
@@ -3094,7 +3096,7 @@ void Com_Frame( void )
 		// run event loop a second time to get server to client packets
 		// without a frame of latency
 		//
-		if( com_speeds->integer )
+		if( com_speeds->integer || ( com_hitchlog && com_hitchlog->integer > 0 ) )
 		{
 			timeBeforeEvents = Sys_Milliseconds();
 		}
@@ -3105,14 +3107,14 @@ void Com_Frame( void )
 		//
 		// client side
 		//
-		if( com_speeds->integer )
+		if( com_speeds->integer || ( com_hitchlog && com_hitchlog->integer > 0 ) )
 		{
 			timeBeforeClient = Sys_Milliseconds();
 		}
 
 		CL_Frame( msec );
 
-		if( com_speeds->integer )
+		if( com_speeds->integer || ( com_hitchlog && com_hitchlog->integer > 0 ) )
 		{
 			timeAfter = Sys_Milliseconds();
 		}
@@ -3121,6 +3123,18 @@ void Com_Frame( void )
 	//
 	// report timing information
 	//
+	if( com_hitchlog && com_hitchlog->integer > 0 && !com_dedicated->integer )
+	{
+		int hitchAll = timeAfter - timeBeforeServer;
+		if( hitchAll >= com_hitchlog->integer )
+		{
+			int hitchSv = timeBeforeEvents - timeBeforeServer;
+			int hitchEv = timeBeforeClient - timeBeforeEvents;
+			int hitchCl = timeAfter - timeBeforeClient;
+			Com_Printf( "HITCH: Com_Frame frame=%i total=%ims (sv=%i ev=%i cl=%i)\n",
+			            com_frameNumber, hitchAll, hitchSv, hitchEv, hitchCl );
+		}
+	}
 	if( com_speeds->integer )
 	{
 		int all, sv, ev, cl;

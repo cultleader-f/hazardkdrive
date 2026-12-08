@@ -597,6 +597,7 @@ qboolean S_LoadSound( sfx_t *sfx )
 	int       decodedKind = 0;
 	wavinfo_t info;
 	int size;
+	int t0 = ( com_hitchlog && com_hitchlog->integer > 0 ) ? Sys_Milliseconds() : 0;
 
 	// player specific sounds are never directly loaded
 	if( sfx->soundName[0] == '*' )
@@ -680,6 +681,14 @@ qboolean S_LoadSound( sfx_t *sfx )
 	}
 	FS_FreeFile( data );
 
+	if ( com_hitchlog && com_hitchlog->integer > 0 )
+	{
+		int dt = Sys_Milliseconds() - t0;
+		if ( dt >= com_hitchlog->integer )
+		{
+			Com_Printf( "HITCH: S_LoadSound(%s) %ims\n", sfx->soundName, dt );
+		}
+	}
 	return qtrue;
 }
 
@@ -785,6 +794,7 @@ static qboolean S_Music_OpenMood( int mood )
 	const music_track_t *tr;
 	byte *fsBuf = NULL;
 	int fsLen;
+	int t0 = ( com_hitchlog && com_hitchlog->integer > 0 ) ? Sys_Milliseconds() : 0;
 
 	if ( mood <= 0 || mood >= MUSIC_MAX_MOODS )
 	{
@@ -835,6 +845,14 @@ static qboolean S_Music_OpenMood( int mood )
 	s_music.trackFadeRate = ( tr->fadetime > 0.01f ) ? ( 1.0f / tr->fadetime ) : 100.0f;
 	s_music.trackVol = ( tr->fadetime > 0.01f ) ? 0.0f : tr->volume;
 	s_music.lastUpdateMs = Com_Milliseconds();
+	if ( com_hitchlog && com_hitchlog->integer > 0 )
+	{
+		int dt = Sys_Milliseconds() - t0;
+		if ( dt >= com_hitchlog->integer )
+		{
+			Com_Printf( "HITCH: S_Music_OpenMood(%s) %ims (%i bytes)\n", tr->filename, dt, s_music.fileSize );
+		}
+	}
 	return qtrue;
 }
 

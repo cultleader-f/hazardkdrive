@@ -578,24 +578,42 @@ void SCR_UpdateScreen( void )
 	}
 	recursive = 1;
 
-	// if running in stereo, we need to draw the frame twice
-	if( cls.glconfig.stereoEnabled )
 	{
-		SCR_DrawScreenField( STEREO_LEFT );
-		SCR_DrawScreenField( STEREO_RIGHT );
-	}
-	else
-	{
-		SCR_DrawScreenField( STEREO_CENTER );
-	}
+		int hitchThresh = ( com_hitchlog && com_hitchlog->integer > 0 ) ? com_hitchlog->integer : 0;
+		int t0 = hitchThresh ? Sys_Milliseconds() : 0;
+		int t1, t2;
 
-	if( com_speeds->integer )
-	{
-		re.EndFrame( &time_frontend, &time_backend );
-	}
-	else
-	{
-		re.EndFrame( NULL, NULL );
+		// if running in stereo, we need to draw the frame twice
+		if( cls.glconfig.stereoEnabled )
+		{
+			SCR_DrawScreenField( STEREO_LEFT );
+			SCR_DrawScreenField( STEREO_RIGHT );
+		}
+		else
+		{
+			SCR_DrawScreenField( STEREO_CENTER );
+		}
+
+		t1 = hitchThresh ? Sys_Milliseconds() : 0;
+
+		if( com_speeds->integer || hitchThresh )
+		{
+			re.EndFrame( &time_frontend, &time_backend );
+		}
+		else
+		{
+			re.EndFrame( NULL, NULL );
+		}
+
+		if( hitchThresh )
+		{
+			t2 = Sys_Milliseconds();
+			if( ( t2 - t0 ) >= hitchThresh )
+			{
+				Com_Printf( "HITCH: SCR_UpdateScreen total=%ims (drawField=%i endFrame=%i fe=%i be=%i)\n",
+				            t2 - t0, t1 - t0, t2 - t1, time_frontend, time_backend );
+			}
+		}
 	}
 
 	recursive = 0;

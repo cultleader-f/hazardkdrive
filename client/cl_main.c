@@ -2258,10 +2258,27 @@ void CL_Frame( int msec )
 	CL_SetCGameTime();
 
 	// update the screen
-	SCR_UpdateScreen();
+	{
+		int t0 = ( com_hitchlog && com_hitchlog->integer > 0 ) ? Sys_Milliseconds() : 0;
+		int t1, t2;
 
-	// update audio
-	S_Update();
+		SCR_UpdateScreen();
+		t1 = ( com_hitchlog && com_hitchlog->integer > 0 ) ? Sys_Milliseconds() : 0;
+
+		// update audio
+		S_Update();
+		t2 = ( com_hitchlog && com_hitchlog->integer > 0 ) ? Sys_Milliseconds() : 0;
+
+		if ( com_hitchlog && com_hitchlog->integer > 0 )
+		{
+			int scrMs = t1 - t0;
+			int sndMs = t2 - t1;
+			if ( scrMs >= com_hitchlog->integer || sndMs >= com_hitchlog->integer )
+			{
+				Com_Printf( "HITCH: CL_Frame scr=%ims snd=%ims\n", scrMs, sndMs );
+			}
+		}
+	}
 
 	// advance local effects for next frame
 	SCR_RunCinematic();

@@ -1687,6 +1687,7 @@ int FS_ReadFile( const char *qpath, void **buffer )
 	byte *buf;
 	qboolean     isConfig;
 	int len;
+	int t0 = ( com_hitchlog && com_hitchlog->integer > 0 ) ? Sys_Milliseconds() : 0;
 
 	if( !fs_searchpaths )
 	{
@@ -1805,6 +1806,14 @@ int FS_ReadFile( const char *qpath, void **buffer )
 		FS_Write( &len, sizeof( len ), com_journalDataFile );
 		FS_Write( buf, len, com_journalDataFile );
 		FS_Flush( com_journalDataFile );
+	}
+	if( com_hitchlog && com_hitchlog->integer > 0 )
+	{
+		int dt = Sys_Milliseconds() - t0;
+		if( dt >= com_hitchlog->integer )
+		{
+			Com_Printf( "HITCH: FS_ReadFile(%s) %ims (%i bytes)\n", qpath, dt, len );
+		}
 	}
 	return len;
 }
