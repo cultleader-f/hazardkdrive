@@ -10,9 +10,9 @@ Built on the foundations laid out by the [realice](https://github.com/FWGS/reali
 engine todo:
 - [x] support FAKK2 BSP version 12 maps
 - [x] support Alice BSP version 42 maps
-- [ ] (huge) add tiki model support, some part of it could be probably taken from OpenMOHAA
-- [ ] (tedious) remove vm syscalls, as fakk2 directly calls the DLL functions like Quake2 or Half-Life
-- [ ] (huge) integrate fakk2-sdk libraries (they are not under GPL btw but probably nobody cares anymore as Ritual imploded)
+- [x] (huge) add tiki model support (`qcommon/tiki.c`: `.tik`, `.skb`, `.ska`, `.tan`, anims, tags, aliases)
+- [x] (tedious) direct native DLL ABI (`GetGameAPI` / `GetCGameAPI` via `sv_fgame 1` / `cl_fgame 1`, coexisting with Q3A VM fallback)
+- [x] (huge) integrate fakk2-sdk DLLs (`fgamex86.dll` + `cgamex86.dll` running live with cutscenes, doors/triggers, `gamemap` transitions, MP3/ADPCM audio)
 - [ ] get rid of legacy unix/win32/macos code, port to SDL3
 
 renderer todo:
@@ -29,6 +29,13 @@ UI todo:
 ## How to run:
 What I basically do at this point is copy selected files from FAKK2 or Alice game data into Q3A folder,
 this way I don't have to implement all stuff at once by relying on Q3A assets temporarily.
+
+## Third-Party Libraries & Disclaimer
+
+This repository includes the following third-party libraries:
+- single-header audio decoding libraries from [dr_libs](https://github.com/mackron/dr_libs) by David Reid (mackron), dual-licensed under the Public Domain (Unlicense) and MIT No Attribution (MIT-0):
+  - `client/dr_mp3.h` — MP3 audio decoding (used for dialog and sound playback)
+  - `client/dr_wav.h` — WAV audio decoding (including MS-ADPCM / IMA-ADPCM and stereo downmixing)
 
 ## AI Tools disclaimer:
 AI was shamelessly and repeatedly fed to the green orb to produce this patchwork contraption.<br>

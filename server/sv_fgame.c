@@ -20,6 +20,7 @@ version 2 or later (see COPYING.txt).
 #include "server.h"
 #include "sv_fgame_public.h"
 #include "../qcommon/tiki.h"
+#include "../client/snd_public.h"
 
 cvar_t *sv_fgame = NULL;
 
@@ -941,12 +942,61 @@ static void FG_LocationPrintf( fgame_gentity_t *ent, int x, int y, const char *f
 	SV_GameSendServerCommand( clientNum, va( "cp \"%s\"", msg ) );
 }
 
+static const char *FG_ResolveSoundPath( const char *sound_name )
+{
+	const char *resolved;
+	if ( !sound_name || !sound_name[0] )
+	{
+		return NULL;
+	}
+	if ( !strchr( sound_name, '/' ) && !strchr( sound_name, '\\' ) && !strchr( sound_name, '.' ) )
+	{
+		resolved = TIKI_GlobalAlias_FindRandom( sound_name );
+		if ( resolved && resolved[0] )
+		{
+			return resolved;
+		}
+	}
+	return sound_name;
+}
+
 static void FG_Sound( vec3_t *org, int entnum, int channel, const char *sound_name, float volume, float attenuation )
 {
-	(void)org; (void)entnum; (void)channel; (void)sound_name; (void)volume; (void)attenuation;
+	const char *path;
+	sfxHandle_t sfx;
+	(void)volume;
+
+	if ( com_dedicated->integer || !sound_name || !sound_name[0] )
+	{
+		return;
+	}
+	path = FG_ResolveSoundPath( sound_name );
+	if ( !path || !path[0] )
+	{
+		return;
+	}
+	sfx = S_RegisterSound( path, qfalse );
+	if ( !sfx )
+	{
+		return;
+	}
+	/* CHAN_DIALOG (5), CHAN_DIALOG_SECONDARY (6), or LEVEL_WIDE_MIN_DIST (10000) play unattenuated */
+	if ( channel == 5 || channel == 6 || attenuation >= 9000.0f )
+	{
+		S_StartLocalSound( sfx, CHAN_VOICE );
+	}
+	else
+	{
+		int e = ( entnum >= 0 && entnum < MAX_GENTITIES ) ? entnum : ENTITYNUM_NONE;
+		S_StartSound( org ? *org : NULL, e, channel & 7, sfx );
+	}
 }
 static void FG_StopSound( int entnum, int channel ) { (void)entnum; (void)channel; }
-static float FG_SoundLength( const char *path ) { (void)path; return 0.0f; }
+static float FG_SoundLength( const char *path )
+{
+	const char *resolved = FG_ResolveSoundPath( path );
+	return resolved ? S_GetSoundLength( resolved ) : 0.0f;
+}
 static byte *FG_SoundAmplitudes( const char *name, int *num )
 {
 	(void)name;

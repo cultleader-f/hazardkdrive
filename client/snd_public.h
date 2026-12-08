@@ -54,6 +54,12 @@ void S_UpdateEntityPosition( int entityNum, const vec3_t origin );
 void S_Update( void );
 
 void S_DisableSounds( void );
+float S_GetSoundLength( const char *name );
+void S_Music_NewSoundtrack( const char *name );
+void S_Music_UpdateMood( int current_mood, int fallback_mood );
+void S_Music_UpdateVolume( float volume, float fade_time );
+void S_Music_Update( void );
+void S_Music_Stop( void );
 
 void S_BeginRegistration( void );
 

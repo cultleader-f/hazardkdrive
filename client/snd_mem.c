@@ -31,6 +31,14 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "snd_local.h"
 
+#define DR_MP3_IMPLEMENTATION
+#define DR_MP3_NO_STDIO
+#include "dr_mp3.h"
+
+#define DR_WAV_IMPLEMENTATION
+#define DR_WAV_NO_STDIO
+#include "dr_wav.h"
+
 #define DEF_COMSOUNDMEGS "8"
 
 /*
@@ -333,6 +341,154 @@ static int ResampleSfxRaw( short *sfx, int inrate, int inwidth, int samples, byt
 
 // =============================================================================
 
+static void S_DownmixToMonoS16( short *pcm, int frames, int channels )
+{
+	int i, c;
+	for ( i = 0; i < frames; i++ )
+	{
+		int sum = 0;
+		for ( c = 0; c < channels; c++ )
+		{
+			sum += pcm[i * channels + c];
+		}
+		pcm[i] = (short)( sum / channels );
+	}
+}
+
+static qboolean S_IsMp3PathOrData( const char *name, const byte *data, int size )
+{
+	if ( name )
+	{
+		int len = (int)strlen( name );
+		if ( len >= 4 && !Q_stricmp( name + len - 4, ".mp3" ) )
+		{
+			return qtrue;
+		}
+	}
+	if ( size >= 4 && memcmp( data, "RIFF", 4 ) != 0 )
+	{
+		return qtrue;
+	}
+	return qfalse;
+}
+
+static qboolean S_DecodeWithDrLibs( const char *name, const byte *data, int size,
+                                    short **outPcm, wavinfo_t *outInfo, int *outKind )
+{
+	*outPcm = NULL;
+	*outKind = 0;
+	Com_Memset( outInfo, 0, sizeof( *outInfo ) );
+
+	if ( !data || size <= 0 )
+	{
+		return qfalse;
+	}
+
+	if ( S_IsMp3PathOrData( name, data, size ) )
+	{
+		drmp3_config cfg;
+		drmp3_uint64 totalFrames = 0;
+		drmp3_int16 *pcm = drmp3_open_memory_and_read_pcm_frames_s16( data, (size_t)size, &cfg, &totalFrames, NULL );
+		if ( pcm && totalFrames > 0 && cfg.channels > 0 && cfg.sampleRate > 0 )
+		{
+			int frames = (int)totalFrames;
+			if ( cfg.channels > 1 )
+			{
+				S_DownmixToMonoS16( pcm, frames, (int)cfg.channels );
+			}
+			outInfo->format = 1;
+			outInfo->rate = (int)cfg.sampleRate;
+			outInfo->width = 2;
+			outInfo->channels = 1;
+			outInfo->samples = frames;
+			outInfo->dataofs = 0;
+			*outPcm = pcm;
+			*outKind = 1;
+			return qtrue;
+		}
+		if ( pcm )
+		{
+			drmp3_free( pcm, NULL );
+		}
+		return qfalse;
+	}
+	else
+	{
+		unsigned int channels = 0;
+		unsigned int sampleRate = 0;
+		drwav_uint64 totalFrames = 0;
+		drwav_int16 *pcm = drwav_open_memory_and_read_pcm_frames_s16( data, (size_t)size, &channels, &sampleRate, &totalFrames, NULL );
+		if ( pcm && totalFrames > 0 && channels > 0 && sampleRate > 0 )
+		{
+			int frames = (int)totalFrames;
+			if ( channels > 1 )
+			{
+				S_DownmixToMonoS16( pcm, frames, (int)channels );
+			}
+			outInfo->format = 1;
+			outInfo->rate = (int)sampleRate;
+			outInfo->width = 2;
+			outInfo->channels = 1;
+			outInfo->samples = frames;
+			outInfo->dataofs = 0;
+			*outPcm = pcm;
+			*outKind = 2;
+			return qtrue;
+		}
+		if ( pcm )
+		{
+			drwav_free( pcm, NULL );
+		}
+		return qfalse;
+	}
+}
+
+float S_GetSoundLength( const char *name )
+{
+	byte *data = NULL;
+	int size;
+	float duration = 0.0f;
+
+	if ( !name || !name[0] )
+	{
+		return 0.0f;
+	}
+	size = FS_ReadFile( name, (void **)&data );
+	if ( !data || size <= 0 )
+	{
+		return 0.0f;
+	}
+
+	if ( S_IsMp3PathOrData( name, data, size ) )
+	{
+		drmp3 mp3;
+		if ( drmp3_init_memory( &mp3, data, (size_t)size, NULL ) )
+		{
+			drmp3_uint64 frames = drmp3_get_pcm_frame_count( &mp3 );
+			if ( mp3.sampleRate > 0 && frames > 0 )
+			{
+				duration = (float)frames / (float)mp3.sampleRate;
+			}
+			drmp3_uninit( &mp3 );
+		}
+	}
+	else
+	{
+		drwav wav;
+		if ( drwav_init_memory( &wav, data, (size_t)size, NULL ) )
+		{
+			if ( wav.sampleRate > 0 && wav.totalPCMFrameCount > 0 )
+			{
+				duration = (float)wav.totalPCMFrameCount / (float)wav.sampleRate;
+			}
+			drwav_uninit( &wav );
+		}
+	}
+
+	FS_FreeFile( data );
+	return duration;
+}
+
 /*
 ==============
 S_LoadSound
@@ -344,7 +500,10 @@ of a forced fallback of a player specific sound
 qboolean S_LoadSound( sfx_t *sfx )
 {
 	byte      *data;
-	short     *samples;
+	byte      *pcmBytes;
+	short     *decodedPcm = NULL;
+	short     *samples = NULL;
+	int       decodedKind = 0;
 	wavinfo_t info;
 	int size;
 
@@ -361,10 +520,26 @@ qboolean S_LoadSound( sfx_t *sfx )
 		return qfalse;
 	}
 
-	info = GetWavinfo( sfx->soundName, data, size );
-	if( info.channels != 1 )
+	if ( S_DecodeWithDrLibs( sfx->soundName, data, size, &decodedPcm, &info, &decodedKind ) )
 	{
-		Com_Printf( "%s is a stereo wav file\n", sfx->soundName );
+		pcmBytes = (byte *)decodedPcm;
+	}
+	else
+	{
+		info = GetWavinfo( sfx->soundName, data, size );
+		if( info.channels != 1 )
+		{
+			Com_Printf( "%s is a stereo wav file\n", sfx->soundName );
+			FS_FreeFile( data );
+			return qfalse;
+		}
+		pcmBytes = data + info.dataofs;
+	}
+
+	if( info.samples <= 0 || info.rate <= 0 )
+	{
+		if ( decodedKind == 1 ) drmp3_free( decodedPcm, NULL );
+		else if ( decodedKind == 2 ) drwav_free( decodedPcm, NULL );
 		FS_FreeFile( data );
 		return qfalse;
 	}
@@ -379,8 +554,6 @@ qboolean S_LoadSound( sfx_t *sfx )
 		Com_DPrintf( S_COLOR_YELLOW "WARNING: %s is not a 22kHz wav file\n", sfx->soundName );
 	}
 
-	samples = Hunk_AllocateTempMemory( info.samples * sizeof( short ) * 2 );
-
 	sfx->lastTimeUsed = Com_Milliseconds() + 1;
 
 	// each of these compression schemes works just fine
@@ -391,36 +564,29 @@ qboolean S_LoadSound( sfx_t *sfx )
 
 	if( sfx->soundCompressed == qtrue )
 	{
+		samples = Hunk_AllocateTempMemory( info.samples * sizeof( short ) * 2 );
 		sfx->soundCompressionMethod = 1;
 		sfx->soundData = NULL;
-		sfx->soundLength = ResampleSfxRaw( samples, info.rate, info.width, info.samples, ( data + info.dataofs ));
+		sfx->soundLength = ResampleSfxRaw( samples, info.rate, info.width, info.samples, pcmBytes );
 		S_AdpcmEncodeSound( sfx, samples );
-#if 0
-	}
-	else if( info.samples > ( SND_CHUNK_SIZE * 16 ) && info.width > 1 )
-	{
-		sfx->soundCompressionMethod = 3;
-		sfx->soundData = NULL;
-		sfx->soundLength = ResampleSfxRaw( samples, info.rate, info.width, info.samples, ( data + info.dataofs ));
-		encodeMuLaw( sfx, samples );
-	}
-	else if( info.samples > ( SND_CHUNK_SIZE * 6400 ) && info.width > 1 )
-	{
-		sfx->soundCompressionMethod = 2;
-		sfx->soundData = NULL;
-		sfx->soundLength = ResampleSfxRaw( samples, info.rate, info.width, info.samples, ( data + info.dataofs ));
-		encodeWavelet( sfx, samples );
-#endif
+		Hunk_FreeTempMemory( samples );
 	}
 	else
 	{
 		sfx->soundCompressionMethod = 0;
 		sfx->soundLength = info.samples;
 		sfx->soundData = NULL;
-		ResampleSfx( sfx, info.rate, info.width, data + info.dataofs, qfalse );
+		ResampleSfx( sfx, info.rate, info.width, pcmBytes, qfalse );
 	}
 
-	Hunk_FreeTempMemory( samples );
+	if ( decodedKind == 1 )
+	{
+		drmp3_free( decodedPcm, NULL );
+	}
+	else if ( decodedKind == 2 )
+	{
+		drwav_free( decodedPcm, NULL );
+	}
 	FS_FreeFile( data );
 
 	return qtrue;
@@ -429,4 +595,412 @@ qboolean S_LoadSound( sfx_t *sfx )
 void S_DisplayFreeMemory()
 {
 	Com_Printf( "%d bytes free sound buffer memory, %d total used\n", inUse, totalInUse );
+}
+
+/*
+===============================================================================
+
+FAKK2 / Alice Dynamic Music (.mus soundtrack + streaming MP3)
+
+===============================================================================
+*/
+
+#define MUSIC_MAX_MOODS 16
+
+typedef struct
+{
+	char     filename[MAX_QPATH];
+	qboolean loop;
+	qboolean interrupt;
+	qboolean restart;
+	float    volume;
+	float    fadetime;
+} music_track_t;
+
+typedef struct
+{
+	char          soundtrackName[MAX_QPATH];
+	char          basePath[MAX_QPATH];
+	music_track_t tracks[MUSIC_MAX_MOODS];
+
+	int           requestedMood;
+	int           currentMood;
+	int           fallbackMood;
+	char          playingFile[MAX_QPATH];
+
+	qboolean      active;
+	drmp3         mp3;
+	byte          *fileBuf;
+	int           fileSize;
+
+	float         trackVol;
+	float         trackTargetVol;
+	float         trackFadeRate;
+
+	float         masterVol;
+	float         masterTargetVol;
+	float         masterFadeRate;
+	int           lastUpdateMs;
+} music_state_t;
+
+static music_state_t s_music;
+
+static int S_Music_MoodNameToNum( const char *name )
+{
+	static const char *moodNames[MUSIC_MAX_MOODS] = {
+		"none", "normal", "action", "suspense", "mystery",
+		"success", "failure", "surprise", "special",
+		"aux1", "aux2", "aux3", "aux4", "aux5", "aux6", "aux7"
+	};
+	int i;
+	if ( !name ) return 0;
+	for ( i = 0; i < MUSIC_MAX_MOODS; i++ )
+	{
+		if ( !Q_stricmp( name, moodNames[i] ) )
+		{
+			return i;
+		}
+	}
+	return 0;
+}
+
+static void S_Music_CloseStream( void )
+{
+	if ( s_music.active )
+	{
+		drmp3_uninit( &s_music.mp3 );
+		s_music.active = qfalse;
+	}
+	if ( s_music.fileBuf )
+	{
+		Z_Free( s_music.fileBuf );
+		s_music.fileBuf = NULL;
+		s_music.fileSize = 0;
+	}
+	s_music.playingFile[0] = '\0';
+}
+
+void S_Music_Stop( void )
+{
+	S_Music_CloseStream();
+	s_music.requestedMood = 0;
+	s_music.currentMood = 0;
+	s_music.fallbackMood = 0;
+	s_music.soundtrackName[0] = '\0';
+}
+
+static qboolean S_Music_OpenMood( int mood )
+{
+	const music_track_t *tr;
+	byte *fsBuf = NULL;
+	int fsLen;
+
+	if ( mood <= 0 || mood >= MUSIC_MAX_MOODS )
+	{
+		S_Music_CloseStream();
+		s_music.currentMood = 0;
+		return qfalse;
+	}
+	tr = &s_music.tracks[mood];
+	if ( !tr->filename[0] )
+	{
+		return qfalse;
+	}
+
+	/* If already playing the exact same file and mood doesn't request restart, keep streaming */
+	if ( s_music.active && !tr->restart && !Q_stricmp( s_music.playingFile, tr->filename ) )
+	{
+		s_music.currentMood = mood;
+		s_music.trackTargetVol = tr->volume;
+		s_music.trackFadeRate = ( tr->fadetime > 0.01f ) ? ( 1.0f / tr->fadetime ) : 100.0f;
+		return qtrue;
+	}
+
+	S_Music_CloseStream();
+
+	fsLen = FS_ReadFile( tr->filename, (void **)&fsBuf );
+	if ( !fsBuf || fsLen <= 0 )
+	{
+		Com_DPrintf( "S_Music_OpenMood: could not open '%s'\n", tr->filename );
+		return qfalse;
+	}
+
+	s_music.fileBuf = (byte *)Z_Malloc( fsLen );
+	Com_Memcpy( s_music.fileBuf, fsBuf, fsLen );
+	s_music.fileSize = fsLen;
+	FS_FreeFile( fsBuf );
+
+	if ( !drmp3_init_memory( &s_music.mp3, s_music.fileBuf, (size_t)s_music.fileSize, NULL ) )
+	{
+		Com_DPrintf( "S_Music_OpenMood: failed to decode MP3 '%s'\n", tr->filename );
+		S_Music_CloseStream();
+		return qfalse;
+	}
+
+	Q_strncpyz( s_music.playingFile, tr->filename, sizeof( s_music.playingFile ) );
+	s_music.active = qtrue;
+	s_music.currentMood = mood;
+	s_music.trackTargetVol = tr->volume;
+	s_music.trackFadeRate = ( tr->fadetime > 0.01f ) ? ( 1.0f / tr->fadetime ) : 100.0f;
+	s_music.trackVol = ( tr->fadetime > 0.01f ) ? 0.0f : tr->volume;
+	s_music.lastUpdateMs = Com_Milliseconds();
+	return qtrue;
+}
+
+void S_Music_NewSoundtrack( const char *name )
+{
+	char *text = NULL;
+	char *p;
+	char altPath[MAX_QPATH];
+	int i, len;
+
+	if ( !name || !name[0] )
+	{
+		S_Music_Stop();
+		return;
+	}
+	if ( !Q_stricmp( name, s_music.soundtrackName ) )
+	{
+		return;
+	}
+
+	S_Music_Stop();
+	Q_strncpyz( s_music.soundtrackName, name, sizeof( s_music.soundtrackName ) );
+	s_music.basePath[0] = '\0';
+	s_music.masterVol = 1.0f;
+	s_music.masterTargetVol = 1.0f;
+	s_music.masterFadeRate = 100.0f;
+	for ( i = 0; i < MUSIC_MAX_MOODS; i++ )
+	{
+		Com_Memset( &s_music.tracks[i], 0, sizeof( s_music.tracks[i] ) );
+		s_music.tracks[i].volume = 1.0f;
+		s_music.tracks[i].fadetime = 1.0f;
+	}
+
+	len = FS_ReadFile( name, (void **)&text );
+	if ( !text || len <= 0 )
+	{
+		Com_sprintf( altPath, sizeof( altPath ), "music/%s", name );
+		len = FS_ReadFile( altPath, (void **)&text );
+	}
+	if ( !text || len <= 0 )
+	{
+		Com_DPrintf( "S_Music_NewSoundtrack: could not load '%s'\n", name );
+		return;
+	}
+
+	p = text;
+	while ( p && *p )
+	{
+		char *tok = COM_ParseExt( &p, qtrue );
+		if ( !tok[0] )
+		{
+			break;
+		}
+		if ( !Q_stricmp( tok, "path" ) )
+		{
+			char *dir = COM_ParseExt( &p, qfalse );
+			Q_strncpyz( s_music.basePath, dir, sizeof( s_music.basePath ) );
+		}
+		else if ( tok[0] == '!' )
+		{
+			int mood = S_Music_MoodNameToNum( tok + 1 );
+			char *prop = COM_ParseExt( &p, qfalse );
+			if ( mood > 0 && mood < MUSIC_MAX_MOODS )
+			{
+				if ( !Q_stricmp( prop, "loop" ) )
+				{
+					s_music.tracks[mood].loop = qtrue;
+				}
+				else if ( !Q_stricmp( prop, "interrupt" ) )
+				{
+					s_music.tracks[mood].interrupt = qtrue;
+				}
+				else if ( !Q_stricmp( prop, "restart" ) )
+				{
+					s_music.tracks[mood].restart = qtrue;
+				}
+				else if ( !Q_stricmp( prop, "volume" ) )
+				{
+					char *val = COM_ParseExt( &p, qfalse );
+					s_music.tracks[mood].volume = (float)atof( val );
+				}
+				else if ( !Q_stricmp( prop, "fadetime" ) )
+				{
+					char *val = COM_ParseExt( &p, qfalse );
+					s_music.tracks[mood].fadetime = (float)atof( val );
+				}
+			}
+		}
+		else
+		{
+			int mood = S_Music_MoodNameToNum( tok );
+			char *file = COM_ParseExt( &p, qfalse );
+			if ( mood > 0 && mood < MUSIC_MAX_MOODS && file[0] )
+			{
+				if ( s_music.basePath[0] && !strchr( file, '/' ) && !strchr( file, '\\' ) )
+				{
+					Com_sprintf( s_music.tracks[mood].filename, sizeof( s_music.tracks[mood].filename ),
+					             "%s/%s", s_music.basePath, file );
+				}
+				else
+				{
+					Q_strncpyz( s_music.tracks[mood].filename, file, sizeof( s_music.tracks[mood].filename ) );
+				}
+			}
+		}
+		SkipRestOfLine( &p );
+	}
+
+	FS_FreeFile( text );
+}
+
+void S_Music_UpdateMood( int current_mood, int fallback_mood )
+{
+	int desired = current_mood;
+
+	s_music.fallbackMood = fallback_mood;
+	/* cgame calls MUSIC_UpdateMood every frame with the same ps->current_music_mood;
+	 * only switch tracks when the requested mood actually changes so finished one-shot
+	 * moods (like aux1) don't restart immediately after falling back. */
+	if ( current_mood == s_music.requestedMood )
+	{
+		return;
+	}
+	s_music.requestedMood = current_mood;
+
+	if ( desired <= 0 || desired >= MUSIC_MAX_MOODS || !s_music.tracks[desired].filename[0] )
+	{
+		desired = fallback_mood;
+	}
+	if ( desired <= 0 || desired >= MUSIC_MAX_MOODS )
+	{
+		if ( s_music.active )
+		{
+			S_Music_CloseStream();
+			s_music.currentMood = 0;
+		}
+		return;
+	}
+	if ( s_music.active && s_music.currentMood == desired )
+	{
+		return;
+	}
+	S_Music_OpenMood( desired );
+}
+
+void S_Music_UpdateVolume( float volume, float fade_time )
+{
+	if ( volume < 0.0f ) volume = 0.0f;
+	if ( volume > 1.0f ) volume = 1.0f;
+	s_music.masterTargetVol = volume;
+	s_music.masterFadeRate = ( fade_time > 0.01f ) ? ( 1.0f / fade_time ) : 100.0f;
+	if ( fade_time <= 0.01f )
+	{
+		s_music.masterVol = volume;
+	}
+}
+
+void S_Music_Update( void )
+{
+	float cvarVol, finalVol, dt;
+	int nowMs, bufferSamples;
+	drmp3_int16 pcmBuf[2048 * 2]; /* up to 2048 stereo frames */
+
+	if ( !s_music.active )
+	{
+		return;
+	}
+
+	nowMs = Com_Milliseconds();
+	dt = ( s_music.lastUpdateMs > 0 && nowMs > s_music.lastUpdateMs )
+	     ? ( (float)( nowMs - s_music.lastUpdateMs ) * 0.001f ) : 0.016f;
+	if ( dt > 0.25f ) dt = 0.25f;
+	s_music.lastUpdateMs = nowMs;
+
+	/* Smoothly ramp track & master fade volumes */
+	if ( s_music.trackVol < s_music.trackTargetVol )
+	{
+		s_music.trackVol += s_music.trackFadeRate * dt;
+		if ( s_music.trackVol > s_music.trackTargetVol ) s_music.trackVol = s_music.trackTargetVol;
+	}
+	else if ( s_music.trackVol > s_music.trackTargetVol )
+	{
+		s_music.trackVol -= s_music.trackFadeRate * dt;
+		if ( s_music.trackVol < s_music.trackTargetVol ) s_music.trackVol = s_music.trackTargetVol;
+	}
+
+	if ( s_music.masterVol < s_music.masterTargetVol )
+	{
+		s_music.masterVol += s_music.masterFadeRate * dt;
+		if ( s_music.masterVol > s_music.masterTargetVol ) s_music.masterVol = s_music.masterTargetVol;
+	}
+	else if ( s_music.masterVol > s_music.masterTargetVol )
+	{
+		s_music.masterVol -= s_music.masterFadeRate * dt;
+		if ( s_music.masterVol < s_music.masterTargetVol ) s_music.masterVol = s_music.masterTargetVol;
+	}
+
+	cvarVol = Cvar_VariableValue( "s_musicvolume" );
+	finalVol = cvarVol * s_music.trackVol * s_music.masterVol;
+	if ( finalVol <= 0.001f )
+	{
+		return;
+	}
+	if ( finalVol > 1.0f )
+	{
+		finalVol = 1.0f;
+	}
+
+	if ( s_rawend < s_paintedtime )
+	{
+		s_rawend = s_paintedtime;
+	}
+
+	while ( s_rawend < s_paintedtime + ( MAX_RAW_SAMPLES / 4 ) )
+	{
+		int channels = (int)s_music.mp3.channels;
+		int rate = (int)s_music.mp3.sampleRate;
+		drmp3_uint64 framesToRead, framesRead;
+
+		if ( channels < 1 || channels > 2 || rate <= 0 )
+		{
+			S_Music_CloseStream();
+			return;
+		}
+		bufferSamples = ( MAX_RAW_SAMPLES / 4 ) - ( s_rawend - s_paintedtime );
+		framesToRead = (drmp3_uint64)( ( bufferSamples * rate ) / dma.speed );
+		if ( framesToRead < 256 ) framesToRead = 256;
+		if ( framesToRead > 2048 ) framesToRead = 2048;
+
+		framesRead = drmp3_read_pcm_frames_s16( &s_music.mp3, framesToRead, pcmBuf );
+		if ( framesRead == 0 )
+		{
+			if ( s_music.currentMood > 0 && s_music.currentMood < MUSIC_MAX_MOODS &&
+			     s_music.tracks[s_music.currentMood].loop )
+			{
+				drmp3_seek_to_pcm_frame( &s_music.mp3, 0 );
+				framesRead = drmp3_read_pcm_frames_s16( &s_music.mp3, framesToRead, pcmBuf );
+			}
+			else if ( s_music.fallbackMood > 0 && s_music.fallbackMood != s_music.currentMood &&
+			          S_Music_OpenMood( s_music.fallbackMood ) )
+			{
+				continue;
+			}
+			else
+			{
+				S_Music_CloseStream();
+				return;
+			}
+		}
+
+		if ( framesRead > 0 )
+		{
+			S_RawSamples( (int)framesRead, rate, 2, channels, (const byte *)pcmBuf, finalVol );
+		}
+		else
+		{
+			break;
+		}
+	}
 }

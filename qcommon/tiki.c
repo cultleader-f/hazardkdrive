@@ -1798,18 +1798,19 @@ qboolean TIKI_Alias_Add( int handle, const char *alias, const char *name, const 
 const char *TIKI_Alias_FindRandom( int handle, const char *alias )
 {
 	tiki_slot_t *slot;
-	int i, matches = 0, pick;
-	if ( handle < 0 || handle >= TIKI_MAX_MODELS || !s_tikis[handle].inUse || !alias ) return NULL;
+	int i, nameLen, matches = 0, pick;
+	if ( handle < 0 || handle >= TIKI_MAX_MODELS || !s_tikis[handle].inUse || !alias || !alias[0] ) return NULL;
 	slot = &s_tikis[handle];
+	nameLen = (int)strlen( alias );
 	for ( i = 0; i < slot->numAliases; i++ )
 	{
-		if ( !Q_stricmp( slot->aliases[i].alias, alias ) ) matches++;
+		if ( TIKI_AnimNameMatches( slot->aliases[i].alias, alias, nameLen ) ) matches++;
 	}
 	if ( matches == 0 ) return NULL;
 	pick = rand() % matches;
 	for ( i = 0; i < slot->numAliases; i++ )
 	{
-		if ( !Q_stricmp( slot->aliases[i].alias, alias ) && pick-- == 0 )
+		if ( TIKI_AnimNameMatches( slot->aliases[i].alias, alias, nameLen ) && pick-- == 0 )
 		{
 			return slot->aliases[i].name;
 		}
@@ -1846,17 +1847,18 @@ qboolean TIKI_GlobalAlias_Add( const char *alias, const char *name, const char *
 
 const char *TIKI_GlobalAlias_FindRandom( const char *alias )
 {
-	int i, matches = 0, pick;
-	if ( !alias ) return NULL;
+	int i, nameLen, matches = 0, pick;
+	if ( !alias || !alias[0] ) return NULL;
+	nameLen = (int)strlen( alias );
 	for ( i = 0; i < s_numGlobalAliases; i++ )
 	{
-		if ( !Q_stricmp( s_globalAliases[i].alias, alias ) ) matches++;
+		if ( TIKI_AnimNameMatches( s_globalAliases[i].alias, alias, nameLen ) ) matches++;
 	}
 	if ( matches == 0 ) return NULL;
 	pick = rand() % matches;
 	for ( i = 0; i < s_numGlobalAliases; i++ )
 	{
-		if ( !Q_stricmp( s_globalAliases[i].alias, alias ) && pick-- == 0 )
+		if ( TIKI_AnimNameMatches( s_globalAliases[i].alias, alias, nameLen ) && pick-- == 0 )
 		{
 			return s_globalAliases[i].name;
 		}

@@ -1579,6 +1579,7 @@ S_StopBackgroundTrack
 */
 void S_StopBackgroundTrack( void )
 {
+	S_Music_Stop();
 	if( !s_backgroundFile )
 	{
 		return;
@@ -1706,6 +1707,7 @@ void S_UpdateBackgroundTrack( void )
 
 	if( !s_backgroundFile )
 	{
+		S_Music_Update();
 		return;
 	}
 

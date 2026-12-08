@@ -174,11 +174,30 @@ static void FCG_S_StartSound( vec3_t origin, int entnum, int entchannel, sfxHand
 	S_StartSound( origin, entnum, entchannel, sfx );
 }
 
+static const char *FCG_ResolveSoundPath( const char *name )
+{
+	const char *resolved;
+	if ( !name || !name[0] )
+	{
+		return NULL;
+	}
+	if ( !strchr( name, '/' ) && !strchr( name, '\\' ) && !strchr( name, '.' ) )
+	{
+		resolved = TIKI_GlobalAlias_FindRandom( name );
+		if ( resolved && resolved[0] )
+		{
+			return resolved;
+		}
+	}
+	return name;
+}
+
 static void FCG_S_StartLocalSound( const char *sound_name )
 {
-	if ( sound_name && sound_name[0] )
+	const char *path = FCG_ResolveSoundPath( sound_name );
+	if ( path && path[0] )
 	{
-		sfxHandle_t sfx = S_RegisterSound( sound_name, qfalse );
+		sfxHandle_t sfx = S_RegisterSound( path, qfalse );
 		S_StartLocalSound( sfx, CHAN_LOCAL_SOUND );
 	}
 }
@@ -208,7 +227,8 @@ static void FCG_S_Respatialize( int entityNum, vec3_t origin, vec3_t axis[3] )
 
 static sfxHandle_t FCG_S_RegisterSound( const char *sample )
 {
-	return S_RegisterSound( sample, qfalse );
+	const char *path = FCG_ResolveSoundPath( sample );
+	return path ? S_RegisterSound( path, qfalse ) : 0;
 }
 
 static void FCG_S_EndRegistration( void ) {}
@@ -223,11 +243,11 @@ static void FCG_S_UpdateEntity( int entityNum, const vec3_t origin, const vec3_t
 static void FCG_S_SetReverb( int reverb_type, float reverb_level ) { (void)reverb_type; (void)reverb_level; }
 static void FCG_S_SetGlobalAmbientVolumeLevel( float volume ) { (void)volume; }
 
-static void FCG_MUSIC_NewSoundtrack( const char *name ) { (void)name; }
-static void FCG_MUSIC_UpdateMood( int current_mood, int fallback_mood ) { (void)current_mood; (void)fallback_mood; }
-static void FCG_MUSIC_UpdateVolume( float volume, float fade_time ) { (void)volume; (void)fade_time; }
+static void FCG_MUSIC_NewSoundtrack( const char *name ) { S_Music_NewSoundtrack( name ); }
+static void FCG_MUSIC_UpdateMood( int current_mood, int fallback_mood ) { S_Music_UpdateMood( current_mood, fallback_mood ); }
+static void FCG_MUSIC_UpdateVolume( float volume, float fade_time ) { S_Music_UpdateVolume( volume, fade_time ); }
 
-static float FCG_GetLipLength( const char *name ) { (void)name; return 0.0f; }
+static float FCG_GetLipLength( const char *name ) { return S_GetSoundLength( name ); }
 static byte *FCG_GetLipAmplitudes( const char *name, int *num )
 {
 	(void)name;
