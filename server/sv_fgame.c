@@ -1002,9 +1002,8 @@ static float FG_SoundLength( const char *path )
 }
 static byte *FG_SoundAmplitudes( const char *name, int *num )
 {
-	(void)name;
-	if ( num ) *num = 0;
-	return NULL;
+	const char *resolved = FG_ResolveSoundPath( name );
+	return resolved ? S_GetSoundAmplitudes( resolved, num ) : NULL;
 }
 
 static unsigned short FG_CalcCRC( const unsigned char *start, int count )

@@ -489,6 +489,97 @@ float S_GetSoundLength( const char *name )
 	return duration;
 }
 
+byte *S_GetSoundAmplitudes( const char *name, int *numAmplitudes )
+{
+	static byte s_lipAmps[4096];
+	char lipPath[MAX_QPATH];
+	char *lipText = NULL;
+	byte *data = NULL;
+	short *decodedPcm = NULL;
+	wavinfo_t info;
+	int decodedKind = 0;
+	int size, count = 0;
+
+	if ( numAmplitudes )
+	{
+		*numAmplitudes = 0;
+	}
+	if ( !name || !name[0] )
+	{
+		return NULL;
+	}
+
+	/* 1. Try precomputed Ritual .lip text file (duration, count, byte amplitudes at 20 Hz) */
+	COM_StripExtension( name, lipPath );
+	Q_strcat( lipPath, sizeof( lipPath ), ".lip" );
+	if ( FS_ReadFile( lipPath, (void **)&lipText ) > 0 && lipText )
+	{
+		char *p = lipText;
+		int i;
+		COM_ParseExt( &p, qtrue ); /* duration */
+		count = atoi( COM_ParseExt( &p, qtrue ) );
+		if ( count > (int)sizeof( s_lipAmps ) )
+		{
+			count = (int)sizeof( s_lipAmps );
+		}
+		for ( i = 0; i < count && p && *p; i++ )
+		{
+			int v = atoi( COM_ParseExt( &p, qtrue ) );
+			if ( v < 0 ) v = 0;
+			if ( v > 255 ) v = 255;
+			s_lipAmps[i] = (byte)v;
+		}
+		count = i;
+		FS_FreeFile( lipText );
+		if ( count > 0 )
+		{
+			if ( numAmplitudes ) *numAmplitudes = count;
+			return s_lipAmps;
+		}
+	}
+
+	/* 2. Compute 20 Hz peak amplitude envelope directly from decoded MP3/WAV PCM */
+	size = FS_ReadFile( name, (void **)&data );
+	if ( !data || size <= 0 )
+	{
+		return NULL;
+	}
+	if ( S_DecodeWithDrLibs( name, data, size, &decodedPcm, &info, &decodedKind ) &&
+	     decodedPcm && info.samples > 0 && info.rate > 0 )
+	{
+		int step = info.rate / 20;
+		int pos, w;
+		if ( step < 1 ) step = 1;
+		for ( pos = 0; pos < info.samples && count < (int)sizeof( s_lipAmps ); pos += step )
+		{
+			int end = pos + step;
+			int peak = 0;
+			int val;
+			if ( end > info.samples ) end = info.samples;
+			for ( w = pos; w < end; w++ )
+			{
+				int s = decodedPcm[w];
+				if ( s < 0 ) s = -s;
+				if ( s > peak ) peak = s;
+			}
+			/* Scale speech PCM (typical peaks ~10k-20k) into 0..255 mouth amplitude */
+			val = ( peak * 255 ) / 16384;
+			if ( val > 255 ) val = 255;
+			s_lipAmps[count++] = (byte)val;
+		}
+		if ( decodedKind == 1 ) drmp3_free( decodedPcm, NULL );
+		else if ( decodedKind == 2 ) drwav_free( decodedPcm, NULL );
+	}
+	FS_FreeFile( data );
+
+	if ( count > 0 )
+	{
+		if ( numAmplitudes ) *numAmplitudes = count;
+		return s_lipAmps;
+	}
+	return NULL;
+}
+
 /*
 ==============
 S_LoadSound

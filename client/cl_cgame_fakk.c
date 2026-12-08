@@ -250,9 +250,8 @@ static void FCG_MUSIC_UpdateVolume( float volume, float fade_time ) { S_Music_Up
 static float FCG_GetLipLength( const char *name ) { return S_GetSoundLength( name ); }
 static byte *FCG_GetLipAmplitudes( const char *name, int *num )
 {
-	(void)name;
-	if ( num ) *num = 0;
-	return NULL;
+	const char *resolved = FCG_ResolveSoundPath( name );
+	return resolved ? S_GetSoundAmplitudes( resolved, num ) : NULL;
 }
 
 static float *FCG_GetCameraOffset( qboolean *lookactive, qboolean *resetview )

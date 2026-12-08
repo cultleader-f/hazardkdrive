@@ -55,6 +55,7 @@ void S_Update( void );
 
 void S_DisableSounds( void );
 float S_GetSoundLength( const char *name );
+byte *S_GetSoundAmplitudes( const char *name, int *numAmplitudes );
 void S_Music_NewSoundtrack( const char *name );
 void S_Music_UpdateMood( int current_mood, int fallback_mood );
 void S_Music_UpdateVolume( float volume, float fade_time );
