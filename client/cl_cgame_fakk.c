@@ -169,9 +169,7 @@ static int FCG_CM_MarkFragments( int numPoints, const vec3_t *points, const vec3
 
 static void FCG_S_StartSound( vec3_t origin, int entnum, int entchannel, sfxHandle_t sfx, float volume, float min_dist )
 {
-	(void)volume;
-	(void)min_dist;
-	S_StartSound( origin, entnum, entchannel, sfx );
+	S_StartSoundEx( origin, entnum, entchannel, sfx, volume, min_dist );
 }
 
 static const char *FCG_ResolveSoundPath( const char *name )
@@ -215,9 +213,7 @@ static void FCG_S_ClearLoopingSounds( void )
 
 static void FCG_S_AddLoopingSound( const vec3_t origin, const vec3_t velocity, sfxHandle_t sfx, float volume, float min_dist )
 {
-	(void)volume;
-	(void)min_dist;
-	S_AddLoopingSound( ENTITYNUM_NONE, origin, velocity, sfx );
+	S_AddLoopingSoundEx( origin, velocity, sfx, volume, min_dist );
 }
 
 static void FCG_S_Respatialize( int entityNum, vec3_t origin, vec3_t axis[3] )

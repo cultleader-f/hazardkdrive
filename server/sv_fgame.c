@@ -967,7 +967,6 @@ static void FG_Sound( vec3_t *org, int entnum, int channel, const char *sound_na
 {
 	const char *path;
 	sfxHandle_t sfx;
-	(void)volume;
 
 	if ( com_dedicated->integer || !sound_name || !sound_name[0] )
 	{
@@ -991,7 +990,40 @@ static void FG_Sound( vec3_t *org, int entnum, int channel, const char *sound_na
 	else
 	{
 		int e = ( entnum >= 0 && entnum < MAX_GENTITIES ) ? entnum : ENTITYNUM_NONE;
-		S_StartSound( org ? *org : NULL, e, channel & 7, sfx );
+		vec3_t resolvedOrg;
+		vec_t *useOrg = NULL;
+
+		if ( org )
+		{
+			VectorCopy( *org, resolvedOrg );
+			useOrg = resolvedOrg;
+		}
+		else if ( e >= 0 && s_fge && s_fge->gentities )
+		{
+			const fgame_gentity_t *gent = SV_FGame_GentityNum( e );
+			if ( gent && gent->inuse )
+			{
+				VectorCopy( gent->s.origin, resolvedOrg );
+				useOrg = resolvedOrg;
+			}
+		}
+
+		/* Skip non-levelwide sounds from disconnected BSP areas (e.g. behind closed area-portal doors) */
+		if ( useOrg && s_fge && s_fge->gentities )
+		{
+			const fgame_gentity_t *player = SV_FGame_GentityNum( 0 );
+			if ( player && player->inuse )
+			{
+				int a1 = CM_LeafArea( CM_PointLeafnum( useOrg ) );
+				int a2 = CM_LeafArea( CM_PointLeafnum( player->s.origin ) );
+				if ( a1 >= 0 && a2 >= 0 && !CM_AreasConnected( a1, a2 ) )
+				{
+					return;
+				}
+			}
+		}
+
+		S_StartSoundEx( useOrg, e, channel & 7, sfx, volume, attenuation );
 	}
 }
 static void FG_StopSound( int entnum, int channel ) { (void)entnum; (void)channel; }

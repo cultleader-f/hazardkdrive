@@ -26,6 +26,7 @@ void S_Shutdown( void );
 
 // if origin is NULL, the sound will be dynamically sourced from the entity
 void S_StartSound( vec3_t origin, int entnum, int entchannel, sfxHandle_t sfx );
+void S_StartSoundEx( vec3_t origin, int entnum, int entchannel, sfxHandle_t sfx, float volume, float min_dist );
 void S_StartLocalSound( sfxHandle_t sfx, int channelNum );
 
 void S_StartBackgroundTrack( const char *intro, const char *loop );
@@ -41,6 +42,7 @@ void S_StopAllSounds( void );
 // all continuous looping sounds must be added before calling S_Update
 void S_ClearLoopingSounds( qboolean killall );
 void S_AddLoopingSound( int entityNum, const vec3_t origin, const vec3_t velocity, sfxHandle_t sfx );
+void S_AddLoopingSoundEx( const vec3_t origin, const vec3_t velocity, sfxHandle_t sfx, float volume, float min_dist );
 void S_AddRealLoopingSound( int entityNum, const vec3_t origin, const vec3_t velocity, sfxHandle_t sfx );
 void S_StopLoopingSound( int entityNum );
 

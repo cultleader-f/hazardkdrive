@@ -484,60 +484,101 @@ S_SpatializeOrigin
 Used for spatializing s_channels
 =================
 */
-void S_SpatializeOrigin( vec3_t origin, int master_vol, int *left_vol, int *right_vol )
+/*
+=================
+S_SpatializeOriginEx
+
+Used for spatializing s_channels and looping sounds.
+min_dist <= 0 uses legacy Q3A linear falloff; min_dist > 0 uses FAKK2/Miles
+inverse-distance rolloff with smooth cutoff.
+=================
+*/
+static void S_SpatializeOriginEx( vec3_t origin, int master_vol, float min_dist, int *left_vol, int *right_vol )
 {
-	vec_t       dot;
-	vec_t       dist;
-	vec_t       lscale, rscale, scale;
-	vec3_t      source_vec;
-	vec3_t      vec;
+	vec_t  dot;
+	vec_t  dist;
+	vec_t  lscale, rscale, atten;
+	vec3_t source_vec;
+	vec3_t vec;
 
-	const float dist_mult = SOUND_ATTENUATE;
-
-	// calculate stereo seperation and distance attenuation
+	// calculate stereo separation and distance attenuation
 	VectorSubtract( origin, listener_origin, source_vec );
-
 	dist = VectorNormalize( source_vec );
-	dist -= SOUND_FULLVOLUME;
-	if( dist < 0 )
-		dist = 0;  // close enough to be at full volume
-	dist *= dist_mult; // different attenuation levels
+
+	if( min_dist <= 0.0f )
+	{
+		vec_t d = dist - SOUND_FULLVOLUME;
+		if( d < 0 )
+			d = 0; // close enough to be at full volume
+		atten = 1.0f - d * SOUND_ATTENUATE;
+		if( atten < 0.0f )
+			atten = 0.0f;
+	}
+	else if( min_dist >= 9000.0f )
+	{
+		// LEVEL_WIDE_MIN_DIST (10000): unattenuated across the entire level
+		atten = 1.0f;
+	}
+	else if( dist <= min_dist )
+	{
+		atten = 1.0f;
+	}
+	else
+	{
+		float max_dist = min_dist * 8.0f;
+		if( dist >= max_dist )
+		{
+			atten = 0.0f;
+		}
+		else
+		{
+			float fade = 1.0f - ( dist - min_dist ) / ( max_dist - min_dist );
+			atten = ( min_dist / dist ) * fade;
+		}
+	}
+
+	if( atten <= 0.0f || master_vol <= 0 )
+	{
+		*left_vol = 0;
+		*right_vol = 0;
+		return;
+	}
 
 	VectorRotate( source_vec, listener_axis, vec );
-
 	dot = -vec[1];
 
 	if( dma.channels == 1 )
 	{ // no attenuation = no spatialization
-		rscale = 1.0;
-		lscale = 1.0;
+		rscale = 1.0f;
+		lscale = 1.0f;
 	}
 	else
 	{
-		rscale = 0.5 * ( 1.0 + dot );
-		lscale = 0.5 * ( 1.0 - dot );
-		// rscale = s_separation->value + ( 1.0 - s_separation->value ) * dot;
-		// lscale = s_separation->value - ( 1.0 - s_separation->value ) * dot;
-		if( rscale < 0 )
+		rscale = 0.5f * ( 1.0f + dot );
+		lscale = 0.5f * ( 1.0f - dot );
+		if( rscale < 0.0f )
 		{
-			rscale = 0;
+			rscale = 0.0f;
 		}
-		if( lscale < 0 )
+		if( lscale < 0.0f )
 		{
-			lscale = 0;
+			lscale = 0.0f;
 		}
 	}
 
 	// add in distance effect
-	scale = ( 1.0 - dist ) * rscale;
-	*right_vol = ( master_vol * scale );
+	*right_vol = (int)( master_vol * atten * rscale );
 	if( *right_vol < 0 )
 		*right_vol = 0;
 
-	scale = ( 1.0 - dist ) * lscale;
-	*left_vol = ( master_vol * scale );
+	*left_vol = (int)( master_vol * atten * lscale );
 	if( *left_vol < 0 )
 		*left_vol = 0;
+}
+
+void S_SpatializeOrigin( vec3_t origin, int master_vol, int *left_vol, int *right_vol )
+{
+	S_SpatializeOriginEx( origin, master_vol, 0.0f, left_vol, right_vol );
 }
 
 // =======================================================================
@@ -553,12 +594,13 @@ if pos is NULL, the sound will be dynamically sourced from the entity
 Entchannel 0 will never override a playing sound
 ====================
 */
-void S_StartSound( vec3_t origin, int entityNum, int entchannel, sfxHandle_t sfxHandle )
+void S_StartSoundEx( vec3_t origin, int entityNum, int entchannel, sfxHandle_t sfxHandle, float volume, float min_dist )
 {
 	channel_t *ch;
 	sfx_t     *sfx;
 	int i, oldest, chosen, time;
 	int inplay, allowed;
+	int master_vol;
 
 	if( !s_soundStarted || s_soundMuted )
 	{
@@ -683,14 +725,47 @@ void S_StartSound( vec3_t origin, int entityNum, int entchannel, sfxHandle_t sfx
 		ch->fixed_origin = qfalse;
 	}
 
-	ch->master_vol = 127;
+	if( volume < 0.0f )
+	{
+		volume = 1.0f;
+	}
+	else if( volume > 1.0f )
+	{
+		volume = 1.0f;
+	}
+	master_vol = (int)( 127.0f * volume + 0.5f );
+
+	ch->master_vol = master_vol;
+	ch->min_dist = ( min_dist < 0.0f ) ? 160.0f : min_dist;
 	ch->entnum = entityNum;
 	ch->thesfx = sfx;
 	ch->startSample = START_SAMPLE_IMMEDIATE;
 	ch->entchannel = entchannel;
-	ch->leftvol = ch->master_vol;  // these will get calced at next spatialize
-	ch->rightvol = ch->master_vol; // unless the game isn't running
 	ch->doppler = qfalse;
+
+	if( ch->entnum == listener_number )
+	{
+		ch->leftvol = ch->master_vol;
+		ch->rightvol = ch->master_vol;
+	}
+	else
+	{
+		vec3_t pos;
+		if( ch->fixed_origin )
+		{
+			VectorCopy( ch->origin, pos );
+		}
+		else
+		{
+			VectorCopy( loopSounds[ ch->entnum ].origin, pos );
+		}
+		S_SpatializeOriginEx( pos, ch->master_vol, ch->min_dist, &ch->leftvol, &ch->rightvol );
+	}
+}
+
+void S_StartSound( vec3_t origin, int entityNum, int entchannel, sfxHandle_t sfxHandle )
+{
+	S_StartSoundEx( origin, entityNum, entchannel, sfxHandle, 1.0f, 0.0f );
 }
 
 /*
@@ -792,6 +867,9 @@ S_ClearLoopingSounds
 
 ==================
 */
+static loopSound_t s_fakkLoopSounds[MAX_CHANNELS];
+static int         s_numFakkLoopSounds = 0;
+
 void S_ClearLoopingSounds( qboolean killall )
 {
 	int i;
@@ -803,7 +881,62 @@ void S_ClearLoopingSounds( qboolean killall )
 			S_StopLoopingSound( i );
 		}
 	}
+	s_numFakkLoopSounds = 0;
 	numLoopChannels = 0;
+}
+
+void S_AddLoopingSoundEx( const vec3_t origin, const vec3_t velocity, sfxHandle_t sfxHandle, float volume, float min_dist )
+{
+	sfx_t       *sfx;
+	loopSound_t *loop;
+
+	if( !s_soundStarted || s_soundMuted )
+	{
+		return;
+	}
+
+	if( sfxHandle < 0 || sfxHandle >= s_numSfx )
+	{
+		Com_Printf( S_COLOR_YELLOW, "S_AddLoopingSoundEx: handle %i out of range\n", sfxHandle );
+		return;
+	}
+
+	if( s_numFakkLoopSounds >= MAX_CHANNELS )
+	{
+		return;
+	}
+
+	sfx = &s_knownSfx[ sfxHandle ];
+	if( sfx->inMemory == qfalse )
+	{
+		S_memoryLoad( sfx );
+	}
+	if( !sfx->soundLength )
+	{
+		return;
+	}
+
+	if( volume < 0.0f )
+	{
+		volume = 1.0f;
+	}
+	else if( volume > 1.0f )
+	{
+		volume = 1.0f;
+	}
+
+	loop = &s_fakkLoopSounds[ s_numFakkLoopSounds++ ];
+	VectorCopy( origin, loop->origin );
+	VectorCopy( velocity, loop->velocity );
+	loop->sfx = sfx;
+	loop->active = qtrue;
+	loop->kill = qtrue;
+	loop->doppler = qfalse;
+	loop->oldDopplerScale = 1.0f;
+	loop->dopplerScale = 1.0f;
+	loop->master_vol = (int)( 127.0f * volume + 0.5f );
+	loop->min_dist = ( min_dist < 0.0f ) ? 160.0f : min_dist;
+	loop->framenum = cls.framecount;
 }
 
 /*
@@ -1007,6 +1140,61 @@ void S_AddLoopSounds( void )
 		ch->doppler = loop->doppler;
 		ch->dopplerScale = loop->dopplerScale;
 		ch->oldDopplerScale = loop->oldDopplerScale;
+		numLoopChannels++;
+		if( numLoopChannels == MAX_CHANNELS )
+		{
+			return;
+		}
+	}
+
+	/* Spatialize FAKK2 looping sounds with their per-source volume and min_dist */
+	for( i = 0; i < s_numFakkLoopSounds; i++ )
+	{
+		loop = &s_fakkLoopSounds[i];
+		if( !loop->active || loop->mergeFrame == loopFrame )
+		{
+			continue;
+		}
+
+		S_SpatializeOriginEx( loop->origin, loop->master_vol, loop->min_dist, &left_total, &right_total );
+		loop->sfx->lastTimeUsed = time;
+
+		for( j = i + 1; j < s_numFakkLoopSounds; j++ )
+		{
+			loop2 = &s_fakkLoopSounds[j];
+			if( !loop2->active || loop2->sfx != loop->sfx )
+			{
+				continue;
+			}
+			loop2->mergeFrame = loopFrame;
+			S_SpatializeOriginEx( loop2->origin, loop2->master_vol, loop2->min_dist, &left, &right );
+			loop2->sfx->lastTimeUsed = time;
+			left_total += left;
+			right_total += right;
+		}
+
+		if( left_total == 0 && right_total == 0 )
+		{
+			continue;
+		}
+
+		ch = &loop_channels[numLoopChannels];
+		if( left_total > 255 )
+		{
+			left_total = 255;
+		}
+		if( right_total > 255 )
+		{
+			right_total = 255;
+		}
+
+		ch->master_vol = loop->master_vol;
+		ch->leftvol = left_total;
+		ch->rightvol = right_total;
+		ch->thesfx = loop->sfx;
+		ch->doppler = qfalse;
+		ch->dopplerScale = 1.0f;
+		ch->oldDopplerScale = 1.0f;
 		numLoopChannels++;
 		if( numLoopChannels == MAX_CHANNELS )
 		{
@@ -1226,7 +1414,7 @@ void S_Respatialize( int entityNum, const vec3_t head, vec3_t axis[3], int inwat
 				VectorCopy( loopSounds[ ch->entnum ].origin, origin );
 			}
 
-			S_SpatializeOrigin( origin, ch->master_vol, &ch->leftvol, &ch->rightvol );
+			S_SpatializeOriginEx( origin, ch->master_vol, ch->min_dist, &ch->leftvol, &ch->rightvol );
 		}
 	}
 

@@ -89,6 +89,8 @@ typedef struct loopSound_s
 	float    dopplerScale;
 	float    oldDopplerScale;
 	int      framenum;
+	int      master_vol;
+	float    min_dist;
 } loopSound_t;
 
 typedef struct
@@ -106,6 +108,7 @@ typedef struct
 	qboolean fixed_origin; // use origin instead of fetching entnum's origin
 	sfx_t    *thesfx;      // sfx structure
 	qboolean doppler;
+	float    min_dist;     // <=0: legacy Q3A linear falloff; >0: FAKK2/Miles 3D min_dist
 } channel_t;
 
 
