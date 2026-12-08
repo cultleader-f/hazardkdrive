@@ -19,6 +19,7 @@ version 2 or later (see COPYING.txt).
 #include <stdarg.h>
 #include "client.h"
 #include "cl_cgame_fakk_public.h"
+#include "../qcommon/tiki.h"
 
 /* Existing helpers in cl_cgame.c */
 extern void CL_GetGameState( gameState_t *gs );
@@ -32,10 +33,23 @@ extern void CL_AddCgameCommand( const char *cmdName );
 extern qboolean CL_GetServerCommand( int serverCommandNumber );
 extern void CL_CM_LoadMap( const char *mapname );
 
+/* Listen-server raw state helpers in server/sv_fgame.c */
+extern qboolean SV_FGame_Active( void );
+extern qboolean SV_FGame_CopyRawPlayerStateForTime( int clientNum, int serverTime, fgame_playerState_t *out );
+extern qboolean SV_FGame_CopyRawEntityState( int entNum, fgame_entityState_t *out );
+extern qboolean SV_FGame_GetSkyOrigin( vec3_t origin, vec3_t axis[3] );
+
 cvar_t *cl_fgame = NULL;
 
 static fcgame_import_t s_fcgi;
 static fcgame_export_t *s_fcge = NULL;
+
+static int s_fcg_lastSnapEnts = 0;
+static int s_fcg_frameAddEnts = 0;
+static int s_fcg_frameAddWithModel = 0;
+static int s_fcg_lastAddEnts = 0;
+static int s_fcg_lastAddWithModel = 0;
+static refdef_t s_fcg_lastRefdef;
 
 #ifdef _WIN32
 static HMODULE s_fcgameDll = NULL;
@@ -115,20 +129,26 @@ static int FCG_CM_TransformedPointContents( const vec3_t p, int headnode, vec3_t
 	return CM_PointContents( p, headnode );
 }
 
-static void FCG_CM_BoxTrace( trace_t *results, const vec3_t start, const vec3_t end, const vec3_t mins,
+static void FCG_CM_BoxTrace( fgame_trace_t *results, const vec3_t start, const vec3_t end, const vec3_t mins,
                              const vec3_t maxs, int headnode, int brushmask, qboolean cylinder )
 {
-	CM_BoxTrace( results, start, end, (float *)( mins ? mins : vec3_origin ),
+	trace_t q3res;
+	CM_BoxTrace( &q3res, start, end, (float *)( mins ? mins : vec3_origin ),
 	             (float *)( maxs ? maxs : vec3_origin ), headnode, brushmask, cylinder );
+	Com_Memcpy( results, &q3res, sizeof( q3res ) );
+	results->ent = NULL;
 }
 
-static void FCG_CM_TransformedBoxTrace( trace_t *results, const vec3_t start, const vec3_t end, const vec3_t mins,
+static void FCG_CM_TransformedBoxTrace( fgame_trace_t *results, const vec3_t start, const vec3_t end, const vec3_t mins,
                                         const vec3_t maxs, int headnode, int brushmask, const vec3_t origin,
                                         const vec3_t angles, qboolean cylinder )
 {
-	CM_TransformedBoxTrace( results, start, end, (float *)( mins ? mins : vec3_origin ),
+	trace_t q3res;
+	CM_TransformedBoxTrace( &q3res, start, end, (float *)( mins ? mins : vec3_origin ),
 	                        (float *)( maxs ? maxs : vec3_origin ), headnode, brushmask,
 	                        origin ? origin : vec3_origin, angles ? angles : vec3_origin, cylinder );
+	Com_Memcpy( results, &q3res, sizeof( q3res ) );
+	results->ent = NULL;
 }
 
 static clipHandle_t FCG_CM_TempBoxModel( const vec3_t mins, const vec3_t maxs, int contents )
@@ -227,20 +247,143 @@ static float *FCG_GetCameraOffset( qboolean *lookactive, qboolean *resetview )
  * Renderer callbacks (wired directly to Alice's refexport_t)
  * ------------------------------------------------------------------------- */
 
+static void FCG_R_SetColor( const vec4_t rgba ) { re.SetColor( rgba ); }
+static void FCG_R_DrawStretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, qhandle_t hShader )
+{
+	re.DrawStretchPic( x, y, w, h, s1, t1, s2, t2, hShader );
+}
+static int FCG_R_GetShaderWidth( qhandle_t shader ) { return re.GetShaderWidth( shader ); }
+static int FCG_R_GetShaderHeight( qhandle_t shader ) { return re.GetShaderHeight( shader ); }
+static void FCG_R_DrawBox( float x, float y, float w, float h ) { re.DrawBox( x, y, w, h ); }
+
 static void FCG_R_BeginRegistration( void )
 {
 	glconfig_t unused;
 	re.BeginRegistration( &unused );
 }
 
-static void FCG_R_AddRefEntityToScene( refEntity_t *ent )
+/* Alice's renderer refEntity_t (0x1cc bytes, renderer/alice_renderer_api.h).
+ * Differs from FAKK2's fcgame_refEntity_t:
+ *   +0x008: int unknown08 (shifts hModel..entityNumber by +4)
+ *   +0x0d0: surfaces[32] (0x20 bytes)
+ *   +0x0f0: shader_data[2] (0x04 bytes)
+ *   +0x0f4 + 0x24 * k (k=0..4): bone controller { int index; byte pad[12]; float quat[4]; float scale; }
+ *   +0x1b8: float radius
+ *   +0x1bc: float rotation
+ */
+static void FCG_ConvertRefEntityToAlice( const fcgame_refEntity_t *src, refEntity_t *dst )
 {
-	re.AddRefEntityToScene( ent );
+	int k;
+
+	Com_Memset( dst, 0, sizeof( *dst ) );
+	if ( !src )
+	{
+		return;
+	}
+
+	dst->reType = src->reType;
+	dst->renderfx = src->renderfx;
+	dst->unknown08 = 0;
+	/* hModel (+0x008 in FAKK2 -> +0x00c in Alice) through entityNumber (+0x0c8 -> +0x0cc):
+	 * contiguous block of identical fields (0x0c4 bytes = 0x0cc + 4 - 0x00c). */
+	Com_Memcpy( &dst->hModel, &src->hModel,
+	            (size_t)( (const byte *)( &src->entityNumber + 1 ) - (const byte *)&src->hModel ) );
+
+	Com_Memcpy( dst->surfaces, src->surfaces, FCGAME_MAX_MODEL_SURFACES );
+	Com_Memcpy( dst->shader_data, src->shader_data, sizeof( src->shader_data ) );
+
+	for ( k = 0; k < FCGAME_NUM_BONE_CONTROLLERS; k++ )
+	{
+		dst->controllers[k].tag = src->bone_tag[k];
+		Com_Memcpy( dst->controllers[k].quat, src->bone_quat[k], sizeof( vec4_t ) );
+		dst->controllers[k].weight = 1.0f;
+	}
+
+	dst->radius = src->radius;
+	dst->rotation = src->rotation;
 }
 
-static void FCG_R_AddRefSpriteToScene( refEntity_t *ent )
+static void FCG_R_RenderScene( const refdef_t *fd )
 {
-	re.AddRefSpriteToScene( ent );
+	refdef_t local;
+
+	if ( !fd )
+	{
+		return;
+	}
+	Com_Memset( &local, 0, sizeof( local ) );
+	/* FAKK2 refdef_t matches Alice refdef_t up to offsetof(refdef_t, extension1bc) (0x1bc bytes). */
+	Com_Memcpy( &local, fd, offsetof( refdef_t, extension1bc ) );
+	/* If portal sky is enabled but cgame hasn't received a valid sky_axis yet
+	 * (e.g. $skycam has modelindex 0 or SVF_NOCLIENT), pull it directly from
+	 * the server's RF_SKYORIGIN entity on the listen server. */
+	if ( local.sky_portal &&
+	     local.sky_axis[0][0] == 0.0f && local.sky_axis[0][1] == 0.0f && local.sky_axis[0][2] == 0.0f )
+	{
+		SV_FGame_GetSkyOrigin( local.sky_origin, local.sky_axis );
+	}
+	re.RenderScene( &local );
+	s_fcg_lastRefdef = local;
+	s_fcg_lastAddEnts = s_fcg_frameAddEnts;
+	s_fcg_lastAddWithModel = s_fcg_frameAddWithModel;
+	s_fcg_frameAddEnts = 0;
+	s_fcg_frameAddWithModel = 0;
+}
+
+static void FCG_R_AddRefEntityToScene( fcgame_refEntity_t *ent )
+{
+	refEntity_t aliceEnt;
+	s_fcg_frameAddEnts++;
+	if ( ent && ent->hModel ) s_fcg_frameAddWithModel++;
+	FCG_ConvertRefEntityToAlice( ent, &aliceEnt );
+	re.AddRefEntityToScene( &aliceEnt );
+}
+
+static void FCG_R_AddRefSpriteToScene( fcgame_refEntity_t *ent )
+{
+	refEntity_t aliceEnt;
+	FCG_ConvertRefEntityToAlice( ent, &aliceEnt );
+	re.AddRefSpriteToScene( &aliceEnt );
+}
+
+static fcgame_refEntity_t *FCG_R_GetRenderEntity( int entityNumber )
+{
+	(void)entityNumber;
+	return NULL;
+}
+
+static void FCG_GetGlconfig( fcgame_glconfig_t *out )
+{
+	glconfig_t gl;
+
+	if ( !out )
+	{
+		return;
+	}
+	CL_GetGlconfig( &gl );
+	Com_Memset( out, 0, sizeof( *out ) );
+	Com_Memcpy( out->renderer_string, gl.renderer_string, sizeof( out->renderer_string ) );
+	Com_Memcpy( out->vendor_string, gl.vendor_string, sizeof( out->vendor_string ) );
+	Com_Memcpy( out->version_string, gl.version_string, sizeof( out->version_string ) );
+	Com_Memcpy( out->extensions_string, gl.extensions_string, sizeof( out->extensions_string ) );
+	out->maxTextureSize = gl.maxTextureSize;
+	out->maxActiveTextures = gl.maxActiveTextures;
+	out->colorBits = gl.colorBits;
+	out->depthBits = gl.depthBits;
+	out->stencilBits = gl.stencilBits;
+	out->driverType = gl.driverType;
+	out->hardwareType = gl.hardwareType;
+	out->deviceSupportsGamma = gl.deviceSupportsGamma;
+	out->textureCompression = gl.textureCompression;
+	out->textureEnvAddAvailable = gl.textureEnvAddAvailable;
+	/* Note: intentionally skip Alice's gl.loadingNarrow so vidWidth/vidHeight align! */
+	out->vidWidth = gl.vidWidth;
+	out->vidHeight = gl.vidHeight;
+	out->windowAspect = gl.windowAspect;
+	out->displayFrequency = gl.displayFrequency;
+	out->isFullscreen = gl.isFullscreen;
+	out->stereoEnabled = gl.stereoEnabled;
+	out->smpActive = gl.smpActive;
 }
 
 static void FCG_R_AddLightToScene( vec3_t origin, float intensity, float r, float g, float b, int type )
@@ -262,6 +405,48 @@ static float FCG_R_ModelRadius( clipHandle_t model )
 /* -------------------------------------------------------------------------
  * Snapshot / EntityState translation helpers
  * ------------------------------------------------------------------------- */
+
+static void FCG_EulerToQuat( const vec3_t ang, vec4_t q )
+{
+	vec3_t mat[3];
+	double trace, s;
+	int i, j, k;
+	static const int next[3] = { 1, 2, 0 };
+
+	if ( ang[0] == 0.0f && ang[1] == 0.0f && ang[2] == 0.0f )
+	{
+		q[0] = 0.0f;
+		q[1] = 0.0f;
+		q[2] = 0.0f;
+		q[3] = 1.0f;
+		return;
+	}
+	AnglesToAxis( ang, mat );
+	trace = mat[0][0] + mat[1][1] + mat[2][2];
+	if ( trace > 0.0 )
+	{
+		s = sqrt( trace + 1.0 );
+		q[3] = (float)( s * 0.5 );
+		s = 0.5 / s;
+		q[0] = (float)( ( mat[2][1] - mat[1][2] ) * s );
+		q[1] = (float)( ( mat[0][2] - mat[2][0] ) * s );
+		q[2] = (float)( ( mat[1][0] - mat[0][1] ) * s );
+	}
+	else
+	{
+		i = 0;
+		if ( mat[1][1] > mat[0][0] ) i = 1;
+		if ( mat[2][2] > mat[i][i] ) i = 2;
+		j = next[i];
+		k = next[j];
+		s = sqrt( ( mat[i][i] - ( mat[j][j] + mat[k][k] ) ) + 1.0 );
+		q[i] = (float)( s * 0.5 );
+		s = 0.5 / s;
+		q[3] = (float)( ( mat[k][j] - mat[j][k] ) * s );
+		q[j] = (float)( ( mat[j][i] + mat[i][j] ) * s );
+		q[k] = (float)( ( mat[k][i] + mat[i][k] ) * s );
+	}
+}
 
 static void FCG_ConvertEntityState( const entityState_t *src, fgame_entityState_t *dst )
 {
@@ -286,6 +471,9 @@ static void FCG_ConvertEntityState( const entityState_t *src, fgame_entityState_
 	dst->solid = src->solid;
 	dst->scale = 1.0f;
 	dst->alpha = 1.0f;
+	dst->parent = ENTITYNUM_NONE;
+	dst->tag_num = -1;
+	FCG_EulerToQuat( dst->angles, dst->quat );
 }
 
 static void FCG_GetGameState( fcgame_gameState_t *gs )
@@ -327,25 +515,32 @@ static int FCG_GetSnapshot( int snapshotNumber, fcgame_snapshot_t *snapshot )
 	snapshot->serverTime = q3snap.serverTime;
 	Com_Memcpy( snapshot->areamask, q3snap.areamask, sizeof( snapshot->areamask ) );
 
-	snapshot->ps.commandTime = q3snap.ps.commandTime;
-	snapshot->ps.pm_type = q3snap.ps.pm_type;
-	snapshot->ps.bobCycle = q3snap.ps.bobCycle;
-	snapshot->ps.pm_flags = q3snap.ps.pm_flags;
-	snapshot->ps.pm_time = q3snap.ps.pm_time;
-	VectorCopy( q3snap.ps.origin, snapshot->ps.origin );
-	VectorCopy( q3snap.ps.velocity, snapshot->ps.velocity );
-	snapshot->ps.gravity = q3snap.ps.gravity;
-	snapshot->ps.speed = q3snap.ps.speed;
-	VectorCopy( q3snap.ps.delta_angles, snapshot->ps.delta_angles );
-	snapshot->ps.groundEntityNum = q3snap.ps.groundEntityNum;
-	snapshot->ps.clientNum = q3snap.ps.clientNum;
-	VectorCopy( q3snap.ps.viewangles, snapshot->ps.viewangles );
-	snapshot->ps.viewheight = q3snap.ps.viewheight;
-	snapshot->ps.fov = 90.0f;
-	snapshot->ps.ping = q3snap.ps.ping;
-	for ( i = 0; i < MAX_STATS && i < FGAME_MAX_STATS; i++ )
+	if ( !SV_FGame_CopyRawPlayerStateForTime( q3snap.ps.clientNum, q3snap.serverTime, &snapshot->ps ) )
 	{
-		snapshot->ps.stats[i] = q3snap.ps.stats[i];
+		snapshot->ps.commandTime = q3snap.ps.commandTime;
+		snapshot->ps.pm_type = q3snap.ps.pm_type;
+		snapshot->ps.bobCycle = q3snap.ps.bobCycle;
+		snapshot->ps.pm_flags = q3snap.ps.pm_flags;
+		snapshot->ps.pm_time = q3snap.ps.pm_time;
+		VectorCopy( q3snap.ps.origin, snapshot->ps.origin );
+		VectorCopy( q3snap.ps.velocity, snapshot->ps.velocity );
+		snapshot->ps.gravity = q3snap.ps.gravity;
+		snapshot->ps.speed = q3snap.ps.speed;
+		VectorCopy( q3snap.ps.delta_angles, snapshot->ps.delta_angles );
+		snapshot->ps.groundEntityNum = q3snap.ps.groundEntityNum;
+		snapshot->ps.clientNum = q3snap.ps.clientNum;
+		VectorCopy( q3snap.ps.viewangles, snapshot->ps.viewangles );
+		snapshot->ps.viewheight = q3snap.ps.viewheight;
+		snapshot->ps.fov = 90.0f;
+		snapshot->ps.ping = q3snap.ps.ping;
+		for ( i = 0; i < MAX_STATS && i < FGAME_MAX_STATS; i++ )
+		{
+			snapshot->ps.stats[i] = q3snap.ps.stats[i];
+		}
+	}
+	if ( snapshot->ps.fov < 1.0f )
+	{
+		snapshot->ps.fov = 90.0f;
 	}
 
 	snapshot->numEntities = q3snap.numEntities;
@@ -355,12 +550,72 @@ static int FCG_GetSnapshot( int snapshotNumber, fcgame_snapshot_t *snapshot )
 	}
 	for ( i = 0; i < snapshot->numEntities; i++ )
 	{
-		FCG_ConvertEntityState( &q3snap.entities[i], &snapshot->entities[i] );
+		const entityState_t *q3e = &q3snap.entities[i];
+		fgame_entityState_t *fe = &snapshot->entities[i];
+		if ( SV_FGame_CopyRawEntityState( q3e->number, fe ) )
+		{
+			/* Preserve the snapshot's historical position/angles/trajectories
+			 * instead of live server state so CG_CalcEntityLerpPositions
+			 * interpolates smoothly between cg.snap and cg.nextSnap. */
+			fe->pos = q3e->pos;
+			fe->apos = q3e->apos;
+			VectorCopy( q3e->origin, fe->netorigin );
+			VectorCopy( q3e->origin, fe->origin );
+			VectorCopy( q3e->origin2, fe->origin2 );
+			VectorCopy( q3e->angles, fe->netangles );
+			VectorCopy( q3e->angles, fe->angles );
+			FCG_EulerToQuat( fe->angles, fe->quat );
+		}
+		else
+		{
+			FCG_ConvertEntityState( q3e, fe );
+		}
 	}
 
 	snapshot->numServerCommands = q3snap.numServerCommands;
 	snapshot->serverCommandSequence = q3snap.serverCommandSequence;
+	s_fcg_lastSnapEnts = snapshot->numEntities;
 	return 1;
+}
+
+static qboolean FCG_GetUserCmd( int cmdNumber, fgame_usercmd_t *ucmd )
+{
+	usercmd_t q3cmd, prevCmd;
+	int msec = 50;
+
+	if ( !ucmd || !CL_GetUserCmd( cmdNumber, &q3cmd ) )
+	{
+		return qfalse;
+	}
+	if ( CL_GetUserCmd( cmdNumber - 1, &prevCmd ) && q3cmd.serverTime > prevCmd.serverTime )
+	{
+		msec = q3cmd.serverTime - prevCmd.serverTime;
+		if ( msec < 1 ) msec = 1;
+		if ( msec > 200 ) msec = 200;
+	}
+	Com_Memset( ucmd, 0, sizeof( *ucmd ) );
+	ucmd->serverTime = q3cmd.serverTime;
+	ucmd->msec = (byte)msec;
+	{
+		byte fb = 0;
+		if ( q3cmd.buttons & BUTTON_ATTACK ) fb |= ( 1 << 0 );       /* BUTTON_ATTACKRIGHT */
+		if ( q3cmd.buttons & BUTTON_AFFIRMATIVE ) fb |= ( 1 << 1 );  /* BUTTON_ATTACKLEFT */
+		if ( q3cmd.buttons & BUTTON_NEGATIVE ) fb |= ( 1 << 2 );     /* BUTTON_SNEAK */
+		if ( !( q3cmd.buttons & BUTTON_WALKING ) ) fb |= ( 1 << 3 ); /* BUTTON_RUN */
+		if ( q3cmd.buttons & BUTTON_GETFLAG ) fb |= ( 1 << 4 );      /* BUTTON_HOLSTERWEAPON */
+		if ( q3cmd.buttons & BUTTON_USE_HOLDABLE ) fb |= ( 1 << 5 ); /* BUTTON_USE */
+		if ( q3cmd.buttons & BUTTON_TALK ) fb |= ( 1 << 6 );         /* BUTTON_TALK */
+		if ( q3cmd.buttons & BUTTON_ANY ) fb |= ( 1 << 7 );          /* BUTTON_ANY */
+		ucmd->buttons = fb;
+	}
+	ucmd->weapon = q3cmd.weapon;
+	ucmd->angles[0] = (short)q3cmd.angles[0];
+	ucmd->angles[1] = (short)q3cmd.angles[1];
+	ucmd->angles[2] = (short)q3cmd.angles[2];
+	ucmd->forwardmove = q3cmd.forwardmove;
+	ucmd->rightmove = q3cmd.rightmove;
+	ucmd->upmove = q3cmd.upmove;
+	return qtrue;
 }
 
 static qboolean FCG_GetParseEntityState( int parseEntityNumber, fgame_entityState_t *state )
@@ -371,7 +626,21 @@ static qboolean FCG_GetParseEntityState( int parseEntityNumber, fgame_entityStat
 	{
 		return qfalse;
 	}
-	FCG_ConvertEntityState( &q3state, state );
+	if ( SV_FGame_CopyRawEntityState( q3state.number, state ) )
+	{
+		state->pos = q3state.pos;
+		state->apos = q3state.apos;
+		VectorCopy( q3state.origin, state->netorigin );
+		VectorCopy( q3state.origin, state->origin );
+		VectorCopy( q3state.origin2, state->origin2 );
+		VectorCopy( q3state.angles, state->netangles );
+		VectorCopy( q3state.angles, state->angles );
+		FCG_EulerToQuat( state->angles, state->quat );
+	}
+	else
+	{
+		FCG_ConvertEntityState( &q3state, state );
+	}
 	return qtrue;
 }
 
@@ -381,105 +650,121 @@ static qboolean FCG_GetParseEntityState( int parseEntityNumber, fgame_entityStat
 
 static qboolean FCG_Alias_Add( const char *al, const char *n, const char *p )
 {
-	(void)al; (void)n; (void)p; return qfalse;
+	return TIKI_GlobalAlias_Add( al, n, p );
 }
-static const char *FCG_Alias_FindRandom( const char *al ) { (void)al; return NULL; }
-static void FCG_Alias_Dump( void ) {}
-static void FCG_Alias_Clear( void ) {}
+static const char *FCG_Alias_FindRandom( const char *al ) { return TIKI_GlobalAlias_FindRandom( al ); }
+static void FCG_Alias_Dump( void ) { TIKI_GlobalAlias_Dump(); }
+static void FCG_Alias_Clear( void ) { TIKI_GlobalAlias_Clear(); }
 
 static int FCG_TIKI_GetHandle( qhandle_t handle )
 {
 	return re.TIKI_GetHandle ? re.TIKI_GetHandle( handle ) : -1;
 }
-static int FCG_NumAnims( int t ) { (void)t; return 0; }
-static int FCG_NumSkins( int t ) { (void)t; return 0; }
-static int FCG_NumSurfaces( int t ) { (void)t; return 0; }
-static int FCG_NumTags( int t ) { (void)t; return 0; }
+static int FCG_NumAnims( int t ) { return TIKI_NumAnims( t ); }
+static int FCG_NumSkins( int t ) { return TIKI_NumSkins( t ); }
+static int FCG_NumSurfaces( int t ) { return TIKI_NumSurfaces( t ); }
+static int FCG_NumTags( int t ) { return TIKI_NumTags( t ); }
 static qboolean FCG_InitCommands( int t, fgame_tiki_cmd_t *c )
 {
-	(void)t;
-	if ( c ) c->num_cmds = 0;
-	return qfalse;
+	tiki_cmd_engine_t tmp;
+	int i, j;
+
+	if ( !c ) return qfalse;
+	c->num_cmds = 0;
+	if ( !TIKI_InitCommands( t, qfalse, &tmp ) ) return qfalse;
+	c->num_cmds = tmp.num_cmds;
+	for ( i = 0; i < tmp.num_cmds; i++ )
+	{
+		c->cmds[i].num_args = tmp.cmds[i].num_args;
+		for ( j = 0; j < tmp.cmds[i].num_args; j++ )
+			c->cmds[i].args[j] = tmp.cmds[i].args[j];
+	}
+	return qtrue;
 }
 static void FCG_CalculateBounds( int t, float s, vec3_t mins, vec3_t maxs )
 {
-	(void)t; (void)s;
-	VectorClear( mins ); VectorClear( maxs );
+	TIKI_CalculateBounds( t, s, mins, maxs );
 }
 static void FCG_FlushAll( void )
 {
 	if ( re.TIKI_FlushAll ) re.TIKI_FlushAll();
 }
-static const char *FCG_TIKI_NameForNum( int t ) { (void)t; return ""; }
+static const char *FCG_TIKI_NameForNum( int t ) { return TIKI_NameForNum( t ); }
 
-static const char *FCG_Anim_NameForNum( int t, int a ) { (void)t; (void)a; return ""; }
-static int FCG_Anim_NumForName( int t, const char *n ) { (void)t; (void)n; return -1; }
-static int FCG_Anim_Random( int t, const char *n ) { (void)t; (void)n; return -1; }
-static int FCG_Anim_NumFrames( int t, int a ) { (void)t; (void)a; return 0; }
-static float FCG_Anim_Time( int t, int a ) { (void)t; (void)a; return 0.0f; }
-static void FCG_Anim_Delta( int t, int a, vec3_t d ) { (void)t; (void)a; VectorClear( d ); }
-static int FCG_Anim_Flags( int t, int a ) { (void)t; (void)a; return 0; }
-static int FCG_Anim_CrossblendTime( int t, int a ) { (void)t; (void)a; return 0; }
-static qboolean FCG_Anim_HasCommands( int t, int a ) { (void)t; (void)a; return qfalse; }
+static const char *FCG_Anim_NameForNum( int t, int a ) { return TIKI_Anim_NameForNum( t, a ); }
+static int FCG_Anim_NumForName( int t, const char *n ) { return TIKI_Anim_NumForName( t, n ); }
+static int FCG_Anim_Random( int t, const char *n ) { return TIKI_Anim_Random( t, n ); }
+static int FCG_Anim_NumFrames( int t, int a ) { return TIKI_Anim_NumFrames( t, a ); }
+static float FCG_Anim_Time( int t, int a ) { return TIKI_Anim_Time( t, a ); }
+static void FCG_Anim_Delta( int t, int a, vec3_t d ) { TIKI_Anim_Delta( t, a, d ); }
+static int FCG_Anim_Flags( int t, int a ) { return TIKI_Anim_Flags( t, a ); }
+static int FCG_Anim_CrossblendTime( int t, int a ) { return TIKI_Anim_CrossblendTime( t, a ); }
+static qboolean FCG_Anim_HasCommands( int t, int a ) { return TIKI_Anim_HasCommands( t, a ); }
 
 static qboolean FCG_Frame_Commands( int t, int a, int f, fgame_tiki_cmd_t *c )
 {
-	(void)t; (void)a; (void)f;
-	if ( c ) c->num_cmds = 0;
-	return qfalse;
+	tiki_cmd_engine_t tmp;
+	int i, j;
+
+	if ( !c ) return qfalse;
+	c->num_cmds = 0;
+	if ( !TIKI_Frame_Commands( t, a, f, qfalse, &tmp ) ) return qfalse;
+	c->num_cmds = tmp.num_cmds;
+	for ( i = 0; i < tmp.num_cmds; i++ )
+	{
+		c->cmds[i].num_args = tmp.cmds[i].num_args;
+		for ( j = 0; j < tmp.cmds[i].num_args; j++ )
+			c->cmds[i].args[j] = tmp.cmds[i].args[j];
+	}
+	return qtrue;
 }
-static void FCG_Frame_Delta( int t, int a, int f, vec3_t d ) { (void)t; (void)a; (void)f; VectorClear( d ); }
-static float FCG_Frame_Time( int t, int a, int f ) { (void)t; (void)a; (void)f; return 0.0f; }
+static void FCG_Frame_Delta( int t, int a, int f, vec3_t d ) { TIKI_Frame_Delta( t, a, f, d ); }
+static float FCG_Frame_Time( int t, int a, int f ) { return TIKI_Frame_Time( t, a, f ); }
 static void FCG_Frame_Bounds( int t, int a, int f, float s, vec3_t mins, vec3_t maxs )
 {
-	(void)t; (void)a; (void)f; (void)s;
-	VectorClear( mins ); VectorClear( maxs );
+	TIKI_Frame_Bounds( t, a, f, s, mins, maxs );
 }
-static float FCG_Frame_Radius( int t, int a, int f ) { (void)t; (void)a; (void)f; return 0.0f; }
+static float FCG_Frame_Radius( int t, int a, int f ) { return TIKI_Frame_Radius( t, a, f ); }
 
-static int FCG_Surface_NameToNum( int t, const char *n ) { (void)t; (void)n; return -1; }
-static const char *FCG_Surface_NumToName( int t, int n ) { (void)t; (void)n; return ""; }
-static int FCG_Surface_Flags( int t, int n ) { (void)t; (void)n; return 0; }
-static int FCG_Surface_NumSkins( int t, int n ) { (void)t; (void)n; return 0; }
+static int FCG_Surface_NameToNum( int t, const char *n ) { return TIKI_Surface_NameToNum( t, n ); }
+static const char *FCG_Surface_NumToName( int t, int n ) { return TIKI_Surface_NumToName( t, n ); }
+static int FCG_Surface_Flags( int t, int n ) { return TIKI_Surface_Flags( t, n ); }
+static int FCG_Surface_NumSkins( int t, int n ) { return TIKI_Surface_NumSkins( t, n ); }
 
-static int FCG_Tag_NumForName( int t, const char *n ) { (void)t; (void)n; return -1; }
-static const char *FCG_Tag_NameForNum( int t, int n ) { (void)t; (void)n; return ""; }
+static int FCG_Tag_NumForName( int t, const char *n ) { return TIKI_Tag_NumForName( t, n ); }
+static const char *FCG_Tag_NameForNum( int t, int n ) { return TIKI_Tag_NameForNum( t, n ); }
 static orientation_t FCG_Tag_Orientation( int t, int a, int f, int n, float s, int *bt, vec4_t *bq )
 {
-	orientation_t o;
-	(void)t; (void)a; (void)f; (void)n; (void)s; (void)bt; (void)bq;
-	Com_Memset( &o, 0, sizeof( o ) );
-	AxisClear( o.axis );
-	return o;
+	return TIKI_Tag_Orientation( t, a, f, n, s, bt, bq );
 }
 static orientation_t FCG_Tag_OrientationEx( int t, int a, int f, int n, float s, int *bt, vec4_t *bq,
                                             int ca, int cf, float cl, qboolean ul, qboolean ut,
                                             int ta, int tf, int tca, int tcf, float tcl )
 {
-	(void)ca; (void)cf; (void)cl; (void)ul; (void)ut; (void)ta; (void)tf; (void)tca; (void)tcf; (void)tcl;
-	return FCG_Tag_Orientation( t, a, f, n, s, bt, bq );
+	return TIKI_Tag_OrientationEx( t, a, f, n, s, bt, bq,
+	                               ca, cf, cl, ul, ut, ta, tf, tca, tcf, tcl );
 }
 static orientation_t FCG_Tag_NamedOrientation( int t, int a, int f, float s, const char *tn, int *bt, vec4_t *bq )
 {
-	(void)tn;
-	return FCG_Tag_Orientation( t, a, f, 0, s, bt, bq );
+	int tagnum = TIKI_Tag_NumForName( t, tn );
+	return TIKI_Tag_Orientation( t, a, f, tagnum, s, bt, bq );
 }
-static orientation_t FCG_Tag_LerpedOrientation( int t, refEntity_t *m, int n )
+static orientation_t FCG_Tag_LerpedOrientation( int t, fcgame_refEntity_t *m, int n )
 {
 	(void)m;
-	return FCG_Tag_Orientation( t, 0, 0, n, 1.0f, NULL, NULL );
+	return TIKI_Tag_Orientation( t, 0, 0, n, 1.0f, NULL, NULL );
 }
 
 static qboolean FCG_TIKI_Alias_Add( int t, const char *al, const char *n, const char *p )
 {
-	(void)t; (void)al; (void)n; (void)p; return qfalse;
+	return TIKI_Alias_Add( t, al, n, p );
 }
-static const char *FCG_TIKI_Alias_FindRandom( int t, const char *al ) { (void)t; (void)al; return NULL; }
-static void FCG_TIKI_Alias_Dump( int t ) { (void)t; }
-static void FCG_TIKI_Alias_Clear( int t ) { (void)t; }
+static const char *FCG_TIKI_Alias_FindRandom( int t, const char *al ) { return TIKI_Alias_FindRandom( t, al ); }
+static void FCG_TIKI_Alias_Dump( int t ) { TIKI_Alias_Dump( t ); }
+static void FCG_TIKI_Alias_Clear( int t ) { TIKI_Alias_Clear( t ); }
 static const char *FCG_TIKI_Alias_FindDialog( int t, const char *al, int r, int e )
 {
-	(void)t; (void)al; (void)r; (void)e; return NULL;
+	return TIKI_Alias_FindDialog( t, al, r, e );
 }
 
 static void CL_FCGame_InitImports( void )
@@ -542,7 +827,7 @@ static void CL_FCGame_InitImports( void )
 	s_fcgi.BeginRegistration = FCG_R_BeginRegistration;
 	s_fcgi.EndRegistration = re.EndRegistration;
 	s_fcgi.R_ClearScene = re.ClearScene;
-	s_fcgi.R_RenderScene = re.RenderScene;
+	s_fcgi.R_RenderScene = FCG_R_RenderScene;
 	s_fcgi.R_LoadWorldMap = re.LoadWorld;
 	s_fcgi.R_RegisterModel = re.RegisterModel;
 	s_fcgi.R_RegisterSkin = re.RegisterSkin;
@@ -552,9 +837,9 @@ static void CL_FCGame_InitImports( void )
 	s_fcgi.R_AddRefSpriteToScene = FCG_R_AddRefSpriteToScene;
 	s_fcgi.R_AddLightToScene = FCG_R_AddLightToScene;
 	s_fcgi.R_AddPolyToScene = re.AddPolyToScene;
-	s_fcgi.R_SetColor = re.SetColor;
-	s_fcgi.R_DrawStretchPic = re.DrawStretchPic;
-	s_fcgi.R_GetRenderEntity = re.GetRenderEntity;
+	s_fcgi.R_SetColor = FCG_R_SetColor;
+	s_fcgi.R_DrawStretchPic = FCG_R_DrawStretchPic;
+	s_fcgi.R_GetRenderEntity = FCG_R_GetRenderEntity;
 	s_fcgi.R_ModelBounds = FCG_R_ModelBounds;
 	s_fcgi.R_ModelRadius = FCG_R_ModelRadius;
 	s_fcgi.R_Noise = re.NoiseGet4f;
@@ -562,17 +847,17 @@ static void CL_FCGame_InitImports( void )
 	s_fcgi.R_SwipeBegin = re.SwipeBegin;
 	s_fcgi.R_SwipePoint = re.SwipePoint;
 	s_fcgi.R_SwipeEnd = re.SwipeEnd;
-	s_fcgi.R_GetShaderWidth = re.GetShaderWidth;
-	s_fcgi.R_GetShaderHeight = re.GetShaderHeight;
-	s_fcgi.R_DrawBox = re.DrawBox;
+	s_fcgi.R_GetShaderWidth = FCG_R_GetShaderWidth;
+	s_fcgi.R_GetShaderHeight = FCG_R_GetShaderHeight;
+	s_fcgi.R_DrawBox = FCG_R_DrawBox;
 
 	s_fcgi.GetGameState = FCG_GetGameState;
 	s_fcgi.GetSnapshot = FCG_GetSnapshot;
 	s_fcgi.GetCurrentSnapshotNumber = CL_GetCurrentSnapshotNumber;
-	s_fcgi.GetGlconfig = CL_GetGlconfig;
+	s_fcgi.GetGlconfig = FCG_GetGlconfig;
 	s_fcgi.GetParseEntityState = FCG_GetParseEntityState;
 	s_fcgi.GetCurrentCmdNumber = CL_GetCurrentCmdNumber;
-	s_fcgi.GetUserCmd = CL_GetUserCmd;
+	s_fcgi.GetUserCmd = FCG_GetUserCmd;
 	s_fcgi.GetServerCommand = CL_GetServerCommand;
 
 	s_fcgi.Alias_Add = FCG_Alias_Add;
@@ -733,6 +1018,7 @@ void CL_FCGame_Init( void )
 	Com_Printf( "----- CL_FCGame_Init: loaded %s (DrawActiveFrame=%p, Draw2D=%p) -----\n",
 	            loadedName, (void *)s_fcge->CG_DrawActiveFrame, (void *)s_fcge->CG_Draw2D );
 	cls.state = CA_LOADING;
+	cl.cgameSensitivity = 1.0f;
 	s_fcge->CG_Init( &s_fcgi, clc.serverMessageSequence, clc.lastExecutedServerCommand );
 	cls.state = CA_PRIMED;
 #else
@@ -772,6 +1058,7 @@ void CL_FCGame_DrawActiveFrame( stereoFrame_t stereo )
 {
 	if ( s_fcge && s_fcge->CG_DrawActiveFrame )
 	{
+		cl.cgameSensitivity = 1.0f;
 		s_fcge->CG_DrawActiveFrame( cl.serverTime, stereo, clc.demoplaying );
 	}
 }
@@ -780,8 +1067,17 @@ void CL_FCGame_Draw2D( void )
 {
 	if ( s_fcge && s_fcge->CG_Draw2D )
 	{
-		Com_Printf( "[FCG] CG_Draw2D enter\n" );
 		s_fcge->CG_Draw2D();
-		Com_Printf( "[FCG] CG_Draw2D exit\n" );
 	}
+}
+
+void CL_FCGame_DumpStats( void )
+{
+	Com_Printf( "CGAME: lastSnapEnts=%d lastAddRefEnts=%d (withModel=%d) vieworg=(%.1f %.1f %.1f)\n",
+	            s_fcg_lastSnapEnts, s_fcg_lastAddEnts, s_fcg_lastAddWithModel,
+	            s_fcg_lastRefdef.vieworg[0], s_fcg_lastRefdef.vieworg[1], s_fcg_lastRefdef.vieworg[2] );
+	Com_Printf( "CGAME SKY: sky_portal=%d sky_alpha=%.2f sky_org=(%.1f %.1f %.1f) sky_axis0=(%.2f %.2f %.2f)\n",
+	            s_fcg_lastRefdef.sky_portal, s_fcg_lastRefdef.sky_alpha,
+	            s_fcg_lastRefdef.sky_origin[0], s_fcg_lastRefdef.sky_origin[1], s_fcg_lastRefdef.sky_origin[2],
+	            s_fcg_lastRefdef.sky_axis[0][0], s_fcg_lastRefdef.sky_axis[0][1], s_fcg_lastRefdef.sky_axis[0][2] );
 }

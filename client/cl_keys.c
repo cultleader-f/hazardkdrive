@@ -1234,6 +1234,12 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 		{
 			if( cls.state == CA_ACTIVE && !clc.demoplaying )
 			{
+				if ( CL_FCGame_Active() && ( cl.snap.ps.pm_flags & ( 1 << 8 ) ) )
+				{
+					/* In FAKK2 cinematic camera view (PMF_CAMERA_VIEW), ESC skips the cutscene */
+					CL_AddReliableCommand( "skipcinematic" );
+					return;
+				}
 				VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_INGAME );
 			}
 			else

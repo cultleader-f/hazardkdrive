@@ -1,0 +1,1868 @@
+/*
+ * qcommon/tiki.c -- Shared Engine TIKI & Alias subsystem for hazardkdrive.
+ */
+
+#include <ctype.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include "../game/q_shared.h"
+#include "qcommon.h"
+#include "tiki.h"
+
+/* -------------------------------------------------------------------------
+ * Internal structures
+ * ------------------------------------------------------------------------- */
+
+#define TIKI_MAX_DEFINES       128
+#define TIKI_MAX_SURFS_PARSE   64
+#define TIKI_MAX_ANIMS_PARSE   1024
+#define TIKI_MAX_CMDS_STORE    2048
+#define TIKI_MAX_ALIASES       1024
+
+typedef struct
+{
+	char key[64];
+	char val[256];
+} tiki_define_t;
+
+typedef struct
+{
+	int  frameNum;
+	int  numArgs;
+	char **args;
+} tiki_stored_cmd_t;
+
+typedef struct
+{
+	char   alias[64];
+	char   name[128];
+	float  weight;
+} tiki_alias_entry_t;
+
+typedef struct
+{
+	char              name[128];
+	qboolean          inUse;
+	int               refCount;
+	dtiki_t          *dtiki; /* contiguous block matching alice_tiki.h */
+
+	tiki_stored_cmd_t *serverInitCmds;
+	int                numServerInitCmds;
+	tiki_stored_cmd_t *clientInitCmds;
+	int                numClientInitCmds;
+
+	tiki_stored_cmd_t **animServerCmds;
+	int                *animNumServerCmds;
+	tiki_stored_cmd_t **animClientCmds;
+	int                *animNumClientCmds;
+
+	tiki_alias_entry_t *aliases;
+	int                 numAliases;
+	int                 maxAliases;
+} tiki_slot_t;
+
+typedef struct
+{
+	char     name[128];
+	qboolean inUse;
+	void    *data;
+	int      size;
+} tiki_skel_slot_t;
+
+typedef struct
+{
+	char     name[128];
+	qboolean inUse;
+	qboolean isSkel;
+	void    *data;
+	int      size;
+} tiki_anim_slot_t;
+
+static tiki_slot_t      s_tikis[TIKI_MAX_MODELS];
+static tiki_skel_slot_t s_skels[TIKI_MAX_SKELS];
+static tiki_anim_slot_t s_anims[TIKI_MAX_ANIMS];
+
+static tiki_alias_entry_t s_globalAliases[TIKI_MAX_ALIASES];
+static int                s_numGlobalAliases = 0;
+
+/* -------------------------------------------------------------------------
+ * String / path helpers
+ * ------------------------------------------------------------------------- */
+
+static void TIKI_NormalizePath( const char *in, char *out, int outSize )
+{
+	int i = 0;
+	if ( !in )
+	{
+		out[0] = '\0';
+		return;
+	}
+	while ( in[i] && i < outSize - 1 )
+	{
+		char c = in[i];
+		if ( c == '\\' ) c = '/';
+		out[i] = (char)tolower( (unsigned char)c );
+		i++;
+	}
+	out[i] = '\0';
+}
+
+static void *TIKI_Alloc( int size )
+{
+	void *p = calloc( 1, (size_t)( size > 0 ? size : 1 ) );
+	if ( !p )
+	{
+		Com_Error( ERR_FATAL, "TIKI_Alloc: out of memory (%d bytes)", size );
+	}
+	return p;
+}
+
+static void TIKI_Free( void *p )
+{
+	free( p );
+}
+
+static char *TIKI_StrDup( const char *s )
+{
+	int len = (int)strlen( s ) + 1;
+	char *p = (char *)TIKI_Alloc( len );
+	Com_Memcpy( p, s, len );
+	return p;
+}
+
+static void TIKI_JoinPath( const char *baseDir, const char *file, char *out, int outSize )
+{
+	if ( !baseDir || !baseDir[0] || strchr( file, '/' ) || strchr( file, '\\' ) )
+	{
+		TIKI_NormalizePath( file, out, outSize );
+		return;
+	}
+	Com_sprintf( out, outSize, "%s/%s", baseDir, file );
+	TIKI_NormalizePath( out, out, outSize );
+}
+
+/* -------------------------------------------------------------------------
+ * Binary .skb / .ska / .tan loaders
+ * ------------------------------------------------------------------------- */
+
+static int TIKI_RegisterSkel( const char *path )
+{
+	char norm[128];
+	void *buf = NULL;
+	int len, i, freeSlot = -1;
+	skelHeader_t *hdr;
+
+	TIKI_NormalizePath( path, norm, sizeof( norm ) );
+	for ( i = 0; i < TIKI_MAX_SKELS; i++ )
+	{
+		if ( s_skels[i].inUse )
+		{
+			if ( !strcmp( s_skels[i].name, norm ) )
+			{
+				return i;
+			}
+		}
+		else if ( freeSlot < 0 )
+		{
+			freeSlot = i;
+		}
+	}
+	if ( freeSlot < 0 )
+	{
+		return -1;
+	}
+
+	len = FS_ReadFile( norm, &buf );
+	if ( len <= (int)sizeof( skelHeader_t ) || !buf )
+	{
+		if ( buf ) FS_FreeFile( buf );
+		return -1;
+	}
+	hdr = (skelHeader_t *)buf;
+	if ( hdr->ident != *(const int *)"SKL " || hdr->version != TIKI_SKEL_VERSION )
+	{
+		Com_Printf( "TIKI_RegisterSkel: '%s' bad ident/version (%d)\n", norm, hdr->version );
+		FS_FreeFile( buf );
+		return -1;
+	}
+
+	s_skels[freeSlot].inUse = qtrue;
+	Q_strncpyz( s_skels[freeSlot].name, norm, sizeof( s_skels[freeSlot].name ) );
+	s_skels[freeSlot].size = len;
+	s_skels[freeSlot].data = TIKI_Alloc( len );
+	Com_Memcpy( s_skels[freeSlot].data, buf, len );
+	FS_FreeFile( buf );
+	return freeSlot;
+}
+
+static int TIKI_RegisterAnim( const char *path, qboolean *outIsSkel )
+{
+	char norm[128];
+	void *buf = NULL;
+	int len, i, freeSlot = -1;
+	const int *ident;
+	qboolean isSkel = qfalse;
+
+	TIKI_NormalizePath( path, norm, sizeof( norm ) );
+	for ( i = 0; i < TIKI_MAX_ANIMS; i++ )
+	{
+		if ( s_anims[i].inUse )
+		{
+			if ( !strcmp( s_anims[i].name, norm ) )
+			{
+				if ( outIsSkel ) *outIsSkel = s_anims[i].isSkel;
+				return i;
+			}
+		}
+		else if ( freeSlot < 0 )
+		{
+			freeSlot = i;
+		}
+	}
+	if ( freeSlot < 0 )
+	{
+		return -1;
+	}
+
+	len = FS_ReadFile( norm, &buf );
+	if ( len <= 64 || !buf )
+	{
+		if ( buf ) FS_FreeFile( buf );
+		return -1;
+	}
+	ident = (const int *)buf;
+	if ( *ident == *(const int *)"SKAN" )
+	{
+		isSkel = qtrue;
+	}
+	else if ( *ident == *(const int *)"TAN " )
+	{
+		isSkel = qfalse;
+	}
+	else
+	{
+		FS_FreeFile( buf );
+		return -1;
+	}
+
+	s_anims[freeSlot].inUse = qtrue;
+	s_anims[freeSlot].isSkel = isSkel;
+	Q_strncpyz( s_anims[freeSlot].name, norm, sizeof( s_anims[freeSlot].name ) );
+	s_anims[freeSlot].size = len;
+	s_anims[freeSlot].data = TIKI_Alloc( len );
+	Com_Memcpy( s_anims[freeSlot].data, buf, len );
+	FS_FreeFile( buf );
+	if ( outIsSkel ) *outIsSkel = isSkel;
+	return freeSlot;
+}
+
+void *TIKI_GetSkel( int skelHandle )
+{
+	if ( skelHandle < 0 || skelHandle >= TIKI_MAX_SKELS || !s_skels[skelHandle].inUse )
+	{
+		return NULL;
+	}
+	return s_skels[skelHandle].data;
+}
+
+void *TIKI_GetAnim( int animHandle )
+{
+	if ( animHandle < 0 || animHandle >= TIKI_MAX_ANIMS || !s_anims[animHandle].inUse )
+	{
+		return NULL;
+	}
+	return s_anims[animHandle].data;
+}
+
+/* -------------------------------------------------------------------------
+ * .tik Text Tokenizer / Preprocessor ($define, $include)
+ * ------------------------------------------------------------------------- */
+
+typedef struct
+{
+	const char *p;
+	char       *buf;
+} tiki_file_cursor_t;
+
+typedef struct
+{
+	tiki_file_cursor_t stack[8];
+	int                depth;
+	tiki_define_t      defines[TIKI_MAX_DEFINES];
+	int                numDefines;
+	qboolean           hasUngot;
+	char               ungot[1024];
+} tiki_lexer_t;
+
+static qboolean TIKI_Lexer_PushFile( tiki_lexer_t *lex, const char *path )
+{
+	void *raw = NULL;
+	int len;
+	char norm[128];
+
+	if ( lex->depth >= 8 )
+	{
+		return qfalse;
+	}
+	TIKI_NormalizePath( path, norm, sizeof( norm ) );
+	len = FS_ReadFile( norm, &raw );
+	if ( len <= 0 || !raw )
+	{
+		if ( raw ) FS_FreeFile( raw );
+		return qfalse;
+	}
+	lex->stack[lex->depth].buf = (char *)TIKI_Alloc( len + 1 );
+	Com_Memcpy( lex->stack[lex->depth].buf, raw, len );
+	lex->stack[lex->depth].buf[len] = '\0';
+	lex->stack[lex->depth].p = lex->stack[lex->depth].buf;
+	lex->depth++;
+	FS_FreeFile( raw );
+	return qtrue;
+}
+
+static void TIKI_Lexer_Destroy( tiki_lexer_t *lex )
+{
+	while ( lex->depth > 0 )
+	{
+		lex->depth--;
+		TIKI_Free( lex->stack[lex->depth].buf );
+	}
+}
+
+static void TIKI_Lexer_Expand( const tiki_lexer_t *lex, const char *in, char *out, int outSize )
+{
+	int oi = 0;
+	const char *s = in;
+
+	while ( *s && oi < outSize - 1 )
+	{
+		if ( *s == '$' )
+		{
+			const char *end = strchr( s + 1, '$' );
+			if ( end && (int)( end - ( s + 1 ) ) < 64 )
+			{
+				char key[64];
+				int klen = (int)( end - ( s + 1 ) );
+				int i;
+				Com_Memcpy( key, s + 1, klen );
+				key[klen] = '\0';
+				for ( i = lex->numDefines - 1; i >= 0; i-- )
+				{
+					if ( !Q_stricmp( lex->defines[i].key, key ) )
+					{
+						int vlen = (int)strlen( lex->defines[i].val );
+						if ( oi + vlen < outSize - 1 )
+						{
+							Com_Memcpy( out + oi, lex->defines[i].val, vlen );
+							oi += vlen;
+						}
+						s = end + 1;
+						key[0] = '\0';
+						break;
+					}
+				}
+				if ( key[0] == '\0' )
+				{
+					continue;
+				}
+			}
+		}
+		out[oi++] = *s++;
+	}
+	out[oi] = '\0';
+}
+
+static qboolean TIKI_Lexer_NextRaw( tiki_lexer_t *lex, char *out, int outSize, qboolean crossLines )
+{
+	while ( lex->depth > 0 )
+	{
+		const char *p = lex->stack[lex->depth - 1].p;
+		int len = 0;
+
+		for ( ;; )
+		{
+			while ( *p && (unsigned char)*p <= ' ' )
+			{
+				if ( !crossLines && *p == '\n' )
+				{
+					lex->stack[lex->depth - 1].p = p;
+					out[0] = '\0';
+					return qfalse;
+				}
+				p++;
+			}
+			if ( p[0] == '/' && p[1] == '/' )
+			{
+				while ( *p && *p != '\n' ) p++;
+				continue;
+			}
+			if ( p[0] == '/' && p[1] == '*' )
+			{
+				p += 2;
+				while ( *p && !( p[0] == '*' && p[1] == '/' ) ) p++;
+				if ( *p ) p += 2;
+				continue;
+			}
+			break;
+		}
+
+		if ( !*p )
+		{
+			lex->depth--;
+			TIKI_Free( lex->stack[lex->depth].buf );
+			continue;
+		}
+
+		if ( *p == '"' )
+		{
+			p++;
+			while ( *p && *p != '"' )
+			{
+				if ( len < outSize - 1 ) out[len++] = *p;
+				p++;
+			}
+			if ( *p == '"' ) p++;
+			out[len] = '\0';
+			lex->stack[lex->depth - 1].p = p;
+			return qtrue;
+		}
+
+		if ( *p == '{' || *p == '}' )
+		{
+			out[0] = *p++;
+			out[1] = '\0';
+			lex->stack[lex->depth - 1].p = p;
+			return qtrue;
+		}
+
+		while ( *p && (unsigned char)*p > ' ' && *p != '{' && *p != '}' )
+		{
+			if ( p[0] == '/' && ( p[1] == '/' || p[1] == '*' ) ) break;
+			if ( len < outSize - 1 ) out[len++] = *p;
+			p++;
+		}
+		out[len] = '\0';
+		lex->stack[lex->depth - 1].p = p;
+		return qtrue;
+	}
+	out[0] = '\0';
+	return qfalse;
+}
+
+static qboolean TIKI_Lexer_Next( tiki_lexer_t *lex, char *out, int outSize, qboolean crossLines )
+{
+	char raw[1024];
+
+	if ( lex->hasUngot )
+	{
+		if ( !crossLines && lex->ungot[0] == '\n' )
+		{
+			return qfalse;
+		}
+		Q_strncpyz( out, lex->ungot, outSize );
+		lex->hasUngot = qfalse;
+		return qtrue;
+	}
+
+	for ( ;; )
+	{
+		if ( !TIKI_Lexer_NextRaw( lex, raw, sizeof( raw ), crossLines ) )
+		{
+			out[0] = '\0';
+			return qfalse;
+		}
+		if ( !Q_stricmp( raw, "$include" ) )
+		{
+			char inc[256];
+			if ( TIKI_Lexer_NextRaw( lex, inc, sizeof( inc ), qfalse ) )
+			{
+				TIKI_Lexer_PushFile( lex, inc );
+			}
+			continue;
+		}
+		if ( !Q_stricmp( raw, "$define" ) )
+		{
+			char k[64], v[256];
+			if ( TIKI_Lexer_NextRaw( lex, k, sizeof( k ), qfalse ) &&
+			     TIKI_Lexer_NextRaw( lex, v, sizeof( v ), qfalse ) &&
+			     lex->numDefines < TIKI_MAX_DEFINES )
+			{
+				Q_strncpyz( lex->defines[lex->numDefines].key, k, sizeof( lex->defines[0].key ) );
+				TIKI_Lexer_Expand( lex, v, lex->defines[lex->numDefines].val, sizeof( lex->defines[0].val ) );
+				lex->numDefines++;
+			}
+			continue;
+		}
+		TIKI_Lexer_Expand( lex, raw, out, outSize );
+		return qtrue;
+	}
+}
+
+static void TIKI_Lexer_SkipLine( tiki_lexer_t *lex )
+{
+	char dummy[256];
+	while ( TIKI_Lexer_Next( lex, dummy, sizeof( dummy ), qfalse ) ) {}
+}
+
+static void TIKI_Lexer_SkipBlock( tiki_lexer_t *lex )
+{
+	char tok[256];
+	int depth = 1;
+	while ( depth > 0 && TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) )
+	{
+		if ( !strcmp( tok, "{" ) ) depth++;
+		else if ( !strcmp( tok, "}" ) ) depth--;
+	}
+}
+
+/* -------------------------------------------------------------------------
+ * .tik Parser
+ * ------------------------------------------------------------------------- */
+
+typedef struct
+{
+	dtikisurface_t       surfs[TIKI_MAX_SURFS_PARSE];
+	int                  numSurfs;
+	dtikisurface_t       allSurf;
+	qboolean             hasAllSurf;
+
+	dtikianimdef_t       anims[TIKI_MAX_ANIMS_PARSE];
+	int                  numAnims;
+
+	tiki_stored_cmd_t    serverInit[256];
+	int                  numServerInit;
+	tiki_stored_cmd_t    clientInit[256];
+	int                  numClientInit;
+
+	tiki_stored_cmd_t   *animServerCmds[TIKI_MAX_ANIMS_PARSE];
+	int                  animNumServerCmds[TIKI_MAX_ANIMS_PARSE];
+	tiki_stored_cmd_t   *animClientCmds[TIKI_MAX_ANIMS_PARSE];
+	int                  animNumClientCmds[TIKI_MAX_ANIMS_PARSE];
+
+	tiki_alias_entry_t   aliases[TIKI_MAX_ALIASES];
+	int                  numAliases;
+
+	char                 basePath[128];
+	char                 skelName[128];
+	int                  skelIndex;
+	float                loadScale;
+	float                lodScale;
+	float                lodBias;
+	float                lightOffset[3];
+	float                loadOrigin[3];
+	float                radius;
+} tiki_parse_state_t;
+
+static void TIKI_ParseAddAlias( tiki_parse_state_t *ps, const char *alias, const char *name, float weight )
+{
+	tiki_alias_entry_t *e;
+	if ( ps->numAliases >= TIKI_MAX_ALIASES ) return;
+	e = &ps->aliases[ps->numAliases++];
+	Q_strncpyz( e->alias, alias, sizeof( e->alias ) );
+	Q_strncpyz( e->name, name, sizeof( e->name ) );
+	e->weight = weight > 0.0f ? weight : 1.0f;
+}
+
+static int TIKI_FindOrAddSurface( tiki_parse_state_t *ps, const char *name )
+{
+	int i;
+	for ( i = 0; i < ps->numSurfs; i++ )
+	{
+		if ( !Q_stricmp( ps->surfs[i].name, name ) ) return i;
+	}
+	if ( ps->numSurfs >= TIKI_MAX_SURFS_PARSE ) return -1;
+	i = ps->numSurfs++;
+	Com_Memset( &ps->surfs[i], 0, sizeof( ps->surfs[i] ) );
+	Q_strncpyz( ps->surfs[i].name, name, sizeof( ps->surfs[i].name ) );
+	ps->surfs[i].damage_multiplier = 1.0f;
+	return i;
+}
+
+static void TIKI_PopulateSurfacesFromSkel( tiki_parse_state_t *ps )
+{
+	const skelHeader_t *skel = (const skelHeader_t *)TIKI_GetSkel( ps->skelIndex );
+	const uint8_t *p;
+	int i;
+
+	if ( !skel ) return;
+	p = (const uint8_t *)skel + skel->ofsSurfaces;
+	for ( i = 0; i < skel->numsurfaces; i++ )
+	{
+		const skelSurface_t *ss = (const skelSurface_t *)p;
+		TIKI_FindOrAddSurface( ps, ss->name );
+		p += ss->ofsEnd;
+	}
+}
+
+static void TIKI_ParseSurfaceLine( tiki_parse_state_t *ps, tiki_lexer_t *lex )
+{
+	char surfName[64], cmd[64], arg[128];
+	int targetIdx = -1, startIdx, endIdx, i;
+
+	if ( !TIKI_Lexer_Next( lex, surfName, sizeof( surfName ), qfalse ) ) return;
+	if ( !Q_stricmp( surfName, "all" ) )
+	{
+		startIdx = 0;
+		endIdx = ps->numSurfs;
+		ps->hasAllSurf = qtrue;
+	}
+	else
+	{
+		targetIdx = TIKI_FindOrAddSurface( ps, surfName );
+		if ( targetIdx < 0 ) { TIKI_Lexer_SkipLine( lex ); return; }
+		startIdx = targetIdx;
+		endIdx = targetIdx + 1;
+	}
+
+	while ( TIKI_Lexer_Next( lex, cmd, sizeof( cmd ), qfalse ) )
+	{
+		if ( !Q_stricmp( cmd, "shader" ) )
+		{
+			if ( TIKI_Lexer_Next( lex, arg, sizeof( arg ), qfalse ) )
+			{
+				char resolved[128];
+				if ( strchr( arg, '.' ) && ps->basePath[0] &&
+				     arg[0] != '/' && arg[0] != '\\' &&
+				     Q_stricmpn( arg, "models/", 7 ) != 0 &&
+				     Q_stricmpn( arg, "textures/", 9 ) != 0 &&
+				     Q_stricmpn( arg, "gfx/", 4 ) != 0 &&
+				     Q_stricmpn( arg, "sprites/", 8 ) != 0 )
+				{
+					int blen = (int)strlen( ps->basePath );
+					if ( ps->basePath[blen - 1] == '/' || ps->basePath[blen - 1] == '\\' )
+						Com_sprintf( resolved, sizeof( resolved ), "%s%s", ps->basePath, arg );
+					else
+						Com_sprintf( resolved, sizeof( resolved ), "%s/%s", ps->basePath, arg );
+				}
+				else
+				{
+					Q_strncpyz( resolved, arg, sizeof( resolved ) );
+				}
+				for ( i = startIdx; i < endIdx; i++ )
+				{
+					if ( ps->surfs[i].numskins < TIKI_MAX_SKINS )
+					{
+						Q_strncpyz( ps->surfs[i].shader[ps->surfs[i].numskins++], resolved, 64 );
+					}
+				}
+				if ( targetIdx < 0 && ps->allSurf.numskins < TIKI_MAX_SKINS )
+				{
+					Q_strncpyz( ps->allSurf.shader[ps->allSurf.numskins++], resolved, 64 );
+				}
+			}
+		}
+		else if ( !Q_stricmp( cmd, "flags" ) )
+		{
+			while ( TIKI_Lexer_Next( lex, arg, sizeof( arg ), qfalse ) )
+			{
+				int flag = 0;
+				if ( !Q_stricmp( arg, "nomipmaps" ) ) flag = 0x100;
+				else if ( !Q_stricmp( arg, "nopicmip" ) ) flag = 0x200;
+				else if ( !Q_stricmp( arg, "nodraw" ) ) flag = 0x001;
+				else if ( !Q_stricmp( arg, "two_sided" ) || !Q_stricmp( arg, "twosided" ) ) flag = 0x002;
+				for ( i = startIdx; i < endIdx; i++ ) ps->surfs[i].flags |= flag;
+				if ( targetIdx < 0 ) ps->allSurf.flags |= flag;
+			}
+		}
+		else if ( !Q_stricmp( cmd, "damage" ) )
+		{
+			if ( TIKI_Lexer_Next( lex, arg, sizeof( arg ), qfalse ) )
+			{
+				float dmg = (float)atof( arg );
+				for ( i = startIdx; i < endIdx; i++ ) ps->surfs[i].damage_multiplier = dmg;
+				if ( targetIdx < 0 ) ps->allSurf.damage_multiplier = dmg;
+			}
+		}
+	}
+}
+
+static void TIKI_ParseSetup( tiki_parse_state_t *ps, tiki_lexer_t *lex )
+{
+	char tok[256];
+	if ( !TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) || strcmp( tok, "{" ) ) return;
+
+	while ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) )
+	{
+		if ( !strcmp( tok, "}" ) ) break;
+		if ( !Q_stricmp( tok, "scale" ) )
+		{
+			if ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) ) ps->loadScale = (float)atof( tok );
+		}
+		else if ( !Q_stricmp( tok, "lod_scale" ) )
+		{
+			if ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) ) ps->lodScale = (float)atof( tok );
+		}
+		else if ( !Q_stricmp( tok, "lod_bias" ) )
+		{
+			if ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) ) ps->lodBias = (float)atof( tok );
+		}
+		else if ( !Q_stricmp( tok, "radius" ) )
+		{
+			if ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) ) ps->radius = (float)atof( tok );
+		}
+		else if ( !Q_stricmp( tok, "path" ) )
+		{
+			if ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) )
+			{
+				TIKI_NormalizePath( tok, ps->basePath, sizeof( ps->basePath ) );
+			}
+		}
+		else if ( !Q_stricmp( tok, "skelmodel" ) )
+		{
+			if ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) )
+			{
+				TIKI_JoinPath( ps->basePath, tok, ps->skelName, sizeof( ps->skelName ) );
+				ps->skelIndex = TIKI_RegisterSkel( ps->skelName );
+				TIKI_PopulateSurfacesFromSkel( ps );
+			}
+		}
+		else if ( !Q_stricmp( tok, "origin" ) )
+		{
+			int k;
+			for ( k = 0; k < 3 && TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ); k++ )
+				ps->loadOrigin[k] = (float)atof( tok );
+		}
+		else if ( !Q_stricmp( tok, "lightoffset" ) )
+		{
+			int k;
+			for ( k = 0; k < 3 && TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ); k++ )
+				ps->lightOffset[k] = (float)atof( tok );
+		}
+		else if ( !Q_stricmp( tok, "surface" ) )
+		{
+			TIKI_ParseSurfaceLine( ps, lex );
+		}
+		else
+		{
+			TIKI_Lexer_SkipLine( lex );
+		}
+	}
+}
+
+static void TIKI_ParseCmdList( tiki_parse_state_t *ps, tiki_lexer_t *lex, qboolean isInit,
+                              tiki_stored_cmd_t *outCmds, int *outCount, int maxCmds )
+{
+	char tok[256];
+	char *args[TIKI_CMD_MAX_ARGS_E];
+	int argc;
+
+	if ( !TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) || strcmp( tok, "{" ) ) return;
+
+	while ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) )
+	{
+		int frameNum = 0;
+		if ( !strcmp( tok, "}" ) ) break;
+
+		argc = 0;
+		if ( !isInit )
+		{
+			if ( !Q_stricmp( tok, "every" ) )
+				frameNum = -1; /* TIKI_FRAME_CMD_EVERY_FRAME */
+			else if ( !Q_stricmp( tok, "exit" ) )
+				frameNum = -2; /* TIKI_FRAME_CMD_EXIT */
+			else if ( !Q_stricmp( tok, "entry" ) || !Q_stricmp( tok, "enter" ) )
+				frameNum = -3; /* TIKI_FRAME_CMD_ENTRY */
+			else if ( !Q_stricmp( tok, "last" ) || !Q_stricmp( tok, "end" ) )
+				frameNum = -4; /* resolved to numFrames - 1 in TIKI_Frame_Commands */
+			else if ( !Q_stricmp( tok, "first" ) )
+				frameNum = 0;
+			else
+				frameNum = atoi( tok );
+			if ( !TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) ) continue;
+		}
+
+		args[argc++] = TIKI_StrDup( tok );
+		while ( argc < TIKI_CMD_MAX_ARGS_E && TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) )
+		{
+			args[argc++] = TIKI_StrDup( tok );
+		}
+		if ( argc == TIKI_CMD_MAX_ARGS_E ) TIKI_Lexer_SkipLine( lex );
+
+		if ( argc >= 3 && ( !Q_stricmp( args[0], "aliascache" ) || !Q_stricmp( args[0], "alias" ) ) )
+		{
+			TIKI_ParseAddAlias( ps, args[1], args[2], 1.0f );
+		}
+
+		if ( *outCount < maxCmds )
+		{
+			tiki_stored_cmd_t *sc = &outCmds[( *outCount )++];
+			int k;
+			sc->frameNum = frameNum;
+			sc->numArgs = argc;
+			sc->args = (char **)TIKI_Alloc( sizeof( char * ) * argc );
+			for ( k = 0; k < argc; k++ ) sc->args[k] = args[k];
+		}
+		else
+		{
+			int k;
+			for ( k = 0; k < argc; k++ ) TIKI_Free( args[k] );
+		}
+	}
+}
+
+static void TIKI_ParseInit( tiki_parse_state_t *ps, tiki_lexer_t *lex )
+{
+	char tok[256];
+	if ( !TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) || strcmp( tok, "{" ) ) return;
+	while ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) )
+	{
+		if ( !strcmp( tok, "}" ) ) break;
+		if ( !Q_stricmp( tok, "server" ) )
+		{
+			TIKI_ParseCmdList( ps, lex, qtrue, ps->serverInit, &ps->numServerInit, 256 );
+		}
+		else if ( !Q_stricmp( tok, "client" ) )
+		{
+			TIKI_ParseCmdList( ps, lex, qtrue, ps->clientInit, &ps->numClientInit, 256 );
+		}
+		else if ( !strcmp( tok, "{" ) )
+		{
+			TIKI_Lexer_SkipBlock( lex );
+		}
+	}
+}
+
+static void TIKI_ParseAnimations( tiki_parse_state_t *ps, tiki_lexer_t *lex )
+{
+	char tok[256], fileTok[256];
+	if ( !TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) || strcmp( tok, "{" ) ) return;
+
+	while ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) )
+	{
+		dtikianimdef_t *ad;
+		char animPath[128];
+		qboolean isSkel = qfalse;
+		int animIdx;
+
+		if ( !strcmp( tok, "}" ) ) break;
+		if ( !TIKI_Lexer_Next( lex, fileTok, sizeof( fileTok ), qfalse ) ) continue;
+
+		if ( ps->numAnims >= TIKI_MAX_ANIMS_PARSE )
+		{
+			TIKI_Lexer_SkipLine( lex );
+			continue;
+		}
+
+		animIdx = ps->numAnims;
+		ad = &ps->anims[animIdx];
+		Com_Memset( ad, 0, sizeof( *ad ) );
+		Q_strncpyz( ad->alias, tok, sizeof( ad->alias ) );
+		TIKI_JoinPath( ps->basePath, fileTok, animPath, sizeof( animPath ) );
+		Q_strncpyz( ad->fullname, animPath, sizeof( ad->fullname ) );
+		ad->weight = 1.0f;
+		ad->blendtime = 200;
+		ad->handle = TIKI_RegisterAnim( animPath, &isSkel );
+
+		while ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) )
+		{
+			if ( !Q_stricmp( tok, "weight" ) && TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) )
+			{
+				ad->weight = (float)atof( tok );
+			}
+			else if ( !Q_stricmp( tok, "blendtime" ) && TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) )
+			{
+				ad->blendtime = (int)( atof( tok ) * 1000.0 );
+			}
+			else if ( !Q_stricmp( tok, "deltadriven" ) ) ad->flags |= ( 1 << 0 );    /* MDL_ANIM_DELTA_DRIVEN */
+			else if ( !Q_stricmp( tok, "default_angles" ) ) ad->flags |= ( 1 << 3 ); /* MDL_ANIM_DEFAULT_ANGLES */
+			else if ( !Q_stricmp( tok, "notimecheck" ) ) ad->flags |= ( 1 << 4 );    /* MDL_ANIM_NO_TIMECHECK */
+		}
+
+		/* Check for optional { server { ... } client { ... } } block on next token */
+		if ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) )
+		{
+			if ( !strcmp( tok, "{" ) )
+			{
+				tiki_stored_cmd_t tmpS[64], tmpC[64];
+				int nS = 0, nC = 0;
+				while ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) )
+				{
+					if ( !strcmp( tok, "}" ) ) break;
+					if ( !Q_stricmp( tok, "server" ) )
+						TIKI_ParseCmdList( ps, lex, qfalse, tmpS, &nS, 64 );
+					else if ( !Q_stricmp( tok, "client" ) )
+						TIKI_ParseCmdList( ps, lex, qfalse, tmpC, &nC, 64 );
+					else if ( !strcmp( tok, "{" ) )
+						TIKI_Lexer_SkipBlock( lex );
+				}
+				if ( nS > 0 )
+				{
+					ps->animServerCmds[animIdx] = (tiki_stored_cmd_t *)TIKI_Alloc( sizeof( tiki_stored_cmd_t ) * nS );
+					Com_Memcpy( ps->animServerCmds[animIdx], tmpS, sizeof( tiki_stored_cmd_t ) * nS );
+					ps->animNumServerCmds[animIdx] = nS;
+					ad->num_server_cmds = nS;
+				}
+				if ( nC > 0 )
+				{
+					ps->animClientCmds[animIdx] = (tiki_stored_cmd_t *)TIKI_Alloc( sizeof( tiki_stored_cmd_t ) * nC );
+					Com_Memcpy( ps->animClientCmds[animIdx], tmpC, sizeof( tiki_stored_cmd_t ) * nC );
+					ps->animNumClientCmds[animIdx] = nC;
+					ad->num_client_cmds = nC;
+				}
+			}
+			else
+			{
+				Q_strncpyz( lex->ungot, tok, sizeof( lex->ungot ) );
+				lex->hasUngot = qtrue;
+			}
+		}
+
+		if ( ad->handle >= 0 )
+		{
+			ps->numAnims++;
+		}
+	}
+}
+
+/* -------------------------------------------------------------------------
+ * Registration & Cache
+ * ------------------------------------------------------------------------- */
+
+int TIKI_RegisterTiki( const char *name )
+{
+	char norm[128], tok[256];
+	int i, freeSlot = -1;
+	tiki_lexer_t lex;
+	tiki_parse_state_t *ps;
+	int headerSize, surfsSize, animsSize, totalSize, ofs;
+	dtiki_t *dt;
+
+	if ( !name || !name[0] ) return -1;
+	TIKI_NormalizePath( name, norm, sizeof( norm ) );
+
+	for ( i = 0; i < TIKI_MAX_MODELS; i++ )
+	{
+		if ( s_tikis[i].inUse )
+		{
+			if ( !strcmp( s_tikis[i].name, norm ) )
+			{
+				s_tikis[i].refCount++;
+				return i;
+			}
+		}
+		else if ( freeSlot < 0 )
+		{
+			freeSlot = i;
+		}
+	}
+	if ( freeSlot < 0 ) return -1;
+
+	Com_Memset( &lex, 0, sizeof( lex ) );
+	if ( !TIKI_Lexer_PushFile( &lex, norm ) )
+	{
+		return -1;
+	}
+
+	ps = (tiki_parse_state_t *)TIKI_Alloc( sizeof( tiki_parse_state_t ) );
+	Com_Memset( ps, 0, sizeof( *ps ) );
+	ps->skelIndex = -1;
+	ps->loadScale = 1.0f;
+	ps->lodScale = 1.0f;
+
+	while ( TIKI_Lexer_Next( &lex, tok, sizeof( tok ), qtrue ) )
+	{
+		if ( !Q_stricmp( tok, "TIKI" ) ) continue;
+		if ( !Q_stricmp( tok, "setup" ) ) TIKI_ParseSetup( ps, &lex );
+		else if ( !Q_stricmp( tok, "init" ) ) TIKI_ParseInit( ps, &lex );
+		else if ( !Q_stricmp( tok, "animations" ) ) TIKI_ParseAnimations( ps, &lex );
+		else if ( !strcmp( tok, "{" ) ) TIKI_Lexer_SkipBlock( &lex );
+	}
+	TIKI_Lexer_Destroy( &lex );
+
+	/* For vertex-animated (.tan) TIKIs, reorder ps->surfs[] to match the exact
+	 * surface order inside the .tan header so R_AddTikiSurfaces and +nodraw
+	 * surface indices align 1:1 with the geometry surfaces. */
+	if ( ps->skelIndex < 0 && ps->numAnims > 0 )
+	{
+		const tikiHeader_t *th = (const tikiHeader_t *)TIKI_GetAnim( ps->anims[0].handle );
+		if ( th && th->numSurfaces > 0 && th->numSurfaces <= TIKI_MAX_SURFS_PARSE )
+		{
+			dtikisurface_t ordered[TIKI_MAX_SURFS_PARSE];
+			const uint8_t *sp = (const uint8_t *)th + th->ofsSurfaces;
+			int si, sj;
+			Com_Memset( ordered, 0, sizeof( ordered ) );
+			for ( si = 0; si < th->numSurfaces; si++ )
+			{
+				const tikiSurface_t *ts = (const tikiSurface_t *)sp;
+				qboolean matched = qfalse;
+				for ( sj = 0; sj < ps->numSurfs; sj++ )
+				{
+					if ( !Q_stricmp( ps->surfs[sj].name, ts->name ) )
+					{
+						ordered[si] = ps->surfs[sj];
+						matched = qtrue;
+						break;
+					}
+				}
+				if ( !matched )
+				{
+					Q_strncpyz( ordered[si].name, ts->name, sizeof( ordered[si].name ) );
+					ordered[si].damage_multiplier = 1.0f;
+				}
+				if ( ps->hasAllSurf )
+				{
+					ordered[si].flags |= ps->allSurf.flags;
+					if ( ordered[si].numskins == 0 && ps->allSurf.numskins > 0 )
+					{
+						int sk;
+						for ( sk = 0; sk < ps->allSurf.numskins && sk < TIKI_MAX_SKINS; sk++ )
+						{
+							Q_strncpyz( ordered[si].shader[sk], ps->allSurf.shader[sk], 64 );
+						}
+						ordered[si].numskins = ps->allSurf.numskins;
+					}
+				}
+				sp += ts->ofsEnd;
+			}
+			Com_Memcpy( ps->surfs, ordered, th->numSurfaces * sizeof( dtikisurface_t ) );
+			ps->numSurfs = th->numSurfaces;
+		}
+	}
+
+	/* Build contiguous dtiki_t block matching alice_tiki.h */
+	headerSize = (int)offsetof( dtiki_t, ofs_animdefs ) +
+	             ( ps->numAnims > 0 ? ps->numAnims : 1 ) * (int)sizeof( int32_t );
+	surfsSize = ps->numSurfs * (int)sizeof( dtikisurface_t );
+	animsSize = ps->numAnims * (int)sizeof( dtikianimdef_t );
+	totalSize = headerSize + surfsSize + animsSize;
+
+	dt = (dtiki_t *)TIKI_Alloc( totalSize );
+	Com_Memset( dt, 0, totalSize );
+	Q_strncpyz( dt->name, norm, sizeof( dt->name ) );
+	dt->num_surfaces = ps->numSurfs;
+	dt->num_anims = ps->numAnims;
+	dt->load_scale = ps->loadScale;
+	dt->lod_scale = ps->lodScale;
+	dt->lod_bias = ps->lodBias;
+	VectorCopy( ps->lightOffset, dt->light_offset );
+	VectorCopy( ps->loadOrigin, dt->load_origin );
+	dt->radius = ps->radius > 0.0f ? ps->radius : 32.0f;
+	dt->skelIndex = ps->skelIndex;
+	Q_strncpyz( dt->skelName, ps->skelName, sizeof( dt->skelName ) );
+	if ( ps->skelIndex >= 0 )
+	{
+		const skelHeader_t *skel = (const skelHeader_t *)TIKI_GetSkel( ps->skelIndex );
+		dt->num_tags = skel ? skel->numbones : 0;
+	}
+	else if ( ps->numAnims > 0 )
+	{
+		const tikiHeader_t *th = (const tikiHeader_t *)TIKI_GetAnim( ps->anims[0].handle );
+		dt->num_tags = th ? th->numTags : 0;
+	}
+
+	/* Compute model bounds from first animation frame 0 */
+	VectorSet( dt->mins, -16.0f, -16.0f, 0.0f );
+	VectorSet( dt->maxs, 16.0f, 16.0f, 64.0f );
+	if ( ps->numAnims > 0 )
+	{
+		void *anim0 = TIKI_GetAnim( ps->anims[0].handle );
+		if ( anim0 )
+		{
+			if ( ps->skelIndex >= 0 )
+			{
+				const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim0;
+				const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames );
+				VectorScale( sf->bounds[0], ps->loadScale, dt->mins );
+				VectorScale( sf->bounds[1], ps->loadScale, dt->maxs );
+			}
+			else
+			{
+				const tikiHeader_t *th = (const tikiHeader_t *)anim0;
+				const tikiFrame_t *tf = (const tikiFrame_t *)( (const uint8_t *)th + th->ofsFrames );
+				VectorScale( tf->bounds[0], ps->loadScale, dt->mins );
+				VectorScale( tf->bounds[1], ps->loadScale, dt->maxs );
+			}
+		}
+	}
+
+	ofs = headerSize;
+	dt->ofs_surfaces = ofs;
+	if ( surfsSize > 0 )
+	{
+		Com_Memcpy( (uint8_t *)dt + ofs, ps->surfs, surfsSize );
+		ofs += surfsSize;
+	}
+	for ( i = 0; i < ps->numAnims; i++ )
+	{
+		dt->ofs_animdefs[i] = ofs + i * (int)sizeof( dtikianimdef_t );
+		Com_Memcpy( (uint8_t *)dt + dt->ofs_animdefs[i], &ps->anims[i], sizeof( dtikianimdef_t ) );
+	}
+
+	Com_Memset( &s_tikis[freeSlot], 0, sizeof( s_tikis[freeSlot] ) );
+	s_tikis[freeSlot].inUse = qtrue;
+	s_tikis[freeSlot].refCount = 1;
+	Q_strncpyz( s_tikis[freeSlot].name, norm, sizeof( s_tikis[freeSlot].name ) );
+	s_tikis[freeSlot].dtiki = dt;
+
+	if ( ps->numServerInit > 0 )
+	{
+		s_tikis[freeSlot].serverInitCmds = (tiki_stored_cmd_t *)TIKI_Alloc( sizeof( tiki_stored_cmd_t ) * ps->numServerInit );
+		Com_Memcpy( s_tikis[freeSlot].serverInitCmds, ps->serverInit, sizeof( tiki_stored_cmd_t ) * ps->numServerInit );
+		s_tikis[freeSlot].numServerInitCmds = ps->numServerInit;
+	}
+	if ( ps->numClientInit > 0 )
+	{
+		s_tikis[freeSlot].clientInitCmds = (tiki_stored_cmd_t *)TIKI_Alloc( sizeof( tiki_stored_cmd_t ) * ps->numClientInit );
+		Com_Memcpy( s_tikis[freeSlot].clientInitCmds, ps->clientInit, sizeof( tiki_stored_cmd_t ) * ps->numClientInit );
+		s_tikis[freeSlot].numClientInitCmds = ps->numClientInit;
+	}
+	if ( ps->numAnims > 0 )
+	{
+		int n = ps->numAnims;
+		s_tikis[freeSlot].animServerCmds = (tiki_stored_cmd_t **)TIKI_Alloc( sizeof( tiki_stored_cmd_t * ) * n );
+		s_tikis[freeSlot].animNumServerCmds = (int *)TIKI_Alloc( sizeof( int ) * n );
+		s_tikis[freeSlot].animClientCmds = (tiki_stored_cmd_t **)TIKI_Alloc( sizeof( tiki_stored_cmd_t * ) * n );
+		s_tikis[freeSlot].animNumClientCmds = (int *)TIKI_Alloc( sizeof( int ) * n );
+		Com_Memcpy( s_tikis[freeSlot].animServerCmds, ps->animServerCmds, sizeof( tiki_stored_cmd_t * ) * n );
+		Com_Memcpy( s_tikis[freeSlot].animNumServerCmds, ps->animNumServerCmds, sizeof( int ) * n );
+		Com_Memcpy( s_tikis[freeSlot].animClientCmds, ps->animClientCmds, sizeof( tiki_stored_cmd_t * ) * n );
+		Com_Memcpy( s_tikis[freeSlot].animNumClientCmds, ps->animNumClientCmds, sizeof( int ) * n );
+	}
+	if ( ps->numAliases > 0 )
+	{
+		s_tikis[freeSlot].maxAliases = ps->numAliases + 32;
+		s_tikis[freeSlot].aliases = (tiki_alias_entry_t *)TIKI_Alloc( sizeof( tiki_alias_entry_t ) * s_tikis[freeSlot].maxAliases );
+		Com_Memcpy( s_tikis[freeSlot].aliases, ps->aliases, sizeof( tiki_alias_entry_t ) * ps->numAliases );
+		s_tikis[freeSlot].numAliases = ps->numAliases;
+	}
+
+	TIKI_Free( ps );
+	return freeSlot;
+}
+
+static void TIKI_FreeCmdList( tiki_stored_cmd_t *cmds, int count )
+{
+	int i, j;
+	if ( !cmds ) return;
+	for ( i = 0; i < count; i++ )
+	{
+		for ( j = 0; j < cmds[i].numArgs; j++ ) TIKI_Free( cmds[i].args[j] );
+		if ( cmds[i].args ) TIKI_Free( cmds[i].args );
+	}
+	TIKI_Free( cmds );
+}
+
+void TIKI_FreeTiki( int handle )
+{
+	int i;
+	if ( handle < 0 || handle >= TIKI_MAX_MODELS || !s_tikis[handle].inUse ) return;
+	if ( --s_tikis[handle].refCount > 0 ) return;
+
+	if ( s_tikis[handle].dtiki )
+	{
+		int n = s_tikis[handle].dtiki->num_anims;
+		for ( i = 0; i < n; i++ )
+		{
+			if ( s_tikis[handle].animServerCmds && s_tikis[handle].animServerCmds[i] )
+				TIKI_FreeCmdList( s_tikis[handle].animServerCmds[i], s_tikis[handle].animNumServerCmds[i] );
+			if ( s_tikis[handle].animClientCmds && s_tikis[handle].animClientCmds[i] )
+				TIKI_FreeCmdList( s_tikis[handle].animClientCmds[i], s_tikis[handle].animNumClientCmds[i] );
+		}
+		if ( s_tikis[handle].animServerCmds ) TIKI_Free( s_tikis[handle].animServerCmds );
+		if ( s_tikis[handle].animNumServerCmds ) TIKI_Free( s_tikis[handle].animNumServerCmds );
+		if ( s_tikis[handle].animClientCmds ) TIKI_Free( s_tikis[handle].animClientCmds );
+		if ( s_tikis[handle].animNumClientCmds ) TIKI_Free( s_tikis[handle].animNumClientCmds );
+		TIKI_Free( s_tikis[handle].dtiki );
+	}
+	TIKI_FreeCmdList( s_tikis[handle].serverInitCmds, s_tikis[handle].numServerInitCmds );
+	TIKI_FreeCmdList( s_tikis[handle].clientInitCmds, s_tikis[handle].numClientInitCmds );
+	if ( s_tikis[handle].aliases ) TIKI_Free( s_tikis[handle].aliases );
+	Com_Memset( &s_tikis[handle], 0, sizeof( s_tikis[handle] ) );
+}
+
+void TIKI_FreeAll( void )
+{
+	int i;
+	for ( i = 0; i < TIKI_MAX_MODELS; i++ )
+	{
+		if ( s_tikis[i].inUse )
+		{
+			s_tikis[i].refCount = 1;
+			TIKI_FreeTiki( i );
+		}
+	}
+}
+
+dtiki_t *TIKI_GetTiki( int handle )
+{
+	if ( handle < 0 || handle >= TIKI_MAX_MODELS || !s_tikis[handle].inUse ) return NULL;
+	return s_tikis[handle].dtiki;
+}
+
+/* -------------------------------------------------------------------------
+ * Query APIs
+ * ------------------------------------------------------------------------- */
+
+static const dtikianimdef_t *TIKI_GetAnimDef( const dtiki_t *dt, int animnum )
+{
+	if ( !dt || animnum < 0 || animnum >= dt->num_anims ) return NULL;
+	return (const dtikianimdef_t *)( (const uint8_t *)dt + dt->ofs_animdefs[animnum] );
+}
+
+qboolean TIKI_IsModel( int handle ) { return TIKI_GetTiki( handle ) != NULL; }
+
+const char *TIKI_NameForNum( int handle )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	return dt ? dt->name : "";
+}
+
+int TIKI_NumAnims( int handle )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	return dt ? dt->num_anims : 0;
+}
+
+int TIKI_NumSkins( int handle )
+{
+	(void)handle;
+	return 1;
+}
+
+int TIKI_NumSurfaces( int handle )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	return dt ? dt->num_surfaces : 0;
+}
+
+int TIKI_NumTags( int handle )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	return dt ? dt->num_tags : 0;
+}
+
+void TIKI_CalculateBounds( int handle, float scale, vec3_t mins, vec3_t maxs )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	if ( !dt )
+	{
+		VectorClear( mins ); VectorClear( maxs );
+		return;
+	}
+	VectorScale( dt->mins, scale, mins );
+	VectorScale( dt->maxs, scale, maxs );
+}
+
+float TIKI_GlobalRadius( int handle )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	return dt ? dt->radius : 0.0f;
+}
+
+qboolean TIKI_InitCommands( int handle, qboolean isServer, tiki_cmd_engine_t *outCmd )
+{
+	tiki_slot_t *slot;
+	tiki_stored_cmd_t *src;
+	int count, i, j;
+
+	if ( outCmd ) outCmd->num_cmds = 0;
+	if ( handle < 0 || handle >= TIKI_MAX_MODELS || !s_tikis[handle].inUse || !outCmd ) return qfalse;
+	slot = &s_tikis[handle];
+	src = isServer ? slot->serverInitCmds : slot->clientInitCmds;
+	count = isServer ? slot->numServerInitCmds : slot->numClientInitCmds;
+	if ( count <= 0 || !src ) return qfalse;
+
+	if ( count > TIKI_CMD_MAX_CMDS_E ) count = TIKI_CMD_MAX_CMDS_E;
+	outCmd->num_cmds = count;
+	for ( i = 0; i < count; i++ )
+	{
+		int n = src[i].numArgs;
+		if ( n > TIKI_CMD_MAX_ARGS_E ) n = TIKI_CMD_MAX_ARGS_E;
+		outCmd->cmds[i].num_args = n;
+		for ( j = 0; j < n; j++ ) outCmd->cmds[i].args[j] = src[i].args[j];
+	}
+	return qtrue;
+}
+
+const char *TIKI_Anim_NameForNum( int handle, int animnum )
+{
+	const dtikianimdef_t *ad = TIKI_GetAnimDef( TIKI_GetTiki( handle ), animnum );
+	return ad ? ad->alias : "";
+}
+
+static qboolean TIKI_AnimNameMatches( const char *alias, const char *name, int nameLen )
+{
+	int k;
+	if ( Q_stricmpn( alias, name, nameLen ) != 0 )
+	{
+		return qfalse;
+	}
+	if ( alias[nameLen] == '\0' )
+	{
+		return qtrue;
+	}
+	/* Ritual TIKI matches "<name>" followed by digits (e.g. "walk1", "idle01", "idle02") */
+	for ( k = nameLen; alias[k]; k++ )
+	{
+		if ( alias[k] < '0' || alias[k] > '9' )
+		{
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+int TIKI_Anim_NumForName( int handle, const char *name )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	int i, nameLen, fallback = -1;
+	if ( !dt || !name || !name[0] ) return -1;
+	nameLen = (int)strlen( name );
+	for ( i = 0; i < dt->num_anims; i++ )
+	{
+		const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, i );
+		if ( !ad ) continue;
+		if ( !Q_stricmp( ad->alias, name ) ) return i;
+		if ( fallback < 0 && TIKI_AnimNameMatches( ad->alias, name, nameLen ) )
+		{
+			fallback = i;
+		}
+	}
+	return fallback;
+}
+
+int TIKI_Anim_Random( int handle, const char *name )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	int i, nameLen, matchCount = 0;
+	int matches[64];
+	float totalWeight = 0.0f;
+
+	if ( !dt || !name || !name[0] )
+	{
+		return -1;
+	}
+	nameLen = (int)strlen( name );
+	for ( i = 0; i < dt->num_anims; i++ )
+	{
+		const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, i );
+		if ( ad && TIKI_AnimNameMatches( ad->alias, name, nameLen ) )
+		{
+			if ( matchCount < 64 )
+			{
+				matches[matchCount++] = i;
+				totalWeight += ( ad->weight > 0.0f ) ? ad->weight : 1.0f;
+			}
+		}
+	}
+	if ( matchCount == 0 )
+	{
+		return -1;
+	}
+	if ( matchCount == 1 )
+	{
+		return matches[0];
+	}
+	{
+		float r = ( (float)( rand() & 0x7FFF ) / 32768.0f ) * totalWeight;
+		float acc = 0.0f;
+		for ( i = 0; i < matchCount; i++ )
+		{
+			const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, matches[i] );
+			acc += ( ad && ad->weight > 0.0f ) ? ad->weight : 1.0f;
+			if ( r < acc )
+			{
+				return matches[i];
+			}
+		}
+		return matches[matchCount - 1];
+	}
+}
+
+int TIKI_Anim_NumFrames( int handle, int animnum )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, animnum );
+	void *anim;
+	if ( !ad ) return 0;
+	anim = TIKI_GetAnim( ad->handle );
+	if ( !anim ) return 0;
+	return ( dt->skelIndex >= 0 ) ? ( (const skelAnimHeader_t *)anim )->numFrames
+	                              : ( (const tikiHeader_t *)anim )->numFrames;
+}
+
+float TIKI_Anim_Time( int handle, int animnum )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, animnum );
+	void *anim;
+	if ( !ad ) return 0.0f;
+	anim = TIKI_GetAnim( ad->handle );
+	if ( !anim ) return 0.0f;
+	return ( dt->skelIndex >= 0 ) ? ( (const skelAnimHeader_t *)anim )->totaltime
+	                              : ( (const tikiHeader_t *)anim )->totaltime;
+}
+
+void TIKI_Anim_Delta( int handle, int animnum, vec3_t delta )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, animnum );
+	void *anim;
+	if ( !ad ) { VectorClear( delta ); return; }
+	anim = TIKI_GetAnim( ad->handle );
+	if ( !anim ) { VectorClear( delta ); return; }
+	if ( dt->skelIndex >= 0 )
+		VectorScale( ( (const skelAnimHeader_t *)anim )->totaldelta, dt->load_scale, delta );
+	else
+		VectorScale( ( (const tikiHeader_t *)anim )->totaldelta, dt->load_scale, delta );
+}
+
+void TIKI_Anim_AbsoluteDelta( int handle, int animnum, vec3_t delta )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, animnum );
+	void *anim;
+	int f, k;
+
+	VectorClear( delta );
+	if ( !ad ) return;
+	anim = TIKI_GetAnim( ad->handle );
+	if ( !anim ) return;
+	if ( dt->skelIndex >= 0 )
+	{
+		const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
+		int stride = (int)offsetof( skelFrame_t, bones ) + sah->numbones * (int)sizeof( skelBone_t );
+		for ( f = 0; f < sah->numFrames; f++ )
+		{
+			const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + f * stride );
+			for ( k = 0; k < 3; k++ )
+				delta[k] += (float)fabs( sf->delta[k] );
+		}
+		VectorScale( delta, dt->load_scale, delta );
+	}
+	else
+	{
+		const tikiHeader_t *th = (const tikiHeader_t *)anim;
+		const tikiFrame_t *frames = (const tikiFrame_t *)( (const uint8_t *)th + th->ofsFrames );
+		for ( f = 0; f < th->numFrames; f++ )
+		{
+			for ( k = 0; k < 3; k++ )
+				delta[k] += (float)fabs( frames[f].delta[k] );
+		}
+		VectorScale( delta, dt->load_scale, delta );
+	}
+}
+
+int TIKI_Anim_Flags( int handle, int animnum )
+{
+	const dtikianimdef_t *ad = TIKI_GetAnimDef( TIKI_GetTiki( handle ), animnum );
+	return ad ? ad->flags : 0;
+}
+
+int TIKI_Anim_CrossblendTime( int handle, int animnum )
+{
+	const dtikianimdef_t *ad = TIKI_GetAnimDef( TIKI_GetTiki( handle ), animnum );
+	return ad ? ad->blendtime : 0;
+}
+
+qboolean TIKI_Anim_HasCommands( int handle, int animnum )
+{
+	const dtikianimdef_t *ad = TIKI_GetAnimDef( TIKI_GetTiki( handle ), animnum );
+	return ( ad && ( ad->num_server_cmds > 0 || ad->num_client_cmds > 0 ) ) ? qtrue : qfalse;
+}
+
+qboolean TIKI_Frame_Commands( int handle, int animnum, int framenum, qboolean isServer, tiki_cmd_engine_t *outCmd )
+{
+	tiki_slot_t *slot;
+	tiki_stored_cmd_t *src;
+	int count, i, j, outN = 0;
+
+	if ( outCmd ) outCmd->num_cmds = 0;
+	if ( handle < 0 || handle >= TIKI_MAX_MODELS || !s_tikis[handle].inUse || !outCmd ) return qfalse;
+	slot = &s_tikis[handle];
+	if ( !slot->dtiki || animnum < 0 || animnum >= slot->dtiki->num_anims ) return qfalse;
+	src = isServer ? slot->animServerCmds[animnum] : slot->animClientCmds[animnum];
+	count = isServer ? slot->animNumServerCmds[animnum] : slot->animNumClientCmds[animnum];
+	if ( !src || count <= 0 ) return qfalse;
+
+	{
+		int lastFrame = TIKI_Anim_NumFrames( handle, animnum ) - 1;
+		for ( i = 0; i < count && outN < TIKI_CMD_MAX_CMDS_E; i++ )
+		{
+			int cmdFrame = src[i].frameNum;
+			qboolean match = ( cmdFrame == framenum ) ||
+			                 ( cmdFrame == -4 && framenum >= 0 && framenum == lastFrame ) ||
+			                 ( cmdFrame == -1 && framenum >= 0 );
+			if ( match )
+			{
+				int n = src[i].numArgs;
+				if ( n > TIKI_CMD_MAX_ARGS_E ) n = TIKI_CMD_MAX_ARGS_E;
+				outCmd->cmds[outN].num_args = n;
+				for ( j = 0; j < n; j++ ) outCmd->cmds[outN].args[j] = src[i].args[j];
+				outN++;
+			}
+		}
+	}
+	outCmd->num_cmds = outN;
+	return outN > 0;
+}
+
+void TIKI_Frame_Delta( int handle, int animnum, int framenum, vec3_t delta )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, animnum );
+	void *anim;
+	VectorClear( delta );
+	if ( !ad ) return;
+	anim = TIKI_GetAnim( ad->handle );
+	if ( !anim ) return;
+	if ( dt->skelIndex >= 0 )
+	{
+		const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
+		if ( framenum >= 0 && framenum < sah->numFrames )
+		{
+			int stride = (int)offsetof( skelFrame_t, bones ) + sah->numbones * (int)sizeof( skelBone_t );
+			const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + framenum * stride );
+			VectorScale( sf->delta, dt->load_scale, delta );
+		}
+	}
+	else
+	{
+		const tikiHeader_t *th = (const tikiHeader_t *)anim;
+		if ( framenum >= 0 && framenum < th->numFrames )
+		{
+			const tikiFrame_t *tf = (const tikiFrame_t *)( (const uint8_t *)th + th->ofsFrames ) + framenum;
+			VectorScale( tf->delta, dt->load_scale, delta );
+		}
+	}
+}
+
+float TIKI_Frame_Time( int handle, int animnum, int framenum )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, animnum );
+	void *anim;
+	if ( !ad ) return 0.0f;
+	anim = TIKI_GetAnim( ad->handle );
+	if ( !anim ) return 0.0f;
+	if ( dt->skelIndex >= 0 ) return ( (const skelAnimHeader_t *)anim )->frametime;
+	else
+	{
+		const tikiHeader_t *th = (const tikiHeader_t *)anim;
+		if ( framenum >= 0 && framenum < th->numFrames )
+			return ( (const tikiFrame_t *)( (const uint8_t *)th + th->ofsFrames ) + framenum )->frametime;
+	}
+	return 0.0f;
+}
+
+void TIKI_Frame_Bounds( int handle, int animnum, int framenum, float scale, vec3_t mins, vec3_t maxs )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, animnum );
+	void *anim;
+	if ( !ad ) { TIKI_CalculateBounds( handle, scale, mins, maxs ); return; }
+	anim = TIKI_GetAnim( ad->handle );
+	if ( !anim ) { TIKI_CalculateBounds( handle, scale, mins, maxs ); return; }
+	if ( dt->skelIndex >= 0 )
+	{
+		const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
+		if ( framenum < 0 || framenum >= sah->numFrames ) framenum = 0;
+		if ( sah->numFrames > 0 )
+		{
+			int stride = (int)offsetof( skelFrame_t, bones ) + sah->numbones * (int)sizeof( skelBone_t );
+			const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + framenum * stride );
+			VectorScale( sf->bounds[0], dt->load_scale * scale, mins );
+			VectorScale( sf->bounds[1], dt->load_scale * scale, maxs );
+			return;
+		}
+	}
+	TIKI_CalculateBounds( handle, scale, mins, maxs );
+}
+
+float TIKI_Frame_Radius( int handle, int animnum, int framenum )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, animnum );
+	void *anim;
+	if ( !ad ) return TIKI_GlobalRadius( handle );
+	anim = TIKI_GetAnim( ad->handle );
+	if ( !anim ) return TIKI_GlobalRadius( handle );
+	if ( dt->skelIndex >= 0 )
+	{
+		const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
+		if ( framenum >= 0 && framenum < sah->numFrames )
+		{
+			int stride = (int)offsetof( skelFrame_t, bones ) + sah->numbones * (int)sizeof( skelBone_t );
+			const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + framenum * stride );
+			return sf->radius * dt->load_scale;
+		}
+	}
+	return TIKI_GlobalRadius( handle );
+}
+
+/* -------------------------------------------------------------------------
+ * Surfaces
+ * ------------------------------------------------------------------------- */
+
+int TIKI_Surface_NameToNum( int handle, const char *name )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikisurface_t *surfs;
+	int i;
+	if ( !dt || !name ) return -1;
+	surfs = (const dtikisurface_t *)( (const uint8_t *)dt + dt->ofs_surfaces );
+	for ( i = 0; i < dt->num_surfaces; i++ )
+	{
+		if ( !Q_stricmp( surfs[i].name, name ) ) return i;
+	}
+	return -1;
+}
+
+const char *TIKI_Surface_NumToName( int handle, int surfnum )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikisurface_t *surfs;
+	if ( !dt || surfnum < 0 || surfnum >= dt->num_surfaces ) return "";
+	surfs = (const dtikisurface_t *)( (const uint8_t *)dt + dt->ofs_surfaces );
+	return surfs[surfnum].name;
+}
+
+int TIKI_Surface_Flags( int handle, int surfnum )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikisurface_t *surfs;
+	if ( !dt || surfnum < 0 || surfnum >= dt->num_surfaces ) return 0;
+	surfs = (const dtikisurface_t *)( (const uint8_t *)dt + dt->ofs_surfaces );
+	return surfs[surfnum].flags;
+}
+
+int TIKI_Surface_NumSkins( int handle, int surfnum )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikisurface_t *surfs;
+	if ( !dt || surfnum < 0 || surfnum >= dt->num_surfaces ) return 0;
+	surfs = (const dtikisurface_t *)( (const uint8_t *)dt + dt->ofs_surfaces );
+	return surfs[surfnum].numskins;
+}
+
+/* -------------------------------------------------------------------------
+ * Tags & Bone Hierarchy
+ * ------------------------------------------------------------------------- */
+
+int TIKI_Tag_NumForName( int handle, const char *name )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const skelHeader_t *skel;
+	const skelBoneName_t *bones;
+	int i;
+
+	if ( !dt || !name || dt->skelIndex < 0 ) return -1;
+	skel = (const skelHeader_t *)TIKI_GetSkel( dt->skelIndex );
+	if ( !skel ) return -1;
+	bones = (const skelBoneName_t *)( (const uint8_t *)skel + skel->ofsBones );
+	for ( i = 0; i < skel->numbones; i++ )
+	{
+		if ( !Q_stricmp( bones[i].name, name ) ) return i;
+	}
+	return -1;
+}
+
+const char *TIKI_Tag_NameForNum( int handle, int tagnum )
+{
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const skelHeader_t *skel;
+	const skelBoneName_t *bones;
+
+	if ( !dt || dt->skelIndex < 0 ) return "";
+	skel = (const skelHeader_t *)TIKI_GetSkel( dt->skelIndex );
+	if ( !skel || tagnum < 0 || tagnum >= skel->numbones ) return "";
+	bones = (const skelBoneName_t *)( (const uint8_t *)skel + skel->ofsBones );
+	return bones[tagnum].name;
+}
+
+static void TIKI_QuatToMat3( const float q[4], vec3_t m[3] )
+{
+	float xx = q[0] * q[0], xy = q[0] * q[1], xz = q[0] * q[2], xw = q[0] * q[3];
+	float yy = q[1] * q[1], yz = q[1] * q[2], yw = q[1] * q[3];
+	float zz = q[2] * q[2], zw = q[2] * q[3];
+
+	m[0][0] = 1.0f - 2.0f * ( yy + zz );
+	m[0][1] = 2.0f * ( xy + zw );
+	m[0][2] = 2.0f * ( xz - yw );
+	m[1][0] = 2.0f * ( xy - zw );
+	m[1][1] = 1.0f - 2.0f * ( xx + zz );
+	m[1][2] = 2.0f * ( yz + xw );
+	m[2][0] = 2.0f * ( xz + yw );
+	m[2][1] = 2.0f * ( yz - xw );
+	m[2][2] = 1.0f - 2.0f * ( xx + yy );
+}
+
+orientation_t TIKI_Tag_Orientation( int handle, int anim, int frame, int tagnum, float scale,
+                                    int *bone_tag, vec4_t *bone_quat )
+{
+	orientation_t out;
+	dtiki_t *dt = TIKI_GetTiki( handle );
+	const dtikianimdef_t *ad;
+	const skelHeader_t *skel;
+	const skelAnimHeader_t *sah;
+	const skelBoneName_t *boneDefs;
+	const skelFrame_t *sf;
+	int chain[TIKI_SKEL_MAXBONES], chainLen = 0, cur, stride;
+	vec3_t curAxis[3], curOrigin;
+	float totalScale;
+
+	(void)bone_tag;
+	(void)bone_quat;
+	Com_Memset( &out, 0, sizeof( out ) );
+	AxisClear( out.axis );
+	if ( !dt || dt->skelIndex < 0 ) return out;
+	skel = (const skelHeader_t *)TIKI_GetSkel( dt->skelIndex );
+	if ( !skel || tagnum < 0 || tagnum >= skel->numbones ) return out;
+
+	ad = TIKI_GetAnimDef( dt, anim >= 0 ? anim : 0 );
+	if ( !ad ) return out;
+	sah = (const skelAnimHeader_t *)TIKI_GetAnim( ad->handle );
+	if ( !sah || sah->numFrames <= 0 ) return out;
+	if ( frame < 0 || frame >= sah->numFrames ) frame = 0;
+
+	stride = (int)offsetof( skelFrame_t, bones ) + sah->numbones * (int)sizeof( skelBone_t );
+	sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + frame * stride );
+	boneDefs = (const skelBoneName_t *)( (const uint8_t *)skel + skel->ofsBones );
+
+	cur = tagnum;
+	while ( cur >= 0 && cur < skel->numbones && chainLen < TIKI_SKEL_MAXBONES )
+	{
+		chain[chainLen++] = cur;
+		cur = boneDefs[cur].parent;
+	}
+
+	AxisClear( curAxis );
+	VectorClear( curOrigin );
+	totalScale = dt->load_scale * scale;
+
+	while ( chainLen > 0 )
+	{
+		int b = chain[--chainLen];
+		const skelBone_t *sb = &sf->bones[b];
+		float q[4], offset[3];
+		vec3_t localMat[3], nextAxis[3], worldOff;
+		int k;
+
+		for ( k = 0; k < 4; k++ ) q[k] = (float)sb->shortQuat[k] / (float)TIKI_BONE_QUAT_MULTIPLIER;
+		for ( k = 0; k < 3; k++ ) offset[k] = (float)sb->shortOffset[k] / (float)TIKI_BONE_OFFSET_MULTIPLIER;
+
+		for ( k = 0; k < 3; k++ )
+		{
+			worldOff[k] = curAxis[0][k] * offset[0] + curAxis[1][k] * offset[1] + curAxis[2][k] * offset[2];
+			curOrigin[k] += worldOff[k];
+		}
+		TIKI_QuatToMat3( q, localMat );
+		MatrixMultiply( localMat, curAxis, nextAxis );
+		AxisCopy( nextAxis, curAxis );
+	}
+
+	VectorScale( curOrigin, totalScale, out.origin );
+	AxisCopy( curAxis, out.axis );
+	return out;
+}
+
+orientation_t TIKI_Tag_OrientationEx( int handle, int anim, int frame, int tagnum, float scale,
+                                      int *bone_tag, vec4_t *bone_quat, int crossblend_anim,
+                                      int crossblend_frame, float crossblend_lerp, qboolean uselegs,
+                                      qboolean usetorso, int torso_anim, int torso_frame,
+                                      int torso_crossblend_anim, int torso_crossblend_frame,
+                                      float torso_crossblend_lerp )
+{
+	(void)crossblend_anim; (void)crossblend_frame; (void)crossblend_lerp;
+	(void)uselegs; (void)usetorso; (void)torso_anim; (void)torso_frame;
+	(void)torso_crossblend_anim; (void)torso_crossblend_frame; (void)torso_crossblend_lerp;
+	return TIKI_Tag_Orientation( handle, anim, frame, tagnum, scale, bone_tag, bone_quat );
+}
+
+/* -------------------------------------------------------------------------
+ * Alias System
+ * ------------------------------------------------------------------------- */
+
+qboolean TIKI_Alias_Add( int handle, const char *alias, const char *name, const char *parameters )
+{
+	tiki_slot_t *slot;
+	tiki_alias_entry_t *e;
+	(void)parameters;
+	if ( handle < 0 || handle >= TIKI_MAX_MODELS || !s_tikis[handle].inUse || !alias || !name ) return qfalse;
+	slot = &s_tikis[handle];
+	if ( !slot->aliases )
+	{
+		slot->maxAliases = 64;
+		slot->aliases = (tiki_alias_entry_t *)TIKI_Alloc( sizeof( tiki_alias_entry_t ) * slot->maxAliases );
+	}
+	if ( slot->numAliases >= slot->maxAliases ) return qfalse;
+	e = &slot->aliases[slot->numAliases++];
+	Q_strncpyz( e->alias, alias, sizeof( e->alias ) );
+	Q_strncpyz( e->name, name, sizeof( e->name ) );
+	e->weight = 1.0f;
+	return qtrue;
+}
+
+const char *TIKI_Alias_FindRandom( int handle, const char *alias )
+{
+	tiki_slot_t *slot;
+	int i, matches = 0, pick;
+	if ( handle < 0 || handle >= TIKI_MAX_MODELS || !s_tikis[handle].inUse || !alias ) return NULL;
+	slot = &s_tikis[handle];
+	for ( i = 0; i < slot->numAliases; i++ )
+	{
+		if ( !Q_stricmp( slot->aliases[i].alias, alias ) ) matches++;
+	}
+	if ( matches == 0 ) return NULL;
+	pick = rand() % matches;
+	for ( i = 0; i < slot->numAliases; i++ )
+	{
+		if ( !Q_stricmp( slot->aliases[i].alias, alias ) && pick-- == 0 )
+		{
+			return slot->aliases[i].name;
+		}
+	}
+	return NULL;
+}
+
+void TIKI_Alias_Dump( int handle ) { (void)handle; }
+void TIKI_Alias_Clear( int handle )
+{
+	if ( handle >= 0 && handle < TIKI_MAX_MODELS && s_tikis[handle].inUse )
+	{
+		s_tikis[handle].numAliases = 0;
+	}
+}
+
+const char *TIKI_Alias_FindDialog( int handle, const char *alias, int random, int entity_number )
+{
+	(void)random; (void)entity_number;
+	return TIKI_Alias_FindRandom( handle, alias );
+}
+
+qboolean TIKI_GlobalAlias_Add( const char *alias, const char *name, const char *parameters )
+{
+	tiki_alias_entry_t *e;
+	(void)parameters;
+	if ( !alias || !name || s_numGlobalAliases >= TIKI_MAX_ALIASES ) return qfalse;
+	e = &s_globalAliases[s_numGlobalAliases++];
+	Q_strncpyz( e->alias, alias, sizeof( e->alias ) );
+	Q_strncpyz( e->name, name, sizeof( e->name ) );
+	e->weight = 1.0f;
+	return qtrue;
+}
+
+const char *TIKI_GlobalAlias_FindRandom( const char *alias )
+{
+	int i, matches = 0, pick;
+	if ( !alias ) return NULL;
+	for ( i = 0; i < s_numGlobalAliases; i++ )
+	{
+		if ( !Q_stricmp( s_globalAliases[i].alias, alias ) ) matches++;
+	}
+	if ( matches == 0 ) return NULL;
+	pick = rand() % matches;
+	for ( i = 0; i < s_numGlobalAliases; i++ )
+	{
+		if ( !Q_stricmp( s_globalAliases[i].alias, alias ) && pick-- == 0 )
+		{
+			return s_globalAliases[i].name;
+		}
+	}
+	return NULL;
+}
+
+void TIKI_GlobalAlias_Dump( void ) {}
+void TIKI_GlobalAlias_Clear( void ) { s_numGlobalAliases = 0; }

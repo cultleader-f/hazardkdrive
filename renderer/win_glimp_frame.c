@@ -201,6 +201,9 @@ selected:
     return 1;
 }
 
+#define WINDOW_CLASS_NAME "hazardkdrive_wndcls"
+#define WINDOW_NAME "hazardkdrive"
+
 int glimpClassRegistered;
 
 int GLW_CreateWindow(const char *driver, int width, int height, int color, int fullscreen)
@@ -216,7 +219,7 @@ int GLW_CreateWindow(const char *driver, int width, int height, int color, int f
         wc.hIcon = LoadIconA(wc.hInstance, (LPCSTR)(uintptr_t)1);
         wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
         wc.hbrBackground = (HBRUSH)(uintptr_t)17;
-        wc.lpszClassName = "American McGee's AliceWin";
+        wc.lpszClassName = WINDOW_CLASS_NAME;
         if (!RegisterClassA(&wc)) ri.Error(0, "GLW_CreateWindow: could not register window class");
         glimpClassRegistered = 1;
         ri.Printf(0, "...registered window class\n");
@@ -239,7 +242,7 @@ int GLW_CreateWindow(const char *driver, int width, int height, int color, int f
                 if (y + windowHeight > glw_state.desktopHeight) y = glw_state.desktopHeight - windowHeight;
             }
         }
-        g_wv[2] = (uint32_t)(uintptr_t)CreateWindowExA(exstyle, "American McGee's AliceWin", "American McGee's Alice", style,
+        g_wv[2] = (uint32_t)(uintptr_t)CreateWindowExA(exstyle, WINDOW_CLASS_NAME, WINDOW_NAME, style,
             x, y, windowWidth, windowHeight, NULL, NULL, (HINSTANCE)(uintptr_t)g_wv[3], NULL);
         if (!g_wv[2]) ri.Error(0, "GLW_CreateWindow() - Couldn't create window");
         ShowWindow((HWND)(uintptr_t)g_wv[2], SW_SHOW);

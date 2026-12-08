@@ -22,6 +22,8 @@ version 2 or later (see COPYING.txt).
 #define FCGAME_MAX_SERVER_SOUNDS   32
 #define FCGAME_MAX_CONFIGSTRINGS   1200
 #define FCGAME_MAX_GAMESTATE_CHARS 16000
+#define FCGAME_MAX_MODEL_SURFACES  32
+#define FCGAME_NUM_BONE_CONTROLLERS 5
 
 typedef struct
 {
@@ -29,6 +31,106 @@ typedef struct
 	char stringData[FCGAME_MAX_GAMESTATE_CHARS];
 	int  dataCount;
 } fcgame_gameState_t;
+
+/* FAKK2 glconfig_t (cgame/tr_types.h): identical to Q3's glconfig_t
+ * EXCEPT it does NOT have Alice's `int loadingNarrow` before vidWidth/vidHeight. */
+typedef struct
+{
+	char                 renderer_string[MAX_STRING_CHARS];
+	char                 vendor_string[MAX_STRING_CHARS];
+	char                 version_string[MAX_STRING_CHARS];
+	char                 extensions_string[MAX_STRING_CHARS * 2];
+
+	int                  maxTextureSize;
+	int                  maxActiveTextures;
+
+	int                  colorBits, depthBits, stencilBits;
+
+	glDriverType_t       driverType;
+	glHardwareType_t     hardwareType;
+
+	qboolean             deviceSupportsGamma;
+	textureCompression_t textureCompression;
+	qboolean             textureEnvAddAvailable;
+
+	int                  vidWidth, vidHeight;
+	float                windowAspect;
+	int                  displayFrequency;
+
+	qboolean             isFullscreen;
+	qboolean             stereoEnabled;
+	qboolean             smpActive;
+} fcgame_glconfig_t;
+
+/* FAKK2 refEntity_t (cgame/tr_types.h): differs from Alice's renderer refEntity_t
+ * (no unknown08 at +0x08, and flat bone_tag[5] / bone_quat[5] arrays). */
+typedef struct
+{
+	refEntityType_t    reType;
+	int                renderfx;
+	qhandle_t          hModel;
+
+	vec3_t             lightingOrigin;
+	float              shadowPlane;
+
+	vec3_t             axis[3];
+	qboolean           nonNormalizedAxes;
+	float              origin[3];
+	int                anim;
+	int                oldanim;
+	short              oldframe;
+	short              frame;
+	float              scale;
+
+	qboolean           useAngles;
+
+	int                torso_anim;
+	int                torso_oldanim;
+	short              torso_frame;
+	short              torso_oldframe;
+
+	float              crossblend_lerp;
+	float              crossblend_backlerp;
+	int                crossblend_anim;
+	short              crossblend_frame;
+	short              crossblend_oldframe;
+	int                uselegs;
+
+	float              torso_crossblend_lerp;
+	float              torso_crossblend_backlerp;
+	int                torso_crossblend_anim;
+	short              torso_crossblend_frame;
+	short              torso_crossblend_oldframe;
+	int                usetorso;
+
+	float              oldorigin[3];
+	float              backlerp;
+	float              torso_backlerp;
+
+	int                skinNum;
+	qhandle_t          customSkin;
+	qhandle_t          customShader;
+
+	byte               shaderRGBA[4];
+	float              shaderTexCoord[2];
+	float              shaderTime;
+
+	int                entityNumber;
+
+	byte               surfaces[FCGAME_MAX_MODEL_SURFACES];
+	short              shader_data[2];
+
+	int                bone_tag[FCGAME_NUM_BONE_CONTROLLERS];
+	vec4_t             bone_quat[FCGAME_NUM_BONE_CONTROLLERS];
+
+	void              *of;
+	void              *nf;
+	void              *tiki;
+	int                bonestart;
+
+	float              radius;
+	float              rotation;
+} fcgame_refEntity_t;
 
 typedef struct
 {
@@ -101,9 +203,9 @@ typedef struct
 	int (*CM_NumInlineModels)( void );
 	int (*CM_PointContents)( const vec3_t p, int headnode );
 	int (*CM_TransformedPointContents)( const vec3_t p, int headnode, vec3_t origin, vec3_t angles );
-	void (*CM_BoxTrace)( trace_t *results, const vec3_t start, const vec3_t end, const vec3_t mins,
+	void (*CM_BoxTrace)( fgame_trace_t *results, const vec3_t start, const vec3_t end, const vec3_t mins,
 	                      const vec3_t maxs, int headnode, int brushmask, qboolean cylinder );
-	void (*CM_TransformedBoxTrace)( trace_t *results, const vec3_t start, const vec3_t end, const vec3_t mins,
+	void (*CM_TransformedBoxTrace)( fgame_trace_t *results, const vec3_t start, const vec3_t end, const vec3_t mins,
 	                                 const vec3_t maxs, int headnode, int brushmask, const vec3_t origin,
 	                                 const vec3_t angles, qboolean cylinder );
 	clipHandle_t (*CM_TempBoxModel)( const vec3_t mins, const vec3_t maxs, int contents );
@@ -147,13 +249,13 @@ typedef struct
 	qhandle_t (*R_RegisterSkin)( const char *name );
 	qhandle_t (*R_RegisterShader)( const char *name );
 	qhandle_t (*R_RegisterShaderNoMip)( const char *name );
-	void (*R_AddRefEntityToScene)( refEntity_t *ent );
-	void (*R_AddRefSpriteToScene)( refEntity_t *ent );
+	void (*R_AddRefEntityToScene)( fcgame_refEntity_t *ent );
+	void (*R_AddRefSpriteToScene)( fcgame_refEntity_t *ent );
 	void (*R_AddLightToScene)( vec3_t origin, float intensity, float r, float g, float b, int type );
 	void (*R_AddPolyToScene)( qhandle_t hShader, int numVerts, const polyVert_t *verts, int renderfx );
 	void (*R_SetColor)( const vec4_t rgba );
 	void (*R_DrawStretchPic)( float x, float y, float w, float h, float s1, float t1, float s2, float t2, qhandle_t hShader );
-	refEntity_t *(*R_GetRenderEntity)( int entityNumber );
+	fcgame_refEntity_t *(*R_GetRenderEntity)( int entityNumber );
 	void (*R_ModelBounds)( clipHandle_t model, vec3_t mins, vec3_t maxs );
 	float (*R_ModelRadius)( clipHandle_t model );
 	float (*R_Noise)( float x, float y, float z, float t );
@@ -170,11 +272,11 @@ typedef struct
 	void (*GetGameState)( fcgame_gameState_t *gamestate );
 	int (*GetSnapshot)( int snapshotNumber, fcgame_snapshot_t *snapshot );
 	void (*GetCurrentSnapshotNumber)( int *snapshotNumber, int *serverTime );
-	void (*GetGlconfig)( glconfig_t *glconfig );
+	void (*GetGlconfig)( fcgame_glconfig_t *glconfig );
 
 	qboolean (*GetParseEntityState)( int parseEntityNumber, fgame_entityState_t *state );
 	int (*GetCurrentCmdNumber)( void );
-	qboolean (*GetUserCmd)( int cmdNumber, usercmd_t *ucmd );
+	qboolean (*GetUserCmd)( int cmdNumber, fgame_usercmd_t *ucmd );
 	qboolean (*GetServerCommand)( int serverCommandNumber );
 
 	/* Alias */
@@ -228,7 +330,7 @@ typedef struct
 
 	orientation_t (*Tag_NamedOrientation)( int tikihandle, int anim, int frame, float scale,
 	                                       const char *tagName, int *bone_tag, vec4_t *bone_quat );
-	orientation_t (*Tag_LerpedOrientation)( int tikihandle, refEntity_t *model, int tagnum );
+	orientation_t (*Tag_LerpedOrientation)( int tikihandle, fcgame_refEntity_t *model, int tagnum );
 
 	qboolean (*TIKI_Alias_Add)( int tikihandle, const char *alias, const char *name, const char *parameters );
 	const char *(*TIKI_Alias_FindRandom)( int tikihandle, const char *alias );

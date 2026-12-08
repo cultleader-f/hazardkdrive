@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // cl_main.c  -- client main loop
 
 #include "client.h"
+#include "../qcommon/tiki.h"
 #include <limits.h>
 
 cvar_t *cl_nodelta;
@@ -2446,11 +2447,25 @@ static void CL_RefShadowTraceStub( void *results, const float *start, const floa
                                    const float *end, int passEntityNum, int contentMask, int cylinder,
                                    int type, const char *caller )
 {
-	(void)start; (void)mins; (void)maxs; (void)end;
-	(void)passEntityNum; (void)contentMask; (void)cylinder; (void)type; (void)caller;
-	if ( results )
+	trace_t q3res;
+	(void)passEntityNum; (void)type; (void)caller;
+	if ( !results )
 	{
-		Com_Memset( results, 0, 64 );
+		return;
+	}
+	if ( start && end )
+	{
+		CM_BoxTrace( &q3res, start, end,
+		             (float *)( mins ? mins : vec3_origin ),
+		             (float *)( maxs ? maxs : vec3_origin ),
+		             0, contentMask, cylinder );
+		Com_Memcpy( results, &q3res, sizeof( q3res ) );
+		*(void **)( (byte *)results + sizeof( q3res ) ) = NULL;
+	}
+	else
+	{
+		/* Alice/FAKK2 trace_t is 60 bytes (Q3A trace_t 56 bytes + 4-byte ent ptr). */
+		Com_Memset( results, 0, sizeof( q3res ) + sizeof( void * ) );
 	}
 }
 
@@ -2517,12 +2532,12 @@ void CL_InitRef( void )
 	ri.CM_BoxTrace = CL_RefCMBoxTrace;
 	ri.CL_RefSetPerformanceCounters = CL_RefSetPerformanceCountersStub;
 	ri.GetTraceInterface = CL_RefGetTraceInterfaceStub;
-	ri.TIKI_GetAnim = CL_RefTikiNullPtr;
-	ri.TIKI_GetTiki = (dtiki_t *(*)(int))CL_RefTikiNullPtr;
-	ri.TIKI_FreeTiki = CL_RefTikiFree;
-	ri.TIKI_RegisterTiki = CL_RefTikiRegister;
-	ri.TIKI_CalculateBounds = CL_RefTikiBounds;
-	ri.TIKI_GlobalRadius = CL_RefTikiRadius;
+	ri.TIKI_GetAnim = TIKI_GetAnim;
+	ri.TIKI_GetTiki = (dtiki_t *(*)(int))TIKI_GetTiki;
+	ri.TIKI_FreeTiki = TIKI_FreeTiki;
+	ri.TIKI_RegisterTiki = TIKI_RegisterTiki;
+	ri.TIKI_CalculateBounds = TIKI_CalculateBounds;
+	ri.TIKI_GlobalRadius = TIKI_GlobalRadius;
 
 
 	ret = GetRefAPI( REF_API_VERSION, &ri );

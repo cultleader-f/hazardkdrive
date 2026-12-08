@@ -526,8 +526,20 @@ static void SV_BuildClientSnapshot( client_t *client )
 	}
 
 	// grab the current playerState_t
-	ps = SV_GameClientNum( client - svs.clients );
-	frame->ps = *ps;
+	if ( SV_FGame_Active() )
+	{
+		SV_FGame_GetPlayerState( client - svs.clients, &frame->ps );
+		ps = &frame->ps;
+	}
+	else if ( sv.gameClients )
+	{
+		ps = SV_GameClientNum( client - svs.clients );
+		frame->ps = *ps;
+	}
+	else
+	{
+		return;
+	}
 
 	// never send client's own entity, because it can
 	// be regenerated from the playerstate
@@ -546,7 +558,21 @@ static void SV_BuildClientSnapshot( client_t *client )
 
 	// add all the entities directly visible to the eye, which
 	// may include portal entities that merge other viewpoints
-	SV_AddEntitiesVisibleFromPoint( org, frame, &entityNumbers, qfalse );
+	if ( SV_FGame_Active() )
+	{
+		extern void SV_FGame_GetSnapshotOrigin( int clientNum, vec3_t out );
+		int leafnum, clientarea;
+		SV_FGame_GetSnapshotOrigin( clientNum, org );
+		leafnum = CM_PointLeafnum( org );
+		clientarea = CM_LeafArea( leafnum );
+		frame->areabytes = CM_WriteAreaBits( frame->areabits, clientarea );
+		entityNumbers.numSnapshotEntities = SV_FGame_GatherSnapshotEntities(
+			entityNumbers.snapshotEntities, MAX_SNAPSHOT_ENTITIES, clientNum, org );
+	}
+	else
+	{
+		SV_AddEntitiesVisibleFromPoint( org, frame, &entityNumbers, qfalse );
+	}
 
 	// if there were portals visible, there may be out of order entities
 	// in the list which will need to be resorted for the delta compression
@@ -567,9 +593,16 @@ static void SV_BuildClientSnapshot( client_t *client )
 	frame->first_entity = svs.nextSnapshotEntities;
 	for( i = 0; i < entityNumbers.numSnapshotEntities; i++ )
 	{
-		ent = SV_GentityNum( entityNumbers.snapshotEntities[i] );
 		state = &svs.snapshotEntities[svs.nextSnapshotEntities % svs.numSnapshotEntities];
-		*state = ent->s;
+		if ( SV_FGame_Active() )
+		{
+			SV_FGame_GetEntityState( entityNumbers.snapshotEntities[i], state );
+		}
+		else
+		{
+			ent = SV_GentityNum( entityNumbers.snapshotEntities[i] );
+			*state = ent->s;
+		}
 		svs.nextSnapshotEntities++;
 		// this should never hit, map should always be restarted first in SV_Frame
 		if( svs.nextSnapshotEntities >= 0x7FFFFFFE )

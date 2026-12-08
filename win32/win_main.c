@@ -545,7 +545,7 @@ void * QDECL Sys_LoadDll( const char *name, char *fqpath , int (QDECL **entryPoi
 
 	Com_sprintf( filename, sizeof( filename ), "%sx86.dll", name );
 
-#ifdef NDEBUG
+#if defined NDEBUG && 0
 	timestamp = Sys_Milliseconds();
 	if( ((timestamp - lastWarning) > (5 * 60000)) && !Cvar_VariableIntegerValue( "dedicated" )
 		&& !Cvar_VariableIntegerValue( "com_blindlyLoadDLLs" ) ) {
@@ -1252,6 +1252,23 @@ static LONG WINAPI EngineUnhandledExceptionFilter( EXCEPTION_POINTERS *ep )
 				sf.AddrFrame.Mode = AddrModeFlat;
 				sf.AddrStack.Offset = ctx.Esp;
 				sf.AddrStack.Mode = AddrModeFlat;
+
+				if ( sf.AddrPC.Offset == 0 && ctx.Esp != 0 )
+				{
+					DWORD retAddr = *(DWORD *)(uintptr_t)ctx.Esp;
+					HMODULE retMod = NULL;
+					char retModName[MAX_PATH] = "unknown";
+					if ( GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+					                         (LPCSTR)(uintptr_t)retAddr, &retMod ) && retMod )
+					{
+						GetModuleFileNameA( retMod, retModName, sizeof( retModName ) );
+					}
+					wsprintfA( buf, "  [ret] 0x%08lX (%s + 0x%lX)\r\n",
+					           retAddr, retModName, retMod ? ( retAddr - (DWORD)(uintptr_t)retMod ) : 0 );
+					WriteFile( hFile, buf, (DWORD)lstrlenA( buf ), &written, NULL );
+					sf.AddrPC.Offset = retAddr;
+					sf.AddrStack.Offset += 4;
+				}
 
 				for ( fi = 0; fi < 16; fi++ )
 				{

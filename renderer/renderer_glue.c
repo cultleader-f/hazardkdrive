@@ -176,23 +176,10 @@ void __cdecl UI_SetLoadingStage( int stage )
 {
 	(void)stage;
 }
-
 int __cdecl CM_MarkFragments( int numPoints, const float (*points)[3], const float *projection,
                               int maxPoints, float (*pointBuffer)[3], int maxFragments, void *fragmentBuffer )
 {
 	(void)numPoints; (void)points; (void)projection;
 	(void)maxPoints; (void)pointBuffer; (void)maxFragments; (void)fragmentBuffer;
 	return 0;
-}
-
-void *__cdecl TIKI_GetSkel( int handle )
-{
-	(void)handle;
-	return NULL;
-}
-
-void *__cdecl TIKI_GetAnim( int handle )
-{
-	(void)handle;
-	return NULL;
 }

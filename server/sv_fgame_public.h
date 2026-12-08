@@ -28,6 +28,51 @@ version 2 or later (see COPYING.txt).
 #define FGAME_MAX_MODEL_SURFS   32
 #define FGAME_TIKI_CMD_MAX_CMDS 128
 #define FGAME_TIKI_CMD_MAX_ARGS 10
+#define FGAME_RF_SKYORIGIN      ( 1 << 13 )
+#define FGAME_RF_SKYENTITY      ( 1 << 14 )
+#define FGAME_PMF_CAMERA_VIEW   ( 1 << 8 )
+#define FGAME_SVF_NOCLIENT      ( 1 << 0 )
+#define FGAME_SVF_BROADCAST     ( 1 << 2 )
+
+/* FAKK2 usercmd_t (fgame/q_shared.h): differs from Q3A's usercmd_t
+ * (has byte msec/buttons/weapon and short angles[3] instead of int angles[3]). */
+typedef struct
+{
+	int         serverTime;
+	byte        msec;
+	byte        buttons;
+	byte        weapon;
+	short       angles[3];
+	signed char forwardmove, rightmove, upmove;
+} fgame_usercmd_t;
+
+#define FGAME_MAX_MODELS        384
+#define FGAME_MAX_IMAGES        64
+#define FGAME_MAX_LIGHTSTYLES   32
+#define FGAME_MAX_ITEMS         64
+#define FGAME_CS_MODELS         32
+#define FGAME_CS_SOUNDS         ( FGAME_CS_MODELS + FGAME_MAX_MODELS )
+#define FGAME_CS_IMAGES         ( FGAME_CS_SOUNDS + MAX_SOUNDS )
+#define FGAME_CS_LIGHTSTYLES    ( FGAME_CS_IMAGES + FGAME_MAX_IMAGES )
+#define FGAME_CS_PLAYERS        ( FGAME_CS_LIGHTSTYLES + FGAME_MAX_LIGHTSTYLES )
+#define FGAME_CS_ITEMS          ( FGAME_CS_PLAYERS + MAX_CLIENTS )
+
+typedef struct fgame_gentity_s fgame_gentity_t;
+
+/* FAKK2 trace_t (fgame/q_shared.h): Q3A trace_t + trailing `gentity_t *ent` (+4 bytes).
+ * Critical because playerState_t embeds `trace_t groundTrace`! */
+typedef struct
+{
+	qboolean        allsolid;
+	qboolean        startsolid;
+	float           fraction;
+	vec3_t          endpos;
+	cplane_t        plane;
+	int             surfaceFlags;
+	int             contents;
+	int             entityNum;
+	fgame_gentity_t *ent;
+} fgame_trace_t;
 
 typedef enum
 {
@@ -78,11 +123,11 @@ typedef struct fgame_playerState_s
 	int      groundEntityNum;
 	qboolean walking;
 	qboolean groundPlane;
-	int      feetfalling;
-	vec3_t   falldir;
-	trace_t  groundTrace;
+	int           feetfalling;
+	vec3_t        falldir;
+	fgame_trace_t groundTrace;
 
-	int      clientNum;
+	int           clientNum;
 
 	vec3_t   viewangles;
 	int      viewheight;
@@ -173,8 +218,6 @@ typedef struct fgame_entityState_s
 	float        mat[3][3];
 } fgame_entityState_t;
 
-typedef struct fgame_gentity_s fgame_gentity_t;
-
 struct fgame_gentity_s
 {
 	fgame_entityState_t s;
@@ -251,7 +294,7 @@ typedef struct
 
 	void (*SetBrushModel)( fgame_gentity_t *ent, const char *name );
 
-	void (*trace)( trace_t *result, const vec3_t start, const vec3_t mins, const vec3_t maxs,
+	void (*trace)( fgame_trace_t *result, const vec3_t start, const vec3_t mins, const vec3_t maxs,
 	               const vec3_t end, int passEntityNum, int contentmask, qboolean cylinder );
 	int (*pointcontents)( const vec3_t point, int passEntityNum );
 	int (*pointbrushnum)( const vec3_t point, int passEntityNum );
@@ -264,7 +307,7 @@ typedef struct
 	void (*unlinkentity)( fgame_gentity_t *ent );
 
 	int (*AreaEntities)( vec3_t mins, vec3_t maxs, int *list, int maxcount );
-	void (*ClipToEntity)( trace_t *trace, const vec3_t start, const vec3_t mins, const vec3_t maxs,
+	void (*ClipToEntity)( fgame_trace_t *trace, const vec3_t start, const vec3_t mins, const vec3_t maxs,
 	                      const vec3_t end, int entityNum, int contentmask );
 
 	int (*imageindex)( const char *name );
@@ -368,11 +411,11 @@ typedef struct
 
 	char *(*ClientConnect)( int clientNum, qboolean firstTime );
 
-	void (*ClientBegin)( fgame_gentity_t *ent, usercmd_t *cmd );
+	void (*ClientBegin)( fgame_gentity_t *ent, fgame_usercmd_t *cmd );
 	void (*ClientUserinfoChanged)( fgame_gentity_t *ent, const char *userinfo );
 	void (*ClientDisconnect)( fgame_gentity_t *ent );
 	void (*ClientCommand)( fgame_gentity_t *ent );
-	void (*ClientThink)( fgame_gentity_t *ent, usercmd_t *cmd );
+	void (*ClientThink)( fgame_gentity_t *ent, fgame_usercmd_t *cmd );
 
 	void (*BotBegin)( fgame_gentity_t *ent );
 	void (*BotThink)( fgame_gentity_t *ent, int msec );

@@ -173,6 +173,7 @@ void S_Init( void )
 	Cmd_AddCommand( "s_list", S_SoundList_f );
 	Cmd_AddCommand( "s_info", S_SoundInfo_f );
 	Cmd_AddCommand( "s_stop", S_StopAllSounds );
+	Cmd_AddCommand( "stopsound", S_StopAllSounds );
 
 	r = SNDDMA_Init();
 	Com_Printf( "------------------------------------\n" );

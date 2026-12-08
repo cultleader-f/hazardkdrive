@@ -156,16 +156,33 @@ static void SV_Map_f( void )
 	qboolean killBots, cheat;
 	char     expanded[MAX_QPATH];
 	char     mapname[MAX_QPATH];
+	char     bspname[MAX_QPATH];
+	const char *spawnpos;
 
 	map = Cmd_Argv( 1 );
-	if( !map )
+	if( !map || !map[0] )
 	{
 		return;
 	}
 
+	/* FAKK2 gamemap/changelevel passes "mapname$spawnpoint"; strip $spawnpoint
+	 * when checking maps/<bsp>.bsp on disk, but preserve it for SV_SpawnServer. */
+	spawnpos = strchr( map, '$' );
+	if ( spawnpos )
+	{
+		int len = (int)( spawnpos - map );
+		if ( len >= (int)sizeof( bspname ) ) len = (int)sizeof( bspname ) - 1;
+		Com_Memcpy( bspname, map, len );
+		bspname[len] = '\0';
+	}
+	else
+	{
+		Q_strncpyz( bspname, map, sizeof( bspname ) );
+	}
+
 	// make sure the level exists before trying to change, so that
 	// a typo at the server console won't end the game
-	Com_sprintf( expanded, sizeof( expanded ), "maps/%s.bsp", map );
+	Com_sprintf( expanded, sizeof( expanded ), "maps/%s.bsp", bspname );
 	if( FS_ReadFile( expanded, NULL ) == -1 )
 	{
 		Com_Printf( "Can't find map %s\n", expanded );
@@ -176,7 +193,12 @@ static void SV_Map_f( void )
 	Cvar_Get( "g_gametype", "0", CVAR_SERVERINFO | CVAR_USERINFO | CVAR_LATCH );
 
 	cmd = Cmd_Argv( 0 );
-	if( Q_stricmpn( cmd, "sp", 2 ) == 0 )
+	if( !Q_stricmp( cmd, "gamemap" ) )
+	{
+		cheat = ( Cvar_VariableIntegerValue( "sv_cheats" ) != 0 );
+		killBots = qtrue;
+	}
+	else if( Q_stricmpn( cmd, "sp", 2 ) == 0 )
 	{
 		Cvar_SetValue( "g_gametype", GT_SINGLE_PLAYER );
 		Cvar_SetValue( "g_doWarmup", 0 );
@@ -826,6 +848,7 @@ void SV_AddOperatorCommands( void )
 	Cmd_AddCommand( "map_restart", SV_MapRestart_f );
 	Cmd_AddCommand( "sectorlist", SV_SectorList_f );
 	Cmd_AddCommand( "map", SV_Map_f );
+	Cmd_AddCommand( "gamemap", SV_Map_f );
 #ifndef PRE_RELEASE_DEMO
 	Cmd_AddCommand( "devmap", SV_Map_f );
 	Cmd_AddCommand( "spmap", SV_Map_f );

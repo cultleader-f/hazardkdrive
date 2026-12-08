@@ -191,6 +191,11 @@ void SV_CreateBaseline( void )
 	sharedEntity_t *svent;
 	int entnum;
 
+	if( SV_FGame_Active() )
+	{
+		return;
+	}
+
 	for( entnum = 1; entnum < sv.num_entities; entnum++ )
 	{
 		svent = SV_GentityNum( entnum );
@@ -396,6 +401,21 @@ void SV_SpawnServer( char *server, qboolean killBots )
 	qboolean   isBot;
 	char       systemInfo[16384];
 	const char *p;
+	char       bspname[MAX_QPATH];
+	const char *spawnpos;
+
+	spawnpos = strchr( server, '$' );
+	if ( spawnpos )
+	{
+		int len = (int)( spawnpos - server );
+		if ( len >= (int)sizeof( bspname ) ) len = (int)sizeof( bspname ) - 1;
+		Com_Memcpy( bspname, server, len );
+		bspname[len] = '\0';
+	}
+	else
+	{
+		Q_strncpyz( bspname, server, sizeof( bspname ) );
+	}
 
 	// shut down the existing game if it is running
 	SV_ShutdownGameProgs();
@@ -461,10 +481,10 @@ void SV_SpawnServer( char *server, qboolean killBots )
 	sv.checksumFeed = (((int) rand() << 16 ) ^ rand()) ^ Com_Milliseconds();
 	FS_Restart( sv.checksumFeed );
 
-	CM_LoadMap( va( "maps/%s.bsp", server ), qfalse, &checksum );
+	CM_LoadMap( va( "maps/%s.bsp", bspname ), qfalse, &checksum );
 
 	// set serverinfo visible name
-	Cvar_Set( "mapname", server );
+	Cvar_Set( "mapname", bspname );
 
 	Cvar_Set( "sv_mapChecksum", va( "%i", checksum ));
 

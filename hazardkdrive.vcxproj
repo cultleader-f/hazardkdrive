@@ -80,6 +80,7 @@
     <ClCompile Include="qcommon\common.c" />
     <ClCompile Include="qcommon\cvar.c" />
     <ClCompile Include="qcommon\files.c" />
+    <ClCompile Include="qcommon\tiki.c" />
     <ClCompile Include="qcommon\huffman.c" />
     <ClCompile Include="qcommon\md4.c" />
     <ClCompile Include="qcommon\msg.c" />

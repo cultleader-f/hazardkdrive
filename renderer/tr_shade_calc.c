@@ -230,10 +230,14 @@ static void AutospriteDeform(void)
     float mid[3], delta[3], left[3], up[3], leftDir[3], upDir[3];
     float radius;
 
-    if (tess.numVertices & 3)
-        ri.Error(ERR_DROP_LEVEL, "Autosprite shader %s had odd vertex count", SHADER_NAME);
-    if (tess.numIndices != (tess.numVertices >> 2) * 6)
-        ri.Error(ERR_DROP_LEVEL, "Autosprite shader %s had odd index count", SHADER_NAME);
+    if (tess.numVertices & 3) {
+        ri.Printf(PRINT_WARNING_LEVEL, "Autosprite shader %s had odd vertex count\n", SHADER_NAME);
+        return;
+    }
+    if (tess.numIndices != (tess.numVertices >> 2) * 6) {
+        ri.Printf(PRINT_WARNING_LEVEL, "Autosprite shader %s had odd index count\n", SHADER_NAME);
+        return;
+    }
 
     oldVerts = tess.numVertices;
     tess.numVertices = 0;
