@@ -230,6 +230,17 @@ static void SV_Map_f( void )
 	// and thus nuke the arguments of the map command
 	Q_strncpyz( mapname, map, sizeof( mapname ));
 
+	/* Preserve player inventory/health/gameVars across gamemap transitions */
+	if( !Q_stricmp( cmd, "gamemap" ) && SV_FGame_Active() )
+	{
+		SV_FGame_WritePersistant( "save/current/persistant.sav" );
+		SV_FGame_SetPendingPersistant( "save/current/persistant.sav" );
+	}
+	else
+	{
+		SV_FGame_SetPendingPersistant( NULL );
+	}
+
 	// start up the map
 	SV_SpawnServer( mapname, killBots );
 
@@ -819,6 +830,92 @@ static void SV_KillServer_f( void )
 	SV_Shutdown( "killserver" );
 }
 
+static void SV_SaveGame_f( void )
+{
+	char slot[MAX_QPATH];
+	char metaPath[MAX_QPATH];
+	char levelPath[MAX_QPATH];
+	char metaText[256];
+	const char *mapname;
+
+	if ( !com_sv_running->integer || !SV_FGame_Active() )
+	{
+		Com_Printf( "savegame: not running an active sv_fgame server\n" );
+		return;
+	}
+	if ( Cmd_Argc() >= 2 && Cmd_Argv( 1 )[0] )
+	{
+		Q_strncpyz( slot, Cmd_Argv( 1 ), sizeof( slot ) );
+	}
+	else
+	{
+		Q_strncpyz( slot, "quicksave", sizeof( slot ) );
+	}
+
+	mapname = Cvar_VariableString( "mapname" );
+	if ( !mapname || !mapname[0] )
+	{
+		Com_Printf( "savegame: no active map\n" );
+		return;
+	}
+
+	Com_sprintf( metaPath, sizeof( metaPath ), "save/%s/meta.txt", slot );
+	Com_sprintf( levelPath, sizeof( levelPath ), "save/%s/level.sav", slot );
+	Com_sprintf( metaText, sizeof( metaText ), "%s\n%d\n", mapname, svs.time );
+
+	FS_WriteFile( metaPath, metaText, (int)strlen( metaText ) );
+	SV_FGame_WriteLevel( levelPath, qfalse );
+	Com_Printf( "Saved game '%s' (map: %s)\n", slot, mapname );
+}
+
+static void SV_LoadGame_f( void )
+{
+	char slot[MAX_QPATH];
+	char metaPath[MAX_QPATH];
+	char levelPath[MAX_QPATH];
+	char mapname[MAX_QPATH];
+	char *metaBuf = NULL;
+	char *p;
+	int savedTime = 0;
+
+	if ( !SV_FGame_Enabled() )
+	{
+		Com_Printf( "loadgame: sv_fgame is not enabled\n" );
+		return;
+	}
+	if ( Cmd_Argc() >= 2 && Cmd_Argv( 1 )[0] )
+	{
+		Q_strncpyz( slot, Cmd_Argv( 1 ), sizeof( slot ) );
+	}
+	else
+	{
+		Q_strncpyz( slot, "quicksave", sizeof( slot ) );
+	}
+
+	Com_sprintf( metaPath, sizeof( metaPath ), "save/%s/meta.txt", slot );
+	Com_sprintf( levelPath, sizeof( levelPath ), "save/%s/level.sav", slot );
+
+	if ( FS_ReadFile( metaPath, (void **)&metaBuf ) <= 0 || !metaBuf )
+	{
+		Com_Printf( "loadgame: save '%s' not found (%s)\n", slot, metaPath );
+		return;
+	}
+	p = metaBuf;
+	Q_strncpyz( mapname, COM_ParseExt( &p, qtrue ), sizeof( mapname ) );
+	savedTime = atoi( COM_ParseExt( &p, qtrue ) );
+	FS_FreeFile( metaBuf );
+
+	if ( !mapname[0] || FS_ReadFile( levelPath, NULL ) == -1 )
+	{
+		Com_Printf( "loadgame: invalid or missing level archive '%s'\n", levelPath );
+		return;
+	}
+
+	SV_FGame_SetPendingPersistant( NULL );
+	SV_FGame_SetPendingLoadLevel( levelPath, savedTime );
+	SV_SpawnServer( mapname, qtrue );
+}
+
 // ===========================================================
 
 /*
@@ -849,6 +946,10 @@ void SV_AddOperatorCommands( void )
 	Cmd_AddCommand( "sectorlist", SV_SectorList_f );
 	Cmd_AddCommand( "map", SV_Map_f );
 	Cmd_AddCommand( "gamemap", SV_Map_f );
+	Cmd_AddCommand( "savegame", SV_SaveGame_f );
+	Cmd_AddCommand( "loadgame", SV_LoadGame_f );
+	Cmd_AddCommand( "quicksave", SV_SaveGame_f );
+	Cmd_AddCommand( "quickload", SV_LoadGame_f );
 #ifndef PRE_RELEASE_DEMO
 	Cmd_AddCommand( "devmap", SV_Map_f );
 	Cmd_AddCommand( "spmap", SV_Map_f );

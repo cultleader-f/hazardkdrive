@@ -29,6 +29,9 @@ static fgame_export_t *s_fge = NULL;
 static int s_lastCmdTime[MAX_CLIENTS];
 static int s_lastGatheredCount = 0;
 static byte s_isSkyEntity[MAX_GENTITIES];
+static char s_pendingPersistant[MAX_QPATH];
+static char s_pendingLoadLevel[MAX_QPATH];
+static int  s_pendingLoadTime = 0;
 
 #define FGAME_PS_HIST_CLIENTS 8
 #define FGAME_PS_HIST_SIZE    32
@@ -1344,6 +1347,16 @@ void SV_FGame_ClientBegin( int clientNum )
 		fgame_usercmd_t fcmd;
 		SV_FGame_ConvertUserCmd( clientNum, &svs.clients[clientNum].lastUsercmd, &fcmd );
 		s_fge->ClientBegin( ent, &fcmd );
+		if ( clientNum == 0 && s_pendingPersistant[0] && s_fge->ReadPersistant )
+		{
+			char path[MAX_QPATH];
+			Q_strncpyz( path, s_pendingPersistant, sizeof( path ) );
+			s_pendingPersistant[0] = '\0';
+			if ( s_fge->ReadPersistant( path ) )
+			{
+				Com_Printf( "SV_FGame: restored persistant data from '%s'\n", path );
+			}
+		}
 	}
 }
 
@@ -1409,6 +1422,84 @@ qboolean SV_FGame_ConsoleCommand( void )
 		return s_fge->ConsoleCommand();
 	}
 	return qfalse;
+}
+
+void SV_FGame_WritePersistant( const char *filename )
+{
+	if ( s_fge && s_fge->WritePersistant && filename && filename[0] )
+	{
+		s_fge->WritePersistant( filename );
+	}
+}
+
+void SV_FGame_SetPendingPersistant( const char *filename )
+{
+	if ( filename && filename[0] )
+	{
+		Q_strncpyz( s_pendingPersistant, filename, sizeof( s_pendingPersistant ) );
+	}
+	else
+	{
+		s_pendingPersistant[0] = '\0';
+	}
+}
+
+void SV_FGame_WriteLevel( const char *filename, qboolean autosave )
+{
+	if ( s_fge && s_fge->WriteLevel && filename && filename[0] )
+	{
+		s_fge->WriteLevel( filename, autosave );
+	}
+}
+
+void SV_FGame_SetPendingLoadLevel( const char *filename, int savedTime )
+{
+	if ( filename && filename[0] )
+	{
+		Q_strncpyz( s_pendingLoadLevel, filename, sizeof( s_pendingLoadLevel ) );
+		s_pendingLoadTime = savedTime;
+	}
+	else
+	{
+		s_pendingLoadLevel[0] = '\0';
+		s_pendingLoadTime = 0;
+	}
+}
+
+qboolean SV_FGame_HasPendingLoadLevel( void )
+{
+	return s_pendingLoadLevel[0] != '\0';
+}
+
+qboolean SV_FGame_ReadPendingLevel( void )
+{
+	char path[MAX_QPATH];
+	int savedTime;
+
+	if ( !s_pendingLoadLevel[0] )
+	{
+		return qfalse;
+	}
+	Q_strncpyz( path, s_pendingLoadLevel, sizeof( path ) );
+	savedTime = s_pendingLoadTime;
+	s_pendingLoadLevel[0] = '\0';
+	s_pendingLoadTime = 0;
+
+	if ( !s_fge || !s_fge->ReadLevel )
+	{
+		return qfalse;
+	}
+	if ( savedTime > 0 )
+	{
+		svs.time = savedTime;
+	}
+	if ( !s_fge->ReadLevel( path ) )
+	{
+		Com_Printf( "SV_FGame_ReadPendingLevel: ReadLevel('%s') failed\n", path );
+		return qfalse;
+	}
+	Com_Printf( "SV_FGame: loaded level state from '%s'\n", path );
+	return qtrue;
 }
 
 void SV_FGame_GetPlayerState( int clientNum, playerState_t *out )

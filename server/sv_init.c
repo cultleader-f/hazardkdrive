@@ -512,14 +512,22 @@ void SV_SpawnServer( char *server, qboolean killBots )
 	// don't allow a map_restart if game is modified
 	sv_gametype->modified = qfalse;
 
-	// run a few frames to allow everything to settle
-	for( i = 0; i < 3; i++ )
+	if( SV_FGame_Active() && SV_FGame_HasPendingLoadLevel() )
 	{
-		if( SV_FGame_Active() )
-			SV_FGame_RunFrame( svs.time, 100 );
-		else
-			VM_Call( gvm, GAME_RUN_FRAME, svs.time );
-		svs.time += 100;
+		SV_ClearWorld();
+		SV_FGame_ReadPendingLevel();
+	}
+	else
+	{
+		// run a few frames to allow everything to settle
+		for( i = 0; i < 3; i++ )
+		{
+			if( SV_FGame_Active() )
+				SV_FGame_RunFrame( svs.time, 100 );
+			else
+				VM_Call( gvm, GAME_RUN_FRAME, svs.time );
+			svs.time += 100;
+		}
 	}
 
 	// create a baseline for more efficient communications

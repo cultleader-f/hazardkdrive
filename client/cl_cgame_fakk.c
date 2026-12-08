@@ -1096,6 +1096,11 @@ void CL_FCGame_DumpStats( void )
 	Com_Printf( "CGAME: lastSnapEnts=%d lastAddRefEnts=%d (withModel=%d) vieworg=(%.1f %.1f %.1f)\n",
 	            s_fcg_lastSnapEnts, s_fcg_lastAddEnts, s_fcg_lastAddWithModel,
 	            s_fcg_lastRefdef.vieworg[0], s_fcg_lastRefdef.vieworg[1], s_fcg_lastRefdef.vieworg[2] );
+	Com_Printf( "CGAME REFDEF: rect=(%d %d %d %d) fov=(%.1f %.1f) rdflags=0x%x farplane=(%.1f cull=%d) axis0=(%.2f %.2f %.2f)\n",
+	            s_fcg_lastRefdef.x, s_fcg_lastRefdef.y, s_fcg_lastRefdef.width, s_fcg_lastRefdef.height,
+	            s_fcg_lastRefdef.fov_x, s_fcg_lastRefdef.fov_y, s_fcg_lastRefdef.rdflags,
+	            s_fcg_lastRefdef.farplane_distance, s_fcg_lastRefdef.farplane_cull,
+	            s_fcg_lastRefdef.viewaxis[0][0], s_fcg_lastRefdef.viewaxis[0][1], s_fcg_lastRefdef.viewaxis[0][2] );
 	Com_Printf( "CGAME SKY: sky_portal=%d sky_alpha=%.2f sky_org=(%.1f %.1f %.1f) sky_axis0=(%.2f %.2f %.2f)\n",
 	            s_fcg_lastRefdef.sky_portal, s_fcg_lastRefdef.sky_alpha,
 	            s_fcg_lastRefdef.sky_origin[0], s_fcg_lastRefdef.sky_origin[1], s_fcg_lastRefdef.sky_origin[2],

@@ -353,6 +353,12 @@ qboolean SV_FGame_ConsoleCommand( void );
 void SV_FGame_GetPlayerState( int clientNum, playerState_t *out );
 void SV_FGame_GetEntityState( int entNum, entityState_t *out );
 int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNum, const vec3_t viewOrg );
+void SV_FGame_WritePersistant( const char *filename );
+void SV_FGame_SetPendingPersistant( const char *filename );
+void SV_FGame_WriteLevel( const char *filename, qboolean autosave );
+void SV_FGame_SetPendingLoadLevel( const char *filename, int savedTime );
+qboolean SV_FGame_HasPendingLoadLevel( void );
+qboolean SV_FGame_ReadPendingLevel( void );
 
 // ============================================================
 //
