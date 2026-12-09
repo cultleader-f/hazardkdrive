@@ -28,6 +28,7 @@ version 2 or later (see COPYING.txt).
 #define FGAME_MAX_MODEL_SURFS   32
 #define FGAME_TIKI_CMD_MAX_CMDS 128
 #define FGAME_TIKI_CMD_MAX_ARGS 10
+#define ALICE_TIKI_CMD_MAX_ARGS 13
 #define FGAME_RF_SKYORIGIN      ( 1 << 13 )
 #define FGAME_RF_SKYENTITY      ( 1 << 14 )
 #define FGAME_PMF_CAMERA_VIEW   ( 1 << 8 )
@@ -56,6 +57,18 @@ typedef struct
 #define FGAME_CS_LIGHTSTYLES    ( FGAME_CS_IMAGES + FGAME_MAX_IMAGES )
 #define FGAME_CS_PLAYERS        ( FGAME_CS_LIGHTSTYLES + FGAME_MAX_LIGHTSTYLES )
 #define FGAME_CS_ITEMS          ( FGAME_CS_PLAYERS + MAX_CLIENTS )
+
+/* Alice configstring layout (verified from Alice): MAX_MODELS = 512, MAX_CONFIGSTRINGS = 1328 */
+#define ALICE_MAX_MODELS        512
+#define ALICE_CS_MODELS         32
+#define ALICE_CS_SOUNDS         0x220
+#define ALICE_CS_IMAGES         0x320
+#define ALICE_CS_LIGHTSTYLES    0x360
+#define ALICE_CS_PLAYERS        0x380
+#define ALICE_CS_ITEMS          0x400
+#define ALICE_MAX_CONFIGSTRINGS 1328
+#define ALICE_ENTITYSTATE_SIZE  0x200
+#define FGAME_ENTITYSTATE_SIZE  0x1E8
 
 typedef struct fgame_gentity_s fgame_gentity_t;
 
@@ -93,6 +106,19 @@ typedef struct
 	int                    num_cmds;
 	fgame_tiki_singlecmd_t cmds[FGAME_TIKI_CMD_MAX_CMDS];
 } fgame_tiki_cmd_t;
+
+/* Alice tiki_singlecmd_t (0x38 = 56 bytes: num_args + 13 char* pointers) */
+typedef struct
+{
+	int  num_args;
+	char *args[ALICE_TIKI_CMD_MAX_ARGS];
+} alice_tiki_singlecmd_t;
+
+typedef struct
+{
+	int                    num_cmds;
+	alice_tiki_singlecmd_t cmds[FGAME_TIKI_CMD_MAX_CMDS];
+} alice_tiki_cmd_t;
 
 typedef struct
 {
@@ -217,6 +243,99 @@ typedef struct fgame_entityState_s
 	float        quat[4];
 	float        mat[3][3];
 } fgame_entityState_t;
+
+/* Alice bone controller entry (0x24 = 36 bytes, 5 per entityState_t / Tag_Orientation) */
+typedef struct
+{
+	int    tag;
+	vec3_t angles;
+	vec4_t quat;
+	float  scale;
+} alice_bone_controller_t;
+
+/* Alice entityState_t (0x200 bytes): uses alice_bone_controller_t[5] (180 B) */
+typedef struct alice_entityState_s
+{
+	int          number;
+	int          eType;
+	int          eFlags;
+
+	trajectory_t pos;
+	trajectory_t apos;
+
+	vec3_t       netorigin;
+	vec3_t       origin;
+	vec3_t       origin2;
+
+	vec3_t       netangles;
+	vec3_t       angles;
+
+	int          constantLight;
+	int          loopSound;
+	float        loopSoundVolume;
+	float        loopSoundMinDist;
+
+	int          parent;
+	int          tag_num;
+	qboolean     attach_use_angles;
+	vec3_t       attach_offset;
+
+	int          modelindex;
+	int          skinNum;
+	int          anim;
+	int          frame;
+	int          crossblend_time;
+
+	int          torso_anim;
+	int          torso_frame;
+	int          torso_crossblend_time;
+
+	alice_bone_controller_t bone_controllers[FGAME_NUM_BONE_CTRLS];
+
+	byte         surfaces[FGAME_MAX_MODEL_SURFS];
+
+	int          clientNum;
+
+	int          groundEntityNum;
+	int          solid;
+
+	float        scale;
+	float        alpha;
+
+	int          renderfx;
+	int          renderfx2;
+
+	int          bindparent;
+	float        quat[4];
+	float        mat[3][3];
+} alice_entityState_t;
+
+/* Common gentity_t fields immediately following entityState_t (+0x1E8 in FAKK2, +0x200 in Alice). */
+typedef struct
+{
+	fgame_playerState_t *client;
+	qboolean            inuse;
+	qboolean            linked;
+	int                 linkcount;
+
+	int                 svFlags;
+
+	qboolean            bmodel;
+	vec3_t              mins, maxs;
+	int                 contents;
+
+	vec3_t              absmin, absmax;
+
+	float               radius;
+	vec3_t              centroid;
+	int                 areanum;
+
+	vec3_t              currentOrigin;
+	vec3_t              currentAngles;
+
+	int                 ownerNum;
+	fgame_solid_t       solid;
+} fgame_gentity_tail_t;
 
 struct fgame_gentity_s
 {
@@ -398,6 +517,29 @@ typedef struct
 	void (*SetFarPlane)( int farplane );
 	void (*SetSkyPortal)( qboolean skyportal );
 } fgame_import_t;
+
+/* Alice game_import_t (0x1C0 bytes = 112 dwords, verified from Alice's SV_InitGameProgs):
+ * Slots 0..99 (+0x000..+0x18C) match fgame_import_t identically;
+ * Slot 100 (+0x190) is reserved/NULL;
+ * Slots 101..105 (+0x194..+0x1A4) are DebugLines..SetSkyPortal;
+ * Slots 106..111 (+0x1A8..+0x1BC) are 6 Alice-specific callbacks. */
+typedef struct
+{
+	void               *common[100]; /* +0x000..+0x18C: copied from fgame_import_t */
+	void               *reserved_190;
+	fgame_debugline_t **DebugLines;
+	int                *numDebugLines;
+	void (*LocateGameData)( fgame_gentity_t *gEnts, int numGEntities, int sizeofGEntity_t,
+	                        fgame_playerState_t *clients, int sizeofGameClient );
+	void (*SetFarPlane)( int farplane );
+	void (*SetSkyPortal)( qboolean skyportal );
+	void (*StatusPrintf)( int level, const char *fmt, ... );
+	void *(*GetSharedData)( void );
+	void (*SetAllowSave)( int allow );
+	void (*SetUIStatus)( int status );
+	void (*UpdateLoadingScreen)( void );
+	void (*Cbuf_ExecuteText)( int exec_when, const char *text );
+} alice_game_import_t;
 
 typedef struct
 {

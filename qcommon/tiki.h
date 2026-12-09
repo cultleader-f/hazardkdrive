@@ -18,7 +18,7 @@ extern "C" {
 #define TIKI_MAX_SKELS         256
 #define TIKI_MAX_ANIMS         4096
 
-#define TIKI_CMD_MAX_ARGS_E    10
+#define TIKI_CMD_MAX_ARGS_E    13
 #define TIKI_CMD_MAX_CMDS_E    128
 
 typedef struct

@@ -25,7 +25,10 @@ version 2 or later (see COPYING.txt).
 cvar_t *sv_fgame = NULL;
 
 static fgame_import_t s_fgi;
+static alice_game_import_t s_agi;
 static fgame_export_t *s_fge = NULL;
+static byte s_aliceSharedData[60];
+static char *s_fgameExtraCS[ALICE_MAX_CONFIGSTRINGS - MAX_CONFIGSTRINGS];
 static int s_lastCmdTime[MAX_CLIENTS];
 static int s_lastGatheredCount = 0;
 static byte s_isSkyEntity[MAX_GENTITIES];
@@ -111,6 +114,89 @@ fgame_gentity_t *SV_FGame_GentityNum( int num )
 	return (fgame_gentity_t *)( (byte *)s_fge->gentities + s_fge->gentitySize * num );
 }
 
+qboolean SV_FGame_IsAlice( void )
+{
+	return ( sv_fgame && sv_fgame->integer == 2 ) ? qtrue : qfalse;
+}
+
+void *SV_FGame_GetAliceSharedData( void )
+{
+	return s_aliceSharedData;
+}
+
+static fgame_gentity_tail_t *FG_EntTail( fgame_gentity_t *ent )
+{
+	return (fgame_gentity_tail_t *)( (byte *)ent + ( SV_FGame_IsAlice() ? ALICE_ENTITYSTATE_SIZE : FGAME_ENTITYSTATE_SIZE ) );
+}
+
+static const fgame_gentity_tail_t *FG_EntTailConst( const fgame_gentity_t *ent )
+{
+	return (const fgame_gentity_tail_t *)( (const byte *)ent + ( SV_FGame_IsAlice() ? ALICE_ENTITYSTATE_SIZE : FGAME_ENTITYSTATE_SIZE ) );
+}
+
+static int *FG_EntSolidPtr( fgame_gentity_t *ent )
+{
+	return SV_FGame_IsAlice() ? &( (alice_entityState_t *)&ent->s )->solid : &ent->s.solid;
+}
+
+static int *FG_EntRenderfxPtr( fgame_gentity_t *ent )
+{
+	return SV_FGame_IsAlice() ? &( (alice_entityState_t *)&ent->s )->renderfx : &ent->s.renderfx;
+}
+
+static void SV_FGame_ClearExtraConfigstrings( void )
+{
+	int i;
+	for ( i = 0; i < ( ALICE_MAX_CONFIGSTRINGS - MAX_CONFIGSTRINGS ); i++ )
+	{
+		if ( s_fgameExtraCS[i] )
+		{
+			Z_Free( s_fgameExtraCS[i] );
+			s_fgameExtraCS[i] = NULL;
+		}
+	}
+}
+
+const char *SV_FGame_GetConfigstringByIndex( int index )
+{
+	if ( index < 0 )
+	{
+		return "";
+	}
+	if ( index < MAX_CONFIGSTRINGS )
+	{
+		return sv.configstrings[index] ? sv.configstrings[index] : "";
+	}
+	if ( index < ALICE_MAX_CONFIGSTRINGS )
+	{
+		const char *s = s_fgameExtraCS[index - MAX_CONFIGSTRINGS];
+		return s ? s : "";
+	}
+	return "";
+}
+
+static void FG_SetConfigstring( int index, const char *val )
+{
+	if ( index < 0 )
+	{
+		return;
+	}
+	if ( index < MAX_CONFIGSTRINGS )
+	{
+		SV_SetConfigstring( index, val ? val : "" );
+		return;
+	}
+	if ( index < ALICE_MAX_CONFIGSTRINGS )
+	{
+		int slot = index - MAX_CONFIGSTRINGS;
+		if ( s_fgameExtraCS[slot] )
+		{
+			Z_Free( s_fgameExtraCS[slot] );
+		}
+		s_fgameExtraCS[slot] = CopyString( val ? val : "" );
+	}
+}
+
 int SV_FGame_NumForGentity( const fgame_gentity_t *ent )
 {
 	if ( !s_fge || !s_fge->gentities || !ent || s_fge->gentitySize <= 0 )
@@ -123,19 +209,21 @@ int SV_FGame_NumForGentity( const fgame_gentity_t *ent )
 static int SV_FGame_FindConfigstringIndex( const char *name, int start, int max )
 {
 	int i;
+	int maxCS = SV_FGame_IsAlice() ? ALICE_MAX_CONFIGSTRINGS : MAX_CONFIGSTRINGS;
 
 	if ( !name || !name[0] )
 	{
 		return 0;
 	}
-	for ( i = 1; i < max && ( start + i ) < MAX_CONFIGSTRINGS; i++ )
+	for ( i = 1; i < max && ( start + i ) < maxCS; i++ )
 	{
-		if ( !sv.configstrings[start + i] || !sv.configstrings[start + i][0] )
+		const char *cur = SV_FGame_GetConfigstringByIndex( start + i );
+		if ( !cur || !cur[0] )
 		{
-			SV_SetConfigstring( start + i, name );
+			FG_SetConfigstring( start + i, name );
 			return i;
 		}
-		if ( !strcmp( sv.configstrings[start + i], name ) )
+		if ( !strcmp( cur, name ) )
 		{
 			return i;
 		}
@@ -278,17 +366,14 @@ static void FG_SendServerCommand( int clientnum, const char *fmt, ... )
 
 static char *FG_GetConfigstring( int index )
 {
-	if ( index < 0 || index >= MAX_CONFIGSTRINGS )
-	{
-		return "";
-	}
-	return sv.configstrings[index] ? sv.configstrings[index] : "";
+	return (char *)SV_FGame_GetConfigstringByIndex( index );
 }
 
 static void FG_SetBrushModel( fgame_gentity_t *ent, const char *name )
 {
 	clipHandle_t h;
 	vec3_t mins, maxs;
+	fgame_gentity_tail_t *tail;
 
 	if ( !ent || !name )
 	{
@@ -299,28 +384,30 @@ static void FG_SetBrushModel( fgame_gentity_t *ent, const char *name )
 		Com_Error( ERR_DROP, "FG_SetBrushModel: %s isn't a brush model", name );
 		return;
 	}
+	tail = FG_EntTail( ent );
 	ent->s.modelindex = FG_ModelIndex( name );
-	ent->s.solid = SOLID_BMODEL;
+	*FG_EntSolidPtr( ent ) = SOLID_BMODEL;
 	h = CM_InlineModel( atoi( name + 1 ) );
 	CM_ModelBounds( h, mins, maxs );
-	VectorCopy( mins, ent->mins );
-	VectorCopy( maxs, ent->maxs );
-	ent->bmodel = qtrue;
-	ent->contents = -1;
+	VectorCopy( mins, tail->mins );
+	VectorCopy( maxs, tail->maxs );
+	tail->bmodel = qtrue;
+	tail->contents = -1;
 }
 
 static int FG_AreaEntities( vec3_t mins, vec3_t maxs, int *list, int maxcount );
 
 static clipHandle_t FG_ClipHandleForEntity( const fgame_gentity_t *ent )
 {
-	if ( ent->bmodel )
+	const fgame_gentity_tail_t *tail = FG_EntTailConst( ent );
+	if ( tail->bmodel )
 	{
-		const char *mname = ( ent->s.modelindex > 0 && FGAME_CS_MODELS + ent->s.modelindex < MAX_CONFIGSTRINGS )
-		                    ? sv.configstrings[FGAME_CS_MODELS + ent->s.modelindex] : NULL;
+		const char *mname = ( ent->s.modelindex > 0 )
+		                    ? SV_FGame_GetConfigstringByIndex( FGAME_CS_MODELS + ent->s.modelindex ) : NULL;
 		int inlineIdx = ( mname && mname[0] == '*' ) ? atoi( mname + 1 ) : ent->s.modelindex;
 		return CM_InlineModel( inlineIdx );
 	}
-	return CM_TempBoxModel( ent->mins, ent->maxs, qfalse );
+	return CM_TempBoxModel( tail->mins, tail->maxs, qfalse );
 }
 
 static void FG_Trace( fgame_trace_t *result, const vec3_t start, const vec3_t mins, const vec3_t maxs,
@@ -367,9 +454,9 @@ static void FG_Trace( fgame_trace_t *result, const vec3_t start, const vec3_t mi
 		if ( passEntityNum >= 0 && passEntityNum < ENTITYNUM_MAX_NORMAL )
 		{
 			fgame_gentity_t *passEnt = SV_FGame_GentityNum( passEntityNum );
-			if ( passEnt && passEnt->ownerNum != ENTITYNUM_NONE )
+			if ( passEnt && FG_EntTail( passEnt )->ownerNum != ENTITYNUM_NONE )
 			{
-				passOwnerNum = passEnt->ownerNum;
+				passOwnerNum = FG_EntTail( passEnt )->ownerNum;
 			}
 		}
 
@@ -377,6 +464,7 @@ static void FG_Trace( fgame_trace_t *result, const vec3_t start, const vec3_t mi
 		{
 			int touchNum = touchlist[i];
 			fgame_gentity_t *touch;
+			fgame_gentity_tail_t *touchTail;
 			clipHandle_t h;
 			const float *angles;
 			int brushMask;
@@ -390,38 +478,43 @@ static void FG_Trace( fgame_trace_t *result, const vec3_t start, const vec3_t mi
 			{
 				continue;
 			}
+			touchTail = FG_EntTail( touch );
 			if ( passEntityNum != ENTITYNUM_NONE )
 			{
 				if ( touchNum == passEntityNum )
 				{
 					continue;
 				}
-				if ( touch->ownerNum == passEntityNum )
+				if ( touchTail->ownerNum == passEntityNum )
 				{
 					continue;
 				}
-				if ( passOwnerNum >= 0 && touch->ownerNum == passOwnerNum )
+				if ( passOwnerNum >= 0 && touchTail->ownerNum == passOwnerNum )
 				{
 					continue;
 				}
 			}
-			if ( !( contentmask & touch->contents ) )
+			if ( touchTail->solid == FGAME_SOLID_NOT || touchTail->solid == FGAME_SOLID_TRIGGER )
+			{
+				continue;
+			}
+			if ( !( contentmask & touchTail->contents ) )
 			{
 				continue;
 			}
 
 			h = FG_ClipHandleForEntity( touch );
-			angles = touch->bmodel ? touch->currentAngles : vec3_origin;
+			angles = touchTail->bmodel ? touchTail->currentAngles : vec3_origin;
 			/* CM_TempBoxModel's box_brush has CONTENTS_BODY; since we already
-			 * filtered by (contentmask & touch->contents), pass CONTENTS_BODY
+			 * filtered by (contentmask & touchTail->contents), pass CONTENTS_BODY
 			 * for non-bmodels so MASK_SOLID / CONTENTS_TRIGGER etc. still hit. */
-			brushMask = touch->bmodel ? contentmask : CONTENTS_BODY;
+			brushMask = touchTail->bmodel ? contentmask : CONTENTS_BODY;
 
 			CM_TransformedBoxTrace( &tr, start, end, (float *)mins, (float *)maxs,
-			                        h, brushMask, touch->currentOrigin, angles, cylinder );
-			if ( !touch->bmodel && ( tr.fraction < 1.0f || tr.startsolid || tr.allsolid ) )
+			                        h, brushMask, touchTail->currentOrigin, angles, cylinder );
+			if ( !touchTail->bmodel && ( tr.fraction < 1.0f || tr.startsolid || tr.allsolid ) )
 			{
-				tr.contents = touch->contents;
+				tr.contents = touchTail->contents;
 			}
 
 			if ( tr.allsolid )
@@ -467,6 +560,7 @@ static int FG_PointContents( const vec3_t point, int passEntityNum )
 	for ( i = 0; i < num; i++ )
 	{
 		fgame_gentity_t *hit;
+		fgame_gentity_tail_t *hitTail;
 		clipHandle_t h;
 		const float *angles;
 		int c2;
@@ -476,16 +570,21 @@ static int FG_PointContents( const vec3_t point, int passEntityNum )
 			continue;
 		}
 		hit = SV_FGame_GentityNum( touch[i] );
-		if ( !hit || !hit->contents )
+		if ( !hit )
+		{
+			continue;
+		}
+		hitTail = FG_EntTail( hit );
+		if ( hitTail->solid == FGAME_SOLID_NOT || hitTail->solid == FGAME_SOLID_TRIGGER || !hitTail->contents )
 		{
 			continue;
 		}
 		h = FG_ClipHandleForEntity( hit );
-		angles = hit->bmodel ? hit->currentAngles : vec3_origin;
-		c2 = CM_TransformedPointContents( point, h, hit->currentOrigin, angles );
+		angles = hitTail->bmodel ? hitTail->currentAngles : vec3_origin;
+		c2 = CM_TransformedPointContents( point, h, hitTail->currentOrigin, angles );
 		if ( c2 )
 		{
-			contents |= hit->bmodel ? c2 : hit->contents;
+			contents |= hitTail->bmodel ? c2 : hitTail->contents;
 		}
 	}
 	return contents;
@@ -528,41 +627,43 @@ static void FG_LinkEntity( fgame_gentity_t *ent )
 	int leafs[MAX_ENT_CLUSTERS * 4];
 	int num_leafs, lastLeaf, i, j, area;
 	vec3_t mins, maxs;
+	fgame_gentity_tail_t *tail;
 
 	if ( !ent )
 	{
 		return;
 	}
-	if ( ent->bmodel )
+	tail = FG_EntTail( ent );
+	if ( tail->bmodel )
 	{
-		ent->s.solid = SOLID_BMODEL;
+		*FG_EntSolidPtr( ent ) = SOLID_BMODEL;
 		/* Expand bounds for rotated bmodels (same as SV_LinkEntity) */
-		if ( ent->currentAngles[0] || ent->currentAngles[1] || ent->currentAngles[2] )
+		if ( tail->currentAngles[0] || tail->currentAngles[1] || tail->currentAngles[2] )
 		{
-			float max = RadiusFromBounds( ent->mins, ent->maxs );
+			float max = RadiusFromBounds( tail->mins, tail->maxs );
 			for ( i = 0; i < 3; i++ )
 			{
-				ent->absmin[i] = ent->currentOrigin[i] - max;
-				ent->absmax[i] = ent->currentOrigin[i] + max;
+				tail->absmin[i] = tail->currentOrigin[i] - max;
+				tail->absmax[i] = tail->currentOrigin[i] + max;
 			}
 		}
 		else
 		{
-			VectorAdd( ent->currentOrigin, ent->mins, ent->absmin );
-			VectorAdd( ent->currentOrigin, ent->maxs, ent->absmax );
+			VectorAdd( tail->currentOrigin, tail->mins, tail->absmin );
+			VectorAdd( tail->currentOrigin, tail->maxs, tail->absmax );
 		}
 	}
 	else
 	{
-		VectorAdd( ent->currentOrigin, ent->mins, ent->absmin );
-		VectorAdd( ent->currentOrigin, ent->maxs, ent->absmax );
+		VectorAdd( tail->currentOrigin, tail->mins, tail->absmin );
+		VectorAdd( tail->currentOrigin, tail->maxs, tail->absmax );
 	}
 
 	/* Pad absmin/absmax by 1 unit so entities on planes touch both sides */
 	for ( i = 0; i < 3; i++ )
 	{
-		mins[i] = ent->absmin[i] - 1.0f;
-		maxs[i] = ent->absmax[i] + 1.0f;
+		mins[i] = tail->absmin[i] - 1.0f;
+		maxs[i] = tail->absmax[i] + 1.0f;
 	}
 
 	if ( ent->s.number >= 0 && ent->s.number < MAX_GENTITIES )
@@ -613,21 +714,21 @@ static void FG_LinkEntity( fgame_gentity_t *ent )
 				}
 			}
 		}
-		ent->areanum = svEnt->areanum;
+		tail->areanum = svEnt->areanum;
 	}
 	else
 	{
-		ent->areanum = CM_LeafArea( CM_PointLeafnum( ent->currentOrigin ) );
+		tail->areanum = CM_LeafArea( CM_PointLeafnum( tail->currentOrigin ) );
 	}
-	ent->linked = qtrue;
-	ent->linkcount++;
+	tail->linked = qtrue;
+	tail->linkcount++;
 }
 
 static void FG_UnlinkEntity( fgame_gentity_t *ent )
 {
 	if ( ent )
 	{
-		ent->linked = qfalse;
+		FG_EntTail( ent )->linked = qfalse;
 	}
 }
 
@@ -647,16 +748,22 @@ static int FG_AreaEntities( vec3_t mins, vec3_t maxs, int *list, int maxcount )
 	for ( i = 0; i < limit; i++ )
 	{
 		fgame_gentity_t *ent = SV_FGame_GentityNum( i );
-		if ( !ent || !ent->inuse || !ent->linked )
+		fgame_gentity_tail_t *tail;
+		if ( !ent )
 		{
 			continue;
 		}
-		if ( ent->absmin[0] > maxs[0] ||
-		     ent->absmin[1] > maxs[1] ||
-		     ent->absmin[2] > maxs[2] ||
-		     ent->absmax[0] < mins[0] ||
-		     ent->absmax[1] < mins[1] ||
-		     ent->absmax[2] < mins[2] )
+		tail = FG_EntTail( ent );
+		if ( !tail->inuse || !tail->linked )
+		{
+			continue;
+		}
+		if ( tail->absmin[0] > maxs[0] ||
+		     tail->absmin[1] > maxs[1] ||
+		     tail->absmin[2] > maxs[2] ||
+		     tail->absmax[0] < mins[0] ||
+		     tail->absmax[1] < mins[1] ||
+		     tail->absmax[2] < mins[2] )
 		{
 			continue;
 		}
@@ -673,12 +780,14 @@ static void FG_ClipToEntity( fgame_trace_t *trace, const vec3_t start, const vec
                              const vec3_t end, int entityNum, int contentmask )
 {
 	fgame_gentity_t *ent = SV_FGame_GentityNum( entityNum );
+	fgame_gentity_tail_t *tail = ent ? FG_EntTail( ent ) : NULL;
 	clipHandle_t h;
 	trace_t q3res;
 	const float *angles;
 	int brushMask;
 
-	if ( !ent || !( contentmask & ent->contents ) )
+	if ( !ent || tail->solid == FGAME_SOLID_NOT || tail->solid == FGAME_SOLID_TRIGGER ||
+	     !( contentmask & tail->contents ) )
 	{
 		Com_Memset( trace, 0, sizeof( *trace ) );
 		trace->fraction = 1.0f;
@@ -687,17 +796,17 @@ static void FG_ClipToEntity( fgame_trace_t *trace, const vec3_t start, const vec
 		return;
 	}
 	h = FG_ClipHandleForEntity( ent );
-	angles = ent->bmodel ? ent->currentAngles : vec3_origin;
-	brushMask = ent->bmodel ? contentmask : CONTENTS_BODY;
+	angles = tail->bmodel ? tail->currentAngles : vec3_origin;
+	brushMask = tail->bmodel ? contentmask : CONTENTS_BODY;
 	CM_TransformedBoxTrace( &q3res, start, end, (float *)( mins ? mins : vec3_origin ),
 	                        (float *)( maxs ? maxs : vec3_origin ), h, brushMask,
-	                        ent->currentOrigin, angles, qfalse );
+	                        tail->currentOrigin, angles, qfalse );
 	if ( q3res.fraction < 1.0f || q3res.startsolid || q3res.allsolid )
 	{
 		q3res.entityNum = entityNum;
-		if ( !ent->bmodel )
+		if ( !tail->bmodel )
 		{
-			q3res.contents = ent->contents;
+			q3res.contents = tail->contents;
 		}
 	}
 	else
@@ -710,29 +819,34 @@ static void FG_ClipToEntity( fgame_trace_t *trace, const vec3_t start, const vec
 
 static int FG_ImageIndex( const char *name )
 {
-	return SV_FGame_FindConfigstringIndex( name, FGAME_CS_IMAGES, FGAME_MAX_IMAGES );
+	int base = SV_FGame_IsAlice() ? ALICE_CS_IMAGES : FGAME_CS_IMAGES;
+	return SV_FGame_FindConfigstringIndex( name, base, FGAME_MAX_IMAGES );
 }
 
 static int FG_ItemIndex( const char *name )
 {
-	return SV_FGame_FindConfigstringIndex( name, FGAME_CS_ITEMS, FGAME_MAX_ITEMS );
+	int base = SV_FGame_IsAlice() ? ALICE_CS_ITEMS : FGAME_CS_ITEMS;
+	return SV_FGame_FindConfigstringIndex( name, base, FGAME_MAX_ITEMS );
 }
 
 static int FG_SoundIndex( const char *name )
 {
-	return SV_FGame_FindConfigstringIndex( name, FGAME_CS_SOUNDS, MAX_SOUNDS );
+	int base = SV_FGame_IsAlice() ? ALICE_CS_SOUNDS : FGAME_CS_SOUNDS;
+	return SV_FGame_FindConfigstringIndex( name, base, MAX_SOUNDS );
 }
 
 static int FG_ModelIndex( const char *name )
 {
-	return SV_FGame_FindConfigstringIndex( name, FGAME_CS_MODELS, FGAME_MAX_MODELS );
+	int maxModels = SV_FGame_IsAlice() ? ALICE_MAX_MODELS : FGAME_MAX_MODELS;
+	return SV_FGame_FindConfigstringIndex( name, FGAME_CS_MODELS, maxModels );
 }
 
 static void FG_SetLightStyle( int i, const char *data )
 {
+	int base = SV_FGame_IsAlice() ? ALICE_CS_LIGHTSTYLES : FGAME_CS_LIGHTSTYLES;
 	if ( i >= 0 && i < FGAME_MAX_LIGHTSTYLES )
 	{
-		SV_SetConfigstring( FGAME_CS_LIGHTSTYLES + i, data ? data : "" );
+		FG_SetConfigstring( base + i, data ? data : "" );
 	}
 }
 
@@ -783,7 +897,8 @@ static void FG_SetModel( fgame_gentity_t *ent, const char *name )
 		int th = TIKI_RegisterTiki( name );
 		if ( th >= 0 )
 		{
-			TIKI_CalculateBounds( th, 1.0f, ent->mins, ent->maxs );
+			fgame_gentity_tail_t *tail = FG_EntTail( ent );
+			TIKI_CalculateBounds( th, 1.0f, tail->mins, tail->maxs );
 		}
 	}
 }
@@ -793,21 +908,44 @@ static int FG_NumSkins( int modelindex ) { return TIKI_NumSkins( FG_TikiHandle( 
 static int FG_NumSurfaces( int modelindex ) { return TIKI_NumSurfaces( FG_TikiHandle( modelindex ) ); }
 static int FG_NumTags( int modelindex ) { return TIKI_NumTags( FG_TikiHandle( modelindex ) ); }
 
+static void FG_CopyTikiCmd( const tiki_cmd_engine_t *src, fgame_tiki_cmd_t *dst )
+{
+	int i, j;
+	if ( SV_FGame_IsAlice() )
+	{
+		alice_tiki_cmd_t *ac = (alice_tiki_cmd_t *)dst;
+		ac->num_cmds = src->num_cmds;
+		for ( i = 0; i < src->num_cmds; i++ )
+		{
+			int n = src->cmds[i].num_args;
+			if ( n > ALICE_TIKI_CMD_MAX_ARGS ) n = ALICE_TIKI_CMD_MAX_ARGS;
+			ac->cmds[i].num_args = n;
+			for ( j = 0; j < n; j++ )
+				ac->cmds[i].args[j] = src->cmds[i].args[j];
+		}
+	}
+	else
+	{
+		dst->num_cmds = src->num_cmds;
+		for ( i = 0; i < src->num_cmds; i++ )
+		{
+			int n = src->cmds[i].num_args;
+			if ( n > FGAME_TIKI_CMD_MAX_ARGS ) n = FGAME_TIKI_CMD_MAX_ARGS;
+			dst->cmds[i].num_args = n;
+			for ( j = 0; j < n; j++ )
+				dst->cmds[i].args[j] = src->cmds[i].args[j];
+		}
+	}
+}
+
 static qboolean FG_InitCommands( int modelindex, fgame_tiki_cmd_t *tiki_cmd )
 {
 	tiki_cmd_engine_t tmp;
-	int i, j;
 
 	if ( !tiki_cmd ) return qfalse;
 	tiki_cmd->num_cmds = 0;
 	if ( !TIKI_InitCommands( FG_TikiHandle( modelindex ), qtrue, &tmp ) ) return qfalse;
-	tiki_cmd->num_cmds = tmp.num_cmds;
-	for ( i = 0; i < tmp.num_cmds; i++ )
-	{
-		tiki_cmd->cmds[i].num_args = tmp.cmds[i].num_args;
-		for ( j = 0; j < tmp.cmds[i].num_args; j++ )
-			tiki_cmd->cmds[i].args[j] = tmp.cmds[i].args[j];
-	}
+	FG_CopyTikiCmd( &tmp, tiki_cmd );
 	return qtrue;
 }
 
@@ -829,18 +967,11 @@ static qboolean FG_Anim_HasCommands( int m, int a ) { return TIKI_Anim_HasComman
 static qboolean FG_Frame_Commands( int m, int a, int f, fgame_tiki_cmd_t *c )
 {
 	tiki_cmd_engine_t tmp;
-	int i, j;
 
 	if ( !c ) return qfalse;
 	c->num_cmds = 0;
 	if ( !TIKI_Frame_Commands( FG_TikiHandle( m ), a, f, qtrue, &tmp ) ) return qfalse;
-	c->num_cmds = tmp.num_cmds;
-	for ( i = 0; i < tmp.num_cmds; i++ )
-	{
-		c->cmds[i].num_args = tmp.cmds[i].num_args;
-		for ( j = 0; j < tmp.cmds[i].num_args; j++ )
-			c->cmds[i].args[j] = tmp.cmds[i].args[j];
-	}
+	FG_CopyTikiCmd( &tmp, c );
 	return qtrue;
 }
 static void FG_Frame_Delta( int m, int a, int f, vec3_t d ) { TIKI_Frame_Delta( FG_TikiHandle( m ), a, f, d ); }
@@ -857,6 +988,52 @@ static int FG_Surface_NumSkins( int m, int n ) { return TIKI_Surface_NumSkins( F
 
 static int FG_Tag_NumForName( int m, const char *n ) { return TIKI_Tag_NumForName( FG_TikiHandle( m ), n ); }
 static const char *FG_Tag_NameForNum( int m, int n ) { return TIKI_Tag_NameForNum( FG_TikiHandle( m ), n ); }
+
+static orientation_t FG_Tag_OrientationAlice( int m, int a, int f, int n, float s,
+                                              const alice_bone_controller_t *ctrls )
+{
+	if ( ctrls )
+	{
+		int btags[FGAME_NUM_BONE_CTRLS];
+		vec4_t bquats[FGAME_NUM_BONE_CTRLS];
+		int k;
+		for ( k = 0; k < FGAME_NUM_BONE_CTRLS; k++ )
+		{
+			btags[k] = ctrls[k].tag;
+			bquats[k][0] = ctrls[k].quat[0];
+			bquats[k][1] = ctrls[k].quat[1];
+			bquats[k][2] = ctrls[k].quat[2];
+			bquats[k][3] = ctrls[k].quat[3];
+		}
+		return TIKI_Tag_Orientation( FG_TikiHandle( m ), a, f, n, s, btags, bquats );
+	}
+	return TIKI_Tag_Orientation( FG_TikiHandle( m ), a, f, n, s, NULL, NULL );
+}
+
+static orientation_t FG_Tag_OrientationExAlice( int m, int a, int f, int n, float s,
+                                                const alice_bone_controller_t *ctrls,
+                                                int ca, int cf, float cl, qboolean ul, qboolean ut,
+                                                int ta, int tf, int tca, int tcf, float tcl )
+{
+	if ( ctrls )
+	{
+		int btags[FGAME_NUM_BONE_CTRLS];
+		vec4_t bquats[FGAME_NUM_BONE_CTRLS];
+		int k;
+		for ( k = 0; k < FGAME_NUM_BONE_CTRLS; k++ )
+		{
+			btags[k] = ctrls[k].tag;
+			bquats[k][0] = ctrls[k].quat[0];
+			bquats[k][1] = ctrls[k].quat[1];
+			bquats[k][2] = ctrls[k].quat[2];
+			bquats[k][3] = ctrls[k].quat[3];
+		}
+		return TIKI_Tag_OrientationEx( FG_TikiHandle( m ), a, f, n, s, btags, bquats,
+		                               ca, cf, cl, ul, ut, ta, tf, tca, tcf, tcl );
+	}
+	return TIKI_Tag_OrientationEx( FG_TikiHandle( m ), a, f, n, s, NULL, NULL,
+	                               ca, cf, cl, ul, ut, ta, tf, tca, tcf, tcl );
+}
 
 static orientation_t FG_Tag_Orientation( int m, int a, int f, int n, float s, int *bt, vec4_t *bq )
 {
@@ -1001,7 +1178,7 @@ static void FG_Sound( vec3_t *org, int entnum, int channel, const char *sound_na
 		else if ( e >= 0 && s_fge && s_fge->gentities )
 		{
 			const fgame_gentity_t *gent = SV_FGame_GentityNum( e );
-			if ( gent && gent->inuse )
+			if ( gent && FG_EntTailConst( gent )->inuse )
 			{
 				VectorCopy( gent->s.origin, resolvedOrg );
 				useOrg = resolvedOrg;
@@ -1012,7 +1189,7 @@ static void FG_Sound( vec3_t *org, int entnum, int channel, const char *sound_na
 		if ( useOrg && s_fge && s_fge->gentities )
 		{
 			const fgame_gentity_t *player = SV_FGame_GentityNum( 0 );
-			if ( player && player->inuse )
+			if ( player && FG_EntTailConst( player )->inuse )
 			{
 				int a1 = CM_LeafArea( CM_PointLeafnum( useOrg ) );
 				int a2 = CM_LeafArea( CM_PointLeafnum( player->s.origin ) );
@@ -1073,6 +1250,21 @@ static void FG_SetSkyPortal( qboolean skyportal )
 	Cvar_Set( "r_skyportal", skyportal ? "0" : "0" );
 }
 
+static void FG_StatusPrintf( int level, const char *fmt, ... )
+{
+	va_list argptr;
+	char msg[4096];
+	(void)level;
+	va_start( argptr, fmt );
+	Q_vsnprintf( msg, sizeof( msg ), fmt, argptr );
+	va_end( argptr );
+	Com_DPrintf( "%s", msg );
+}
+
+static void FG_SetAllowSave( int allow ) { (void)allow; }
+static void FG_SetUIStatus( int status ) { (void)status; }
+static void FG_UpdateLoadingScreen( void ) {}
+
 static void SV_FGame_InitImports( void )
 {
 	Com_Memset( &s_fgi, 0, sizeof( s_fgi ) );
@@ -1110,7 +1302,7 @@ static void SV_FGame_InitImports( void )
 	s_fgi.DebugGraph = FG_DebugGraph;
 
 	s_fgi.SendServerCommand = FG_SendServerCommand;
-	s_fgi.setConfigstring = SV_SetConfigstring;
+	s_fgi.setConfigstring = FG_SetConfigstring;
 	s_fgi.getConfigstring = FG_GetConfigstring;
 	s_fgi.setUserinfo = SV_SetUserinfo;
 	s_fgi.getUserinfo = SV_GetUserinfo;
@@ -1199,6 +1391,27 @@ static void SV_FGame_InitImports( void )
 	s_fgi.LocateGameData = FG_LocateGameData;
 	s_fgi.SetFarPlane = FG_SetFarPlane;
 	s_fgi.SetSkyPortal = FG_SetSkyPortal;
+
+	/* Alice 0x1C0-byte game_import_t (slots 0..99 match s_fgi, slot 100 reserved,
+	 * slots 101..105 DebugLines..SetSkyPortal, slots 106..111 Alice-specific).
+	 * Override slots 78 & 79 (Tag_Orientation / Tag_OrientationEx) for Alice's
+	 * single-pointer alice_bone_controller_t* ABI. */
+	Com_Memset( &s_agi, 0, sizeof( s_agi ) );
+	Com_Memcpy( s_agi.common, &s_fgi, sizeof( s_agi.common ) );
+	s_agi.common[78] = (void *)FG_Tag_OrientationAlice;
+	s_agi.common[79] = (void *)FG_Tag_OrientationExAlice;
+	s_agi.reserved_190 = NULL;
+	s_agi.DebugLines = &s_fgameDebugLines;
+	s_agi.numDebugLines = &s_fgameNumDebugLines;
+	s_agi.LocateGameData = FG_LocateGameData;
+	s_agi.SetFarPlane = FG_SetFarPlane;
+	s_agi.SetSkyPortal = FG_SetSkyPortal;
+	s_agi.StatusPrintf = FG_StatusPrintf;
+	s_agi.GetSharedData = SV_FGame_GetAliceSharedData;
+	s_agi.SetAllowSave = FG_SetAllowSave;
+	s_agi.SetUIStatus = FG_SetUIStatus;
+	s_agi.UpdateLoadingScreen = FG_UpdateLoadingScreen;
+	s_agi.Cbuf_ExecuteText = Cbuf_ExecuteText;
 }
 
 /* -------------------------------------------------------------------------
@@ -1224,7 +1437,7 @@ void SV_FGame_InitProgs( void )
 #ifdef _WIN32
 	GetGameApi_t getGameApi;
 	const char *gamedirs[3];
-	const char *dllNames[2] = { "gamex86.dll", "fgamex86.dll" };
+	const char *dllNames[2];
 	const char *loadedName = NULL;
 	char dllPath[MAX_OSPATH];
 	int i, j;
@@ -1232,6 +1445,17 @@ void SV_FGame_InitProgs( void )
 	if ( s_fge )
 	{
 		SV_FGame_ShutdownProgs();
+	}
+
+	if ( SV_FGame_IsAlice() )
+	{
+		dllNames[0] = "fgamex86.dll";
+		dllNames[1] = "gamex86.dll";
+	}
+	else
+	{
+		dllNames[0] = "gamex86.dll";
+		dllNames[1] = "fgamex86.dll";
 	}
 
 	gamedirs[0] = Cvar_VariableString( "fs_game" );
@@ -1281,8 +1505,10 @@ void SV_FGame_InitProgs( void )
 		return;
 	}
 
+	Com_Memset( s_aliceSharedData, 0, sizeof( s_aliceSharedData ) );
+	SV_FGame_ClearExtraConfigstrings();
 	SV_FGame_InitImports();
-	s_fge = getGameApi( &s_fgi );
+	s_fge = getGameApi( SV_FGame_IsAlice() ? (fgame_import_t *)&s_agi : &s_fgi );
 	if ( !s_fge || s_fge->apiversion != FGAME_API_VERSION )
 	{
 		int ver = s_fge ? s_fge->apiversion : -1;
@@ -1542,9 +1768,9 @@ void SV_FGame_GetPlayerState( int clientNum, playerState_t *out )
 	Com_Memset( out, 0, sizeof( *out ) );
 	out->clientNum = clientNum;
 	ent = SV_FGame_GentityNum( clientNum );
-	if ( ent && ent->client )
+	if ( ent && FG_EntTail( ent )->client )
 	{
-		fps = ent->client;
+		fps = FG_EntTail( ent )->client;
 	}
 	else if ( sv.gameClients && sv.gameClientSize > 0 )
 	{
@@ -1611,9 +1837,19 @@ void SV_FGame_GetEntityState( int entNum, entityState_t *out )
 	out->loopSound = ent->s.loopSound;
 	out->modelindex = ent->s.modelindex;
 	out->frame = ent->s.frame;
-	out->clientNum = ent->s.clientNum;
-	out->groundEntityNum = ent->s.groundEntityNum;
-	out->solid = ent->s.solid;
+	if ( SV_FGame_IsAlice() )
+	{
+		const alice_entityState_t *as = (const alice_entityState_t *)&ent->s;
+		out->clientNum = as->clientNum;
+		out->groundEntityNum = as->groundEntityNum;
+		out->solid = as->solid;
+	}
+	else
+	{
+		out->clientNum = ent->s.clientNum;
+		out->groundEntityNum = ent->s.groundEntityNum;
+		out->solid = ent->s.solid;
+	}
 }
 
 int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNum, const vec3_t viewOrg )
@@ -1664,19 +1900,27 @@ int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNu
 	for ( i = 0; i < limit && count < maxNums; i++ )
 	{
 		fgame_gentity_t *ent = SV_FGame_GentityNum( i );
+		fgame_gentity_tail_t *tail;
+		int rfx;
 		qboolean isSkyOrigin, isPriority;
-		if ( !ent || !ent->inuse )
+		if ( !ent )
 		{
 			continue;
 		}
-		isSkyOrigin = ( ent->s.renderfx & FGAME_RF_SKYORIGIN ) != 0;
-		if ( !isSkyOrigin && ( ent->svFlags & FGAME_SVF_NOCLIENT ) )
+		tail = FG_EntTail( ent );
+		if ( !tail->inuse )
+		{
+			continue;
+		}
+		rfx = *FG_EntRenderfxPtr( ent );
+		isSkyOrigin = ( rfx & FGAME_RF_SKYORIGIN ) != 0;
+		if ( !isSkyOrigin && ( tail->svFlags & FGAME_SVF_NOCLIENT ) )
 		{
 			continue;
 		}
 		isPriority = ( i == skipClientNum ) || isSkyOrigin ||
-		             ( ( ent->s.renderfx & FGAME_RF_SKYENTITY ) != 0 ) ||
-		             ( ( ent->svFlags & FGAME_SVF_BROADCAST ) != 0 );
+		             ( ( rfx & FGAME_RF_SKYENTITY ) != 0 ) ||
+		             ( ( tail->svFlags & FGAME_SVF_BROADCAST ) != 0 );
 		if ( !isPriority )
 		{
 			continue;
@@ -1689,6 +1933,7 @@ int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNu
 	for ( i = 0; i < limit && count < maxNums; i++ )
 	{
 		fgame_gentity_t *ent;
+		fgame_gentity_tail_t *tail;
 		svEntity_t *svEnt;
 		qboolean inPlayerView = qtrue;
 		qboolean inSkyView = qfalse;
@@ -1697,11 +1942,16 @@ int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNu
 			continue;
 		}
 		ent = SV_FGame_GentityNum( i );
-		if ( !ent || !ent->inuse || !ent->linked )
+		if ( !ent )
 		{
 			continue;
 		}
-		if ( ent->svFlags & FGAME_SVF_NOCLIENT )
+		tail = FG_EntTail( ent );
+		if ( !tail->inuse || !tail->linked )
+		{
+			continue;
+		}
+		if ( tail->svFlags & FGAME_SVF_NOCLIENT )
 		{
 			continue;
 		}
@@ -1789,7 +2039,7 @@ qboolean SV_FGame_GetSkyOrigin( vec3_t origin, vec3_t axis[3] )
 	for ( i = 0; i < limit; i++ )
 	{
 		fgame_gentity_t *ent = SV_FGame_GentityNum( i );
-		if ( ent && ent->inuse && ( ent->s.renderfx & FGAME_RF_SKYORIGIN ) )
+		if ( ent && FG_EntTail( ent )->inuse && ( *FG_EntRenderfxPtr( ent ) & FGAME_RF_SKYORIGIN ) )
 		{
 			VectorCopy( ent->s.origin, origin );
 			AnglesToAxis( ent->s.angles, axis );
@@ -1802,9 +2052,9 @@ qboolean SV_FGame_GetSkyOrigin( vec3_t origin, vec3_t axis[3] )
 void SV_FGame_GetSnapshotOrigin( int clientNum, vec3_t out )
 {
 	fgame_gentity_t *ent = SV_FGame_GentityNum( clientNum );
-	if ( ent && ent->client && ( ent->client->pm_flags & FGAME_PMF_CAMERA_VIEW ) )
+	if ( ent && FG_EntTail( ent )->client && ( FG_EntTail( ent )->client->pm_flags & FGAME_PMF_CAMERA_VIEW ) )
 	{
-		VectorCopy( ent->client->camera_origin, out );
+		VectorCopy( FG_EntTail( ent )->client->camera_origin, out );
 	}
 }
 
@@ -1818,9 +2068,9 @@ qboolean SV_FGame_CopyRawPlayerState( int clientNum, fgame_playerState_t *out )
 		return qfalse;
 	}
 	ent = SV_FGame_GentityNum( clientNum );
-	if ( ent && ent->client )
+	if ( ent && FG_EntTail( ent )->client )
 	{
-		fps = ent->client;
+		fps = FG_EntTail( ent )->client;
 	}
 	else if ( sv.gameClients && sv.gameClientSize > 0 )
 	{
@@ -1857,11 +2107,12 @@ qboolean SV_FGame_CopyRawPlayerStateForTime( int clientNum, int serverTime, fgam
 	return SV_FGame_CopyRawPlayerState( clientNum, out );
 }
 
-qboolean SV_FGame_CopyRawEntityState( int entNum, fgame_entityState_t *out )
+qboolean SV_FGame_CopyRawEntityStateEx( int entNum, void *out, int outSize )
 {
 	fgame_gentity_t *ent;
+	int srcSize;
 
-	if ( !SV_FGame_Active() || !out )
+	if ( !SV_FGame_Active() || !out || outSize <= 0 )
 	{
 		return qfalse;
 	}
@@ -1870,12 +2121,29 @@ qboolean SV_FGame_CopyRawEntityState( int entNum, fgame_entityState_t *out )
 	{
 		return qfalse;
 	}
-	Com_Memcpy( out, &ent->s, sizeof( *out ) );
+	srcSize = SV_FGame_IsAlice() ? ALICE_ENTITYSTATE_SIZE : FGAME_ENTITYSTATE_SIZE;
+	if ( outSize < srcSize )
+	{
+		srcSize = outSize;
+	}
+	Com_Memcpy( out, &ent->s, srcSize );
 	if ( entNum >= 0 && entNum < MAX_GENTITIES && s_isSkyEntity[entNum] )
 	{
-		out->renderfx |= FGAME_RF_SKYENTITY;
+		if ( SV_FGame_IsAlice() && outSize >= ALICE_ENTITYSTATE_SIZE )
+		{
+			( (alice_entityState_t *)out )->renderfx |= FGAME_RF_SKYENTITY;
+		}
+		else if ( !SV_FGame_IsAlice() && outSize >= FGAME_ENTITYSTATE_SIZE )
+		{
+			( (fgame_entityState_t *)out )->renderfx |= FGAME_RF_SKYENTITY;
+		}
 	}
 	return qtrue;
+}
+
+qboolean SV_FGame_CopyRawEntityState( int entNum, fgame_entityState_t *out )
+{
+	return SV_FGame_CopyRawEntityStateEx( entNum, out, (int)sizeof( *out ) );
 }
 
 void SV_FGame_Cmd_f( void )
@@ -1922,35 +2190,42 @@ void SV_FGame_Dump_f( void )
 	for ( i = 0; i < limit; i++ )
 	{
 		fgame_gentity_t *e = SV_FGame_GentityNum( i );
-		if ( !e || !e->inuse ) continue;
+		fgame_gentity_tail_t *t;
+		int rfx, esolid;
+		if ( !e ) continue;
+		t = FG_EntTail( e );
+		if ( !t->inuse ) continue;
+		rfx = *FG_EntRenderfxPtr( e );
+		esolid = *FG_EntSolidPtr( e );
 		nInuse++;
-		if ( e->linked ) nLinked++;
-		if ( e->svFlags & FGAME_SVF_NOCLIENT ) nNoClient++;
-		if ( e->bmodel ) nBmodel++;
+		if ( t->linked ) nLinked++;
+		if ( t->svFlags & FGAME_SVF_NOCLIENT ) nNoClient++;
+		if ( t->bmodel ) nBmodel++;
 		if ( e->s.eType == 0 || e->s.eType == 1 ) nModelAnim++;
 		if ( e->s.eType == 4 ) nMover++;
-		if ( e->s.renderfx & FGAME_RF_SKYORIGIN )
+		if ( rfx & FGAME_RF_SKYORIGIN )
 		{
 			nSky++;
 			Com_Printf( "  SKY #%d: eType=%d model=%d solid=0x%x svF=0x%x rfx=0x%x linked=%d org=(%.1f %.1f %.1f) ang=(%.1f %.1f %.1f)\n",
-			            i, e->s.eType, e->s.modelindex, e->s.solid, e->svFlags, e->s.renderfx, e->linked,
+			            i, e->s.eType, e->s.modelindex, esolid, t->svFlags, rfx, t->linked,
 			            e->s.origin[0], e->s.origin[1], e->s.origin[2],
 			            e->s.angles[0], e->s.angles[1], e->s.angles[2] );
 		}
 		if ( ( e->s.eType == 0 || e->s.eType == 1 ) && shownAnim < 8 )
 		{
-			const char *mname = ( e->s.modelindex > 0 && CS_MODELS + e->s.modelindex < MAX_CONFIGSTRINGS && sv.configstrings[CS_MODELS + e->s.modelindex] )
-			                    ? sv.configstrings[CS_MODELS + e->s.modelindex] : "";
+			const char *mname = ( e->s.modelindex > 0 ) ? SV_FGame_GetConfigstringByIndex( FGAME_CS_MODELS + e->s.modelindex ) : "";
+			float escale = SV_FGame_IsAlice() ? ( (alice_entityState_t *)&e->s )->scale : e->s.scale;
+			float ealpha = SV_FGame_IsAlice() ? ( (alice_entityState_t *)&e->s )->alpha : e->s.alpha;
 			Com_Printf( "  ANIM #%d: eType=%d model=%d('%s') svF=0x%x rfx=0x%x linked=%d clus=%d scale=%.2f alpha=%.2f anim=%d org=(%.0f %.0f %.0f)\n",
-			            i, e->s.eType, e->s.modelindex, mname, e->svFlags, e->s.renderfx, e->linked,
-			            sv.svEntities[i].numClusters, e->s.scale, e->s.alpha, e->s.anim,
+			            i, e->s.eType, e->s.modelindex, mname, t->svFlags, rfx, t->linked,
+			            sv.svEntities[i].numClusters, escale, ealpha, e->s.anim,
 			            e->s.origin[0], e->s.origin[1], e->s.origin[2] );
 			shownAnim++;
 		}
-		if ( ( e->bmodel || e->s.eType == 4 ) && shownMover < 8 )
+		if ( ( t->bmodel || e->s.eType == 4 ) && shownMover < 8 )
 		{
 			Com_Printf( "  BMOD #%d: eType=%d model=%d solid=0x%x svF=0x%x rfx=0x%x linked=%d clus=%d org=(%.0f %.0f %.0f)\n",
-			            i, e->s.eType, e->s.modelindex, e->s.solid, e->svFlags, e->s.renderfx, e->linked,
+			            i, e->s.eType, e->s.modelindex, esolid, t->svFlags, rfx, t->linked,
 			            sv.svEntities[i].numClusters, e->s.origin[0], e->s.origin[1], e->s.origin[2] );
 			shownMover++;
 		}

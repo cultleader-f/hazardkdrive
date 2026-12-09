@@ -35,14 +35,25 @@ extern void CL_CM_LoadMap( const char *mapname );
 
 /* Listen-server raw state helpers in server/sv_fgame.c */
 extern qboolean SV_FGame_Active( void );
+extern qboolean SV_FGame_IsAlice( void );
+extern void *SV_FGame_GetAliceSharedData( void );
+extern const char *SV_FGame_GetConfigstringByIndex( int index );
 extern qboolean SV_FGame_CopyRawPlayerStateForTime( int clientNum, int serverTime, fgame_playerState_t *out );
 extern qboolean SV_FGame_CopyRawEntityState( int entNum, fgame_entityState_t *out );
+extern qboolean SV_FGame_CopyRawEntityStateEx( int entNum, void *out, int outSize );
 extern qboolean SV_FGame_GetSkyOrigin( vec3_t origin, vec3_t axis[3] );
 
 cvar_t *cl_fgame = NULL;
 
 static fcgame_import_t s_fcgi;
+static alice_cgame_import_t s_acgi;
 static fcgame_export_t *s_fcge = NULL;
+
+static qboolean CL_FCGame_IsAlice( void )
+{
+	return ( ( cl_fgame && cl_fgame->integer == 2 ) ||
+	         ( Cvar_VariableIntegerValue( "sv_fgame" ) == 2 ) ) ? qtrue : qfalse;
+}
 
 static int s_fcg_lastSnapEnts = 0;
 static int s_fcg_frameAddEnts = 0;
@@ -50,6 +61,16 @@ static int s_fcg_frameAddWithModel = 0;
 static int s_fcg_lastAddEnts = 0;
 static int s_fcg_lastAddWithModel = 0;
 static refdef_t s_fcg_lastRefdef;
+
+#define FCG_MAX_CACHED_REFENTS 1024
+static fcgame_refEntity_t s_fakkRefEnts[FCG_MAX_CACHED_REFENTS];
+static int s_numFakkRefEnts = 0;
+
+static void FCG_R_ClearScene( void )
+{
+	s_numFakkRefEnts = 0;
+	re.ClearScene();
+}
 
 #ifdef _WIN32
 static HMODULE s_fcgameDll = NULL;
@@ -119,7 +140,10 @@ static void FCG_SendConsoleCommand( const char *text )
 
 static void FCG_UpdateLoadingScreen( void )
 {
-	SCR_UpdateScreen();
+	if ( cls.state < CA_ACTIVE )
+	{
+		SCR_UpdateScreen();
+	}
 }
 
 static int FCG_CM_TransformedPointContents( const vec3_t p, int headnode, vec3_t origin, vec3_t angles )
@@ -327,8 +351,15 @@ static void FCG_R_RenderScene( const refdef_t *fd )
 		return;
 	}
 	Com_Memset( &local, 0, sizeof( local ) );
-	/* FAKK2 refdef_t matches Alice refdef_t up to offsetof(refdef_t, extension1bc) (0x1bc bytes). */
-	Com_Memcpy( &local, fd, offsetof( refdef_t, extension1bc ) );
+	if ( CL_FCGame_IsAlice() )
+	{
+		Com_Memcpy( &local, fd, sizeof( local ) );
+	}
+	else
+	{
+		/* FAKK2 refdef_t matches Alice refdef_t up to offsetof(refdef_t, extension1bc) (0x1bc bytes). */
+		Com_Memcpy( &local, fd, offsetof( refdef_t, extension1bc ) );
+	}
 	/* If portal sky is enabled but cgame hasn't received a valid sky_axis yet
 	 * (e.g. $skycam has modelindex 0 or SVF_NOCLIENT), pull it directly from
 	 * the server's RF_SKYORIGIN entity on the listen server. */
@@ -347,24 +378,58 @@ static void FCG_R_RenderScene( const refdef_t *fd )
 
 static void FCG_R_AddRefEntityToScene( fcgame_refEntity_t *ent )
 {
-	refEntity_t aliceEnt;
 	s_fcg_frameAddEnts++;
-	if ( ent && ent->hModel ) s_fcg_frameAddWithModel++;
-	FCG_ConvertRefEntityToAlice( ent, &aliceEnt );
-	re.AddRefEntityToScene( &aliceEnt );
+	if ( CL_FCGame_IsAlice() )
+	{
+		const refEntity_t *aent = (const refEntity_t *)ent;
+		if ( aent && aent->hModel ) s_fcg_frameAddWithModel++;
+		re.AddRefEntityToScene( aent );
+	}
+	else
+	{
+		refEntity_t aliceEnt;
+		if ( ent && ent->hModel ) s_fcg_frameAddWithModel++;
+		if ( ent && s_numFakkRefEnts < FCG_MAX_CACHED_REFENTS )
+		{
+			s_fakkRefEnts[s_numFakkRefEnts++] = *ent;
+		}
+		FCG_ConvertRefEntityToAlice( ent, &aliceEnt );
+		re.AddRefEntityToScene( &aliceEnt );
+	}
 }
 
 static void FCG_R_AddRefSpriteToScene( fcgame_refEntity_t *ent )
 {
-	refEntity_t aliceEnt;
-	FCG_ConvertRefEntityToAlice( ent, &aliceEnt );
-	re.AddRefSpriteToScene( &aliceEnt );
+	if ( CL_FCGame_IsAlice() )
+	{
+		re.AddRefSpriteToScene( (const refEntity_t *)ent );
+	}
+	else
+	{
+		refEntity_t aliceEnt;
+		FCG_ConvertRefEntityToAlice( ent, &aliceEnt );
+		re.AddRefSpriteToScene( &aliceEnt );
+	}
 }
 
 static fcgame_refEntity_t *FCG_R_GetRenderEntity( int entityNumber )
 {
-	(void)entityNumber;
-	return NULL;
+	if ( CL_FCGame_IsAlice() )
+	{
+		return (fcgame_refEntity_t *)re.GetRenderEntity( entityNumber );
+	}
+	else
+	{
+		int i;
+		for ( i = 0; i < s_numFakkRefEnts; i++ )
+		{
+			if ( s_fakkRefEnts[i].entityNumber == entityNumber )
+			{
+				return &s_fakkRefEnts[i];
+			}
+		}
+		return NULL;
+	}
 }
 
 static void FCG_GetGlconfig( fcgame_glconfig_t *out )
@@ -376,6 +441,12 @@ static void FCG_GetGlconfig( fcgame_glconfig_t *out )
 		return;
 	}
 	CL_GetGlconfig( &gl );
+	if ( CL_FCGame_IsAlice() )
+	{
+		/* Alice glconfig_t (0x1448 bytes) matches Q3's glconfig_t natively */
+		Com_Memcpy( out, &gl, sizeof( gl ) );
+		return;
+	}
 	Com_Memset( out, 0, sizeof( *out ) );
 	Com_Memcpy( out->renderer_string, gl.renderer_string, sizeof( out->renderer_string ) );
 	Com_Memcpy( out->vendor_string, gl.vendor_string, sizeof( out->vendor_string ) );
@@ -501,6 +572,33 @@ static void FCG_GetGameState( fcgame_gameState_t *gs )
 		return;
 	}
 	CL_GetGameState( &q3gs );
+	if ( CL_FCGame_IsAlice() )
+	{
+		alice_gameState_t *ags = (alice_gameState_t *)gs;
+		Com_Memset( ags, 0, sizeof( *ags ) );
+		for ( i = 0; i < MAX_CONFIGSTRINGS; i++ )
+		{
+			ags->stringOffsets[i] = q3gs.stringOffsets[i];
+		}
+		Com_Memcpy( ags->stringData, q3gs.stringData, sizeof( q3gs.stringData ) );
+		ags->dataCount = q3gs.dataCount;
+		/* Append Alice extra configstrings (1024..1327, e.g. CS_ITEMS) from listen server */
+		for ( i = MAX_CONFIGSTRINGS; i < ALICE_MAX_CONFIGSTRINGS; i++ )
+		{
+			const char *s = SV_FGame_GetConfigstringByIndex( i );
+			if ( s && s[0] )
+			{
+				int len = (int)strlen( s ) + 1;
+				if ( ags->dataCount + len < FCGAME_MAX_GAMESTATE_CHARS )
+				{
+					ags->stringOffsets[i] = ags->dataCount;
+					Com_Memcpy( ags->stringData + ags->dataCount, s, len );
+					ags->dataCount += len;
+				}
+			}
+		}
+		return;
+	}
 	Com_Memset( gs, 0, sizeof( *gs ) );
 	for ( i = 0; i < MAX_CONFIGSTRINGS && i < FCGAME_MAX_CONFIGSTRINGS; i++ )
 	{
@@ -518,6 +616,121 @@ static int FCG_GetSnapshot( int snapshotNumber, fcgame_snapshot_t *snapshot )
 	if ( !snapshot )
 	{
 		return 0;
+	}
+	if ( CL_FCGame_IsAlice() )
+	{
+		alice_snapshot_t *asnap = (alice_snapshot_t *)snapshot;
+		Com_Memset( asnap, 0, sizeof( *asnap ) );
+		if ( !CL_GetSnapshot( snapshotNumber, &q3snap ) )
+		{
+			return 0;
+		}
+		asnap->snapFlags = q3snap.snapFlags;
+		asnap->ping = q3snap.ping;
+		asnap->serverTime = q3snap.serverTime;
+		Com_Memcpy( asnap->areamask, q3snap.areamask, sizeof( asnap->areamask ) );
+
+		if ( !SV_FGame_CopyRawPlayerStateForTime( q3snap.ps.clientNum, q3snap.serverTime, &asnap->ps ) )
+		{
+			asnap->ps.commandTime = q3snap.ps.commandTime;
+			asnap->ps.pm_type = q3snap.ps.pm_type;
+			asnap->ps.bobCycle = q3snap.ps.bobCycle;
+			asnap->ps.pm_flags = q3snap.ps.pm_flags;
+			asnap->ps.pm_time = q3snap.ps.pm_time;
+			VectorCopy( q3snap.ps.origin, asnap->ps.origin );
+			VectorCopy( q3snap.ps.velocity, asnap->ps.velocity );
+			asnap->ps.gravity = q3snap.ps.gravity;
+			asnap->ps.speed = q3snap.ps.speed;
+			VectorCopy( q3snap.ps.delta_angles, asnap->ps.delta_angles );
+			asnap->ps.groundEntityNum = q3snap.ps.groundEntityNum;
+			asnap->ps.clientNum = q3snap.ps.clientNum;
+			VectorCopy( q3snap.ps.viewangles, asnap->ps.viewangles );
+			asnap->ps.viewheight = q3snap.ps.viewheight;
+			asnap->ps.fov = 90.0f;
+			asnap->ps.ping = q3snap.ps.ping;
+			for ( i = 0; i < MAX_STATS && i < FGAME_MAX_STATS; i++ )
+			{
+				asnap->ps.stats[i] = q3snap.ps.stats[i];
+			}
+		}
+		if ( asnap->ps.fov < 1.0f )
+		{
+			asnap->ps.fov = 90.0f;
+		}
+
+		asnap->numEntities = q3snap.numEntities;
+		if ( asnap->numEntities > FCGAME_MAX_SNAP_ENTITIES )
+		{
+			asnap->numEntities = FCGAME_MAX_SNAP_ENTITIES;
+		}
+		for ( i = 0; i < asnap->numEntities; i++ )
+		{
+			const entityState_t *q3e = &q3snap.entities[i];
+			alice_entityState_t *ae = &asnap->entities[i];
+			if ( SV_FGame_CopyRawEntityStateEx( q3e->number, ae, (int)sizeof( *ae ) ) )
+			{
+				ae->pos = q3e->pos;
+				ae->apos = q3e->apos;
+				VectorCopy( q3e->origin, ae->netorigin );
+				VectorCopy( q3e->origin, ae->origin );
+				VectorCopy( q3e->origin2, ae->origin2 );
+				VectorCopy( q3e->angles, ae->netangles );
+				VectorCopy( q3e->angles, ae->angles );
+				FCG_EulerToQuat( ae->angles, ae->quat );
+			}
+		}
+
+		/* Sort snapshot entities so parent entities precede attached children
+		 * (e.g. Alice/Card Guards before their held weapons), matching Alice's CL_GetSnapshot. */
+		if ( asnap->numEntities > 1 )
+		{
+			static alice_entityState_t sorted[FCGAME_MAX_SNAP_ENTITIES];
+			byte emitted[FCGAME_MAX_SNAP_ENTITIES];
+			int outCount = 0, pass;
+			Com_Memset( emitted, 0, (size_t)asnap->numEntities );
+			for ( i = 0; i < asnap->numEntities; i++ )
+			{
+				if ( asnap->entities[i].parent == ENTITYNUM_NONE )
+				{
+					sorted[outCount++] = asnap->entities[i];
+					emitted[i] = 1;
+				}
+			}
+			for ( pass = 0; pass < 4 && outCount < asnap->numEntities; pass++ )
+			{
+				int added = 0;
+				for ( i = 0; i < asnap->numEntities; i++ )
+				{
+					int j, p;
+					if ( emitted[i] ) continue;
+					p = asnap->entities[i].parent;
+					for ( j = 0; j < outCount; j++ )
+					{
+						if ( sorted[j].number == p )
+						{
+							sorted[outCount++] = asnap->entities[i];
+							emitted[i] = 1;
+							added++;
+							break;
+						}
+					}
+				}
+				if ( !added ) break;
+			}
+			for ( i = 0; i < asnap->numEntities; i++ )
+			{
+				if ( !emitted[i] )
+				{
+					sorted[outCount++] = asnap->entities[i];
+				}
+			}
+			Com_Memcpy( asnap->entities, sorted, (size_t)outCount * sizeof( sorted[0] ) );
+		}
+
+		asnap->numServerCommands = q3snap.numServerCommands;
+		asnap->serverCommandSequence = q3snap.serverCommandSequence;
+		s_fcg_lastSnapEnts = asnap->numEntities;
+		return 1;
 	}
 	Com_Memset( snapshot, 0, sizeof( *snapshot ) );
 	if ( !CL_GetSnapshot( snapshotNumber, &q3snap ) )
@@ -641,6 +854,22 @@ static qboolean FCG_GetParseEntityState( int parseEntityNumber, fgame_entityStat
 	{
 		return qfalse;
 	}
+	if ( CL_FCGame_IsAlice() )
+	{
+		alice_entityState_t *ae = (alice_entityState_t *)state;
+		if ( SV_FGame_CopyRawEntityStateEx( q3state.number, ae, (int)sizeof( *ae ) ) )
+		{
+			ae->pos = q3state.pos;
+			ae->apos = q3state.apos;
+			VectorCopy( q3state.origin, ae->netorigin );
+			VectorCopy( q3state.origin, ae->origin );
+			VectorCopy( q3state.origin2, ae->origin2 );
+			VectorCopy( q3state.angles, ae->netangles );
+			VectorCopy( q3state.angles, ae->angles );
+			FCG_EulerToQuat( ae->angles, ae->quat );
+		}
+		return qtrue;
+	}
 	if ( SV_FGame_CopyRawEntityState( q3state.number, state ) )
 	{
 		state->pos = q3state.pos;
@@ -679,21 +908,44 @@ static int FCG_NumAnims( int t ) { return TIKI_NumAnims( t ); }
 static int FCG_NumSkins( int t ) { return TIKI_NumSkins( t ); }
 static int FCG_NumSurfaces( int t ) { return TIKI_NumSurfaces( t ); }
 static int FCG_NumTags( int t ) { return TIKI_NumTags( t ); }
+static void FCG_CopyTikiCmd( const tiki_cmd_engine_t *src, fgame_tiki_cmd_t *dst )
+{
+	int i, j;
+	if ( CL_FCGame_IsAlice() )
+	{
+		alice_tiki_cmd_t *ac = (alice_tiki_cmd_t *)dst;
+		ac->num_cmds = src->num_cmds;
+		for ( i = 0; i < src->num_cmds; i++ )
+		{
+			int n = src->cmds[i].num_args;
+			if ( n > ALICE_TIKI_CMD_MAX_ARGS ) n = ALICE_TIKI_CMD_MAX_ARGS;
+			ac->cmds[i].num_args = n;
+			for ( j = 0; j < n; j++ )
+				ac->cmds[i].args[j] = src->cmds[i].args[j];
+		}
+	}
+	else
+	{
+		dst->num_cmds = src->num_cmds;
+		for ( i = 0; i < src->num_cmds; i++ )
+		{
+			int n = src->cmds[i].num_args;
+			if ( n > FGAME_TIKI_CMD_MAX_ARGS ) n = FGAME_TIKI_CMD_MAX_ARGS;
+			dst->cmds[i].num_args = n;
+			for ( j = 0; j < n; j++ )
+				dst->cmds[i].args[j] = src->cmds[i].args[j];
+		}
+	}
+}
+
 static qboolean FCG_InitCommands( int t, fgame_tiki_cmd_t *c )
 {
 	tiki_cmd_engine_t tmp;
-	int i, j;
 
 	if ( !c ) return qfalse;
 	c->num_cmds = 0;
 	if ( !TIKI_InitCommands( t, qfalse, &tmp ) ) return qfalse;
-	c->num_cmds = tmp.num_cmds;
-	for ( i = 0; i < tmp.num_cmds; i++ )
-	{
-		c->cmds[i].num_args = tmp.cmds[i].num_args;
-		for ( j = 0; j < tmp.cmds[i].num_args; j++ )
-			c->cmds[i].args[j] = tmp.cmds[i].args[j];
-	}
+	FCG_CopyTikiCmd( &tmp, c );
 	return qtrue;
 }
 static void FCG_CalculateBounds( int t, float s, vec3_t mins, vec3_t maxs )
@@ -719,18 +971,11 @@ static qboolean FCG_Anim_HasCommands( int t, int a ) { return TIKI_Anim_HasComma
 static qboolean FCG_Frame_Commands( int t, int a, int f, fgame_tiki_cmd_t *c )
 {
 	tiki_cmd_engine_t tmp;
-	int i, j;
 
 	if ( !c ) return qfalse;
 	c->num_cmds = 0;
 	if ( !TIKI_Frame_Commands( t, a, f, qfalse, &tmp ) ) return qfalse;
-	c->num_cmds = tmp.num_cmds;
-	for ( i = 0; i < tmp.num_cmds; i++ )
-	{
-		c->cmds[i].num_args = tmp.cmds[i].num_args;
-		for ( j = 0; j < tmp.cmds[i].num_args; j++ )
-			c->cmds[i].args[j] = tmp.cmds[i].args[j];
-	}
+	FCG_CopyTikiCmd( &tmp, c );
 	return qtrue;
 }
 static void FCG_Frame_Delta( int t, int a, int f, vec3_t d ) { TIKI_Frame_Delta( t, a, f, d ); }
@@ -748,6 +993,58 @@ static int FCG_Surface_NumSkins( int t, int n ) { return TIKI_Surface_NumSkins( 
 
 static int FCG_Tag_NumForName( int t, const char *n ) { return TIKI_Tag_NumForName( t, n ); }
 static const char *FCG_Tag_NameForNum( int t, int n ) { return TIKI_Tag_NameForNum( t, n ); }
+static orientation_t FCG_Tag_OrientationAlice( int t, int a, int f, int n, float s,
+                                               const alice_bone_controller_t *ctrls )
+{
+	if ( ctrls )
+	{
+		int btags[FGAME_NUM_BONE_CTRLS];
+		vec4_t bquats[FGAME_NUM_BONE_CTRLS];
+		int k;
+		for ( k = 0; k < FGAME_NUM_BONE_CTRLS; k++ )
+		{
+			btags[k] = ctrls[k].tag;
+			bquats[k][0] = ctrls[k].quat[0];
+			bquats[k][1] = ctrls[k].quat[1];
+			bquats[k][2] = ctrls[k].quat[2];
+			bquats[k][3] = ctrls[k].quat[3];
+		}
+		return TIKI_Tag_Orientation( t, a, f, n, s, btags, bquats );
+	}
+	return TIKI_Tag_Orientation( t, a, f, n, s, NULL, NULL );
+}
+
+static orientation_t FCG_Tag_OrientationExAlice( int t, int a, int f, int n, float s,
+                                                 const alice_bone_controller_t *ctrls,
+                                                 int ca, int cf, float cl, qboolean ul, qboolean ut,
+                                                 int ta, int tf, int tca, int tcf, float tcl )
+{
+	if ( ctrls )
+	{
+		int btags[FGAME_NUM_BONE_CTRLS];
+		vec4_t bquats[FGAME_NUM_BONE_CTRLS];
+		int k;
+		for ( k = 0; k < FGAME_NUM_BONE_CTRLS; k++ )
+		{
+			btags[k] = ctrls[k].tag;
+			bquats[k][0] = ctrls[k].quat[0];
+			bquats[k][1] = ctrls[k].quat[1];
+			bquats[k][2] = ctrls[k].quat[2];
+			bquats[k][3] = ctrls[k].quat[3];
+		}
+		return TIKI_Tag_OrientationEx( t, a, f, n, s, btags, bquats,
+		                               ca, cf, cl, ul, ut, ta, tf, tca, tcf, tcl );
+	}
+	return TIKI_Tag_OrientationEx( t, a, f, n, s, NULL, NULL,
+	                               ca, cf, cl, ul, ut, ta, tf, tca, tcf, tcl );
+}
+
+static orientation_t FCG_Tag_NamedOrientationAlice( int t, int a, int f, float s, const char *name,
+                                                    const alice_bone_controller_t *ctrls )
+{
+	return FCG_Tag_OrientationAlice( t, a, f, TIKI_Tag_NumForName( t, name ), s, ctrls );
+}
+
 static orientation_t FCG_Tag_Orientation( int t, int a, int f, int n, float s, int *bt, vec4_t *bq )
 {
 	return TIKI_Tag_Orientation( t, a, f, n, s, bt, bq );
@@ -766,8 +1063,30 @@ static orientation_t FCG_Tag_NamedOrientation( int t, int a, int f, float s, con
 }
 static orientation_t FCG_Tag_LerpedOrientation( int t, fcgame_refEntity_t *m, int n )
 {
-	(void)m;
-	return TIKI_Tag_Orientation( t, 0, 0, n, 1.0f, NULL, NULL );
+	if ( !m )
+	{
+		return TIKI_Tag_Orientation( t, 0, 0, n, 1.0f, NULL, NULL );
+	}
+	if ( CL_FCGame_IsAlice() )
+	{
+		/* Alice refEntity_t has +4 B unknown08 before hModel..entityNumber, and
+		 * 5 alice_bone_controller_t entries at +0x0f4. */
+		const fcgame_refEntity_t *am = (const fcgame_refEntity_t *)( (const byte *)m + 4 );
+		const alice_bone_controller_t *ctrls = (const alice_bone_controller_t *)( (const refEntity_t *)m )->controllers;
+		float sc = ( am->scale > 0.0f ) ? am->scale : 1.0f;
+		return FCG_Tag_OrientationExAlice( t, am->anim, am->frame, n, sc, ctrls,
+		                                   am->crossblend_anim, am->crossblend_frame, am->crossblend_lerp,
+		                                   am->uselegs, am->usetorso, am->torso_anim, am->torso_frame,
+		                                   am->torso_crossblend_anim, am->torso_crossblend_frame, am->torso_crossblend_lerp );
+	}
+	else
+	{
+		float sc = ( m->scale > 0.0f ) ? m->scale : 1.0f;
+		return TIKI_Tag_OrientationEx( t, m->anim, m->frame, n, sc, m->bone_tag, m->bone_quat,
+		                               m->crossblend_anim, m->crossblend_frame, m->crossblend_lerp,
+		                               m->uselegs, m->usetorso, m->torso_anim, m->torso_frame,
+		                               m->torso_crossblend_anim, m->torso_crossblend_frame, m->torso_crossblend_lerp );
+	}
 }
 
 static qboolean FCG_TIKI_Alias_Add( int t, const char *al, const char *n, const char *p )
@@ -841,7 +1160,7 @@ static void CL_FCGame_InitImports( void )
 
 	s_fcgi.BeginRegistration = FCG_R_BeginRegistration;
 	s_fcgi.EndRegistration = re.EndRegistration;
-	s_fcgi.R_ClearScene = re.ClearScene;
+	s_fcgi.R_ClearScene = FCG_R_ClearScene;
 	s_fcgi.R_RenderScene = FCG_R_RenderScene;
 	s_fcgi.R_LoadWorldMap = re.LoadWorld;
 	s_fcgi.R_RegisterModel = re.RegisterModel;
@@ -923,6 +1242,14 @@ static void CL_FCGame_InitImports( void )
 	s_fcgi.TIKI_Alias_Dump = FCG_TIKI_Alias_Dump;
 	s_fcgi.TIKI_Alias_Clear = FCG_TIKI_Alias_Clear;
 	s_fcgi.TIKI_Alias_FindDialog = FCG_TIKI_Alias_FindDialog;
+
+	/* Alice 0x1F4-byte clientGameImport_t: fcgame_import_t + GetSharedData at +0x1F0,
+	 * with Alice single-pointer bone_controller_t* Tag_Orientation callbacks. */
+	s_acgi.base = s_fcgi;
+	s_acgi.base.Tag_Orientation = (orientation_t (*)( int, int, int, int, float, int *, vec4_t * ))FCG_Tag_OrientationAlice;
+	s_acgi.base.Tag_OrientationEx = (orientation_t (*)( int, int, int, int, float, int *, vec4_t *, int, int, float, qboolean, qboolean, int, int, int, int, float ))FCG_Tag_OrientationExAlice;
+	s_acgi.base.Tag_NamedOrientation = (orientation_t (*)( int, int, int, float, const char *, int *, vec4_t * ))FCG_Tag_NamedOrientationAlice;
+	s_acgi.GetSharedData = SV_FGame_GetAliceSharedData;
 }
 
 /* -------------------------------------------------------------------------
@@ -1034,7 +1361,8 @@ void CL_FCGame_Init( void )
 	            loadedName, (void *)s_fcge->CG_DrawActiveFrame, (void *)s_fcge->CG_Draw2D );
 	cls.state = CA_LOADING;
 	cl.cgameSensitivity = 1.0f;
-	s_fcge->CG_Init( &s_fcgi, clc.serverMessageSequence, clc.lastExecutedServerCommand );
+	s_fcge->CG_Init( CL_FCGame_IsAlice() ? (fcgame_import_t *)&s_acgi : &s_fcgi,
+	                 clc.serverMessageSequence, clc.lastExecutedServerCommand );
 	cls.state = CA_PRIMED;
 #else
 	Com_Error( ERR_DROP, "CL_FCGame_Init: native cgamex86.dll loader is Win32-only right now" );

@@ -4,9 +4,9 @@
 
 #include <ctype.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdint.h>
 #include "../game/q_shared.h"
 #include "qcommon.h"
 #include "tiki.h"
@@ -46,7 +46,7 @@ typedef struct
 	char              name[128];
 	qboolean          inUse;
 	int               refCount;
-	dtiki_t          *dtiki; /* contiguous block matching alice_tiki.h */
+	dtiki_t    *dtiki; /* contiguous block matching alice_tiki.h */
 
 	tiki_stored_cmd_t *serverInitCmds;
 	int                numServerInitCmds;
@@ -181,7 +181,7 @@ static int TIKI_RegisterSkel( const char *path )
 		return -1;
 	}
 	hdr = (skelHeader_t *)buf;
-	if ( hdr->ident != *(const int *)"SKL " || hdr->version != TIKI_SKEL_VERSION )
+	if ( hdr->ident != *(const int *)"SKL " || ( hdr->version != TIKI_SKEL_VERSION && hdr->version != 2 ) )
 	{
 		Com_Printf( "TIKI_RegisterSkel: '%s' bad ident/version (%d)\n", norm, hdr->version );
 		FS_FreeFile( buf );
@@ -523,12 +523,12 @@ static void TIKI_Lexer_SkipBlock( tiki_lexer_t *lex )
 
 typedef struct
 {
-	dtikisurface_t       surfs[TIKI_MAX_SURFS_PARSE];
+	dtikisurface_t surfs[TIKI_MAX_SURFS_PARSE];
 	int                  numSurfs;
-	dtikisurface_t       allSurf;
+	dtikisurface_t allSurf;
 	qboolean             hasAllSurf;
 
-	dtikianimdef_t       anims[TIKI_MAX_ANIMS_PARSE];
+	dtikianimdef_t anims[TIKI_MAX_ANIMS_PARSE];
 	int                  numAnims;
 
 	tiki_stored_cmd_t    serverInit[256];
@@ -971,6 +971,56 @@ int TIKI_RegisterTiki( const char *name )
 	}
 	TIKI_Lexer_Destroy( &lex );
 
+	/* For skeletal (.skb) TIKIs, reorder ps->surfs[] to match skel->ofsSurfaces
+	 * and apply deferred `surface all` shaders/flags (Alice .tik files often declare
+	 * `surface ...` or `surface all shader ...` before `skelmodel`). */
+	if ( ps->skelIndex >= 0 )
+	{
+		const skelHeader_t *skel = (const skelHeader_t *)TIKI_GetSkel( ps->skelIndex );
+		if ( skel && skel->numsurfaces > 0 && skel->numsurfaces <= TIKI_MAX_SURFS_PARSE )
+		{
+			dtikisurface_t ordered[TIKI_MAX_SURFS_PARSE];
+			const uint8_t *sp = (const uint8_t *)skel + skel->ofsSurfaces;
+			int si, sj;
+			Com_Memset( ordered, 0, sizeof( ordered ) );
+			for ( si = 0; si < skel->numsurfaces; si++ )
+			{
+				const skelSurface_t *ss = (const skelSurface_t *)sp;
+				qboolean matched = qfalse;
+				for ( sj = 0; sj < ps->numSurfs; sj++ )
+				{
+					if ( !Q_stricmp( ps->surfs[sj].name, ss->name ) )
+					{
+						ordered[si] = ps->surfs[sj];
+						matched = qtrue;
+						break;
+					}
+				}
+				if ( !matched )
+				{
+					Q_strncpyz( ordered[si].name, ss->name, sizeof( ordered[si].name ) );
+					ordered[si].damage_multiplier = 1.0f;
+				}
+				if ( ps->hasAllSurf )
+				{
+					ordered[si].flags |= ps->allSurf.flags;
+					if ( ordered[si].numskins == 0 && ps->allSurf.numskins > 0 )
+					{
+						int sk;
+						for ( sk = 0; sk < ps->allSurf.numskins && sk < TIKI_MAX_SKINS; sk++ )
+						{
+							Q_strncpyz( ordered[si].shader[sk], ps->allSurf.shader[sk], 64 );
+						}
+						ordered[si].numskins = ps->allSurf.numskins;
+					}
+				}
+				sp += ss->ofsEnd;
+			}
+			Com_Memcpy( ps->surfs, ordered, skel->numsurfaces * sizeof( dtikisurface_t ) );
+			ps->numSurfs = skel->numsurfaces;
+		}
+	}
+
 	/* For vertex-animated (.tan) TIKIs, reorder ps->surfs[] to match the exact
 	 * surface order inside the .tan header so R_AddTikiSurfaces and +nodraw
 	 * surface indices align 1:1 with the geometry surfaces. */
@@ -1284,43 +1334,28 @@ const char *TIKI_Anim_NameForNum( int handle, int animnum )
 
 static qboolean TIKI_AnimNameMatches( const char *alias, const char *name, int nameLen )
 {
-	int k;
 	if ( Q_stricmpn( alias, name, nameLen ) != 0 )
 	{
 		return qfalse;
 	}
-	if ( alias[nameLen] == '\0' )
-	{
-		return qtrue;
-	}
-	/* Ritual TIKI matches "<name>" followed by digits (e.g. "walk1", "idle01", "idle02") */
-	for ( k = nameLen; alias[k]; k++ )
-	{
-		if ( alias[k] < '0' || alias[k] > '9' )
-		{
-			return qfalse;
-		}
-	}
-	return qtrue;
+	/* Ritual TIKI matches "<name>" if exact or followed by any character except '_'
+	 * (e.g. "death_3" matches "death_3a/b/c", "idle_s" matches "idle_spin/scratch",
+	 * while "idle" matches "idle"/"idle2" but not "idle_spin"). */
+	return ( alias[nameLen] != '_' ) ? qtrue : qfalse;
 }
 
 int TIKI_Anim_NumForName( int handle, const char *name )
 {
 	dtiki_t *dt = TIKI_GetTiki( handle );
-	int i, nameLen, fallback = -1;
+	int i;
 	if ( !dt || !name || !name[0] ) return -1;
-	nameLen = (int)strlen( name );
 	for ( i = 0; i < dt->num_anims; i++ )
 	{
 		const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, i );
 		if ( !ad ) continue;
 		if ( !Q_stricmp( ad->alias, name ) ) return i;
-		if ( fallback < 0 && TIKI_AnimNameMatches( ad->alias, name, nameLen ) )
-		{
-			fallback = i;
-		}
 	}
-	return fallback;
+	return -1;
 }
 
 int TIKI_Anim_Random( int handle, const char *name )
@@ -1409,6 +1444,12 @@ void TIKI_Anim_Delta( int handle, int animnum, vec3_t delta )
 		VectorScale( ( (const tikiHeader_t *)anim )->totaldelta, dt->load_scale, delta );
 }
 
+static int TIKI_SkelFrameStride( const skelAnimHeader_t *sah )
+{
+	int boneSize = ( sah->version == 2 ) ? 28 : (int)sizeof( skelBone_t );
+	return (int)offsetof( skelFrame_t, bones ) + sah->numbones * boneSize;
+}
+
 void TIKI_Anim_AbsoluteDelta( int handle, int animnum, vec3_t delta )
 {
 	dtiki_t *dt = TIKI_GetTiki( handle );
@@ -1423,7 +1464,7 @@ void TIKI_Anim_AbsoluteDelta( int handle, int animnum, vec3_t delta )
 	if ( dt->skelIndex >= 0 )
 	{
 		const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
-		int stride = (int)offsetof( skelFrame_t, bones ) + sah->numbones * (int)sizeof( skelBone_t );
+		int stride = TIKI_SkelFrameStride( sah );
 		for ( f = 0; f < sah->numFrames; f++ )
 		{
 			const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + f * stride );
@@ -1513,7 +1554,7 @@ void TIKI_Frame_Delta( int handle, int animnum, int framenum, vec3_t delta )
 		const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
 		if ( framenum >= 0 && framenum < sah->numFrames )
 		{
-			int stride = (int)offsetof( skelFrame_t, bones ) + sah->numbones * (int)sizeof( skelBone_t );
+			int stride = TIKI_SkelFrameStride( sah );
 			const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + framenum * stride );
 			VectorScale( sf->delta, dt->load_scale, delta );
 		}
@@ -1561,7 +1602,7 @@ void TIKI_Frame_Bounds( int handle, int animnum, int framenum, float scale, vec3
 		if ( framenum < 0 || framenum >= sah->numFrames ) framenum = 0;
 		if ( sah->numFrames > 0 )
 		{
-			int stride = (int)offsetof( skelFrame_t, bones ) + sah->numbones * (int)sizeof( skelBone_t );
+			int stride = TIKI_SkelFrameStride( sah );
 			const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + framenum * stride );
 			VectorScale( sf->bounds[0], dt->load_scale * scale, mins );
 			VectorScale( sf->bounds[1], dt->load_scale * scale, maxs );
@@ -1584,7 +1625,7 @@ float TIKI_Frame_Radius( int handle, int animnum, int framenum )
 		const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
 		if ( framenum >= 0 && framenum < sah->numFrames )
 		{
-			int stride = (int)offsetof( skelFrame_t, bones ) + sah->numbones * (int)sizeof( skelBone_t );
+			int stride = TIKI_SkelFrameStride( sah );
 			const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + framenum * stride );
 			return sf->radius * dt->load_scale;
 		}
@@ -1644,32 +1685,66 @@ int TIKI_Surface_NumSkins( int handle, int surfnum )
 int TIKI_Tag_NumForName( int handle, const char *name )
 {
 	dtiki_t *dt = TIKI_GetTiki( handle );
-	const skelHeader_t *skel;
-	const skelBoneName_t *bones;
 	int i;
 
-	if ( !dt || !name || dt->skelIndex < 0 ) return -1;
-	skel = (const skelHeader_t *)TIKI_GetSkel( dt->skelIndex );
-	if ( !skel ) return -1;
-	bones = (const skelBoneName_t *)( (const uint8_t *)skel + skel->ofsBones );
-	for ( i = 0; i < skel->numbones; i++ )
+	if ( !dt || !name ) return -1;
+	if ( dt->skelIndex < 0 )
 	{
-		if ( !Q_stricmp( bones[i].name, name ) ) return i;
+		const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, 0 );
+		const tikiHeader_t *th;
+		int numTags;
+		if ( !ad ) return -1;
+		th = (const tikiHeader_t *)TIKI_GetAnim( ad->handle );
+		if ( !th ) return -1;
+		numTags = dt->num_tags;
+		if ( numTags > th->numTags ) numTags = th->numTags;
+		if ( numTags > TIKI_MAX_TAGS ) numTags = TIKI_MAX_TAGS;
+		for ( i = 0; i < numTags; i++ )
+		{
+			if ( th->ofsTags[i] > 0 )
+			{
+				const char *tagName = (const char *)( (const uint8_t *)th + th->ofsTags[i] );
+				if ( !Q_stricmp( tagName, name ) ) return i;
+			}
+		}
+		return -1;
 	}
-	return -1;
+	else
+	{
+		const skelHeader_t *skel = (const skelHeader_t *)TIKI_GetSkel( dt->skelIndex );
+		const skelBoneName_t *bones;
+		if ( !skel ) return -1;
+		bones = (const skelBoneName_t *)( (const uint8_t *)skel + skel->ofsBones );
+		for ( i = 0; i < skel->numbones; i++ )
+		{
+			if ( !Q_stricmp( bones[i].name, name ) ) return i;
+		}
+		return -1;
+	}
 }
 
 const char *TIKI_Tag_NameForNum( int handle, int tagnum )
 {
 	dtiki_t *dt = TIKI_GetTiki( handle );
-	const skelHeader_t *skel;
-	const skelBoneName_t *bones;
 
-	if ( !dt || dt->skelIndex < 0 ) return "";
-	skel = (const skelHeader_t *)TIKI_GetSkel( dt->skelIndex );
-	if ( !skel || tagnum < 0 || tagnum >= skel->numbones ) return "";
-	bones = (const skelBoneName_t *)( (const uint8_t *)skel + skel->ofsBones );
-	return bones[tagnum].name;
+	if ( !dt || tagnum < 0 ) return "";
+	if ( dt->skelIndex < 0 )
+	{
+		const dtikianimdef_t *ad = TIKI_GetAnimDef( dt, 0 );
+		const tikiHeader_t *th;
+		if ( !ad || tagnum >= dt->num_tags || tagnum >= TIKI_MAX_TAGS ) return "";
+		th = (const tikiHeader_t *)TIKI_GetAnim( ad->handle );
+		if ( !th || tagnum >= th->numTags || th->ofsTags[tagnum] <= 0 ) return "";
+		return (const char *)( (const uint8_t *)th + th->ofsTags[tagnum] );
+	}
+	else
+	{
+		const skelHeader_t *skel = (const skelHeader_t *)TIKI_GetSkel( dt->skelIndex );
+		const skelBoneName_t *bones;
+		if ( !skel || tagnum >= skel->numbones ) return "";
+		bones = (const skelBoneName_t *)( (const uint8_t *)skel + skel->ofsBones );
+		return bones[tagnum].name;
+	}
 }
 
 static void TIKI_QuatMult( const float a[4], const float b[4], float out[4] )
@@ -1749,7 +1824,29 @@ static orientation_t TIKI_EvalTagOrientation( int handle, int anim, int frame, i
 
 	Com_Memset( &out, 0, sizeof( out ) );
 	AxisClear( out.axis );
-	if ( !dt || dt->skelIndex < 0 ) return out;
+	if ( !dt || tagnum < 0 ) return out;
+	if ( dt->skelIndex < 0 )
+	{
+		const tikiHeader_t *th;
+		const float *td;
+		int useFrame = frame;
+		if ( tagnum >= dt->num_tags || tagnum >= TIKI_MAX_TAGS ) return out;
+		adLeg = TIKI_GetAnimDef( dt, anim >= 0 ? anim : 0 );
+		if ( !adLeg ) return out;
+		th = (const tikiHeader_t *)TIKI_GetAnim( adLeg->handle );
+		if ( !th || th->numFrames <= 0 || tagnum >= th->numTags || th->ofsTags[tagnum] <= 0 ) return out;
+		if ( useFrame < 0 || useFrame >= th->numFrames ) useFrame = 0;
+		/* Each .tan tag entry is char name[64] followed by numFrames * (vec3_t origin + vec3_t axis[3]) (48 bytes) */
+		td = (const float *)( (const uint8_t *)th + th->ofsTags[tagnum] + 64 + useFrame * 48 );
+		totalScale = dt->load_scale * scale;
+		out.origin[0] = ( dt->load_origin[0] + td[0] ) * totalScale;
+		out.origin[1] = ( dt->load_origin[1] + td[1] ) * totalScale;
+		out.origin[2] = ( dt->load_origin[2] + td[2] ) * totalScale;
+		out.axis[0][0] = td[3];  out.axis[0][1] = td[4];  out.axis[0][2] = td[5];
+		out.axis[1][0] = td[6];  out.axis[1][1] = td[7];  out.axis[1][2] = td[8];
+		out.axis[2][0] = td[9];  out.axis[2][1] = td[10]; out.axis[2][2] = td[11];
+		return out;
+	}
 	skel = (const skelHeader_t *)TIKI_GetSkel( dt->skelIndex );
 	if ( !skel || tagnum < 0 || tagnum >= skel->numbones ) return out;
 

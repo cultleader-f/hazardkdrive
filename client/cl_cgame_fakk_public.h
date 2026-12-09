@@ -32,6 +32,14 @@ typedef struct
 	int  dataCount;
 } fcgame_gameState_t;
 
+/* Alice gameState_t (0x5344 bytes): 1328 configstrings + 16000 chars + dataCount */
+typedef struct
+{
+	int  stringOffsets[ALICE_MAX_CONFIGSTRINGS];
+	char stringData[FCGAME_MAX_GAMESTATE_CHARS];
+	int  dataCount;
+} alice_gameState_t;
+
 /* FAKK2 glconfig_t (cgame/tr_types.h): identical to Q3's glconfig_t
  * EXCEPT it does NOT have Alice's `int loadingNarrow` before vidWidth/vidHeight. */
 typedef struct
@@ -163,6 +171,28 @@ typedef struct
 	int                   number_of_sounds;
 	fcgame_server_sound_t sounds[FCGAME_MAX_SERVER_SOUNDS];
 } fcgame_snapshot_t;
+
+/* Alice snapshot_t: identical layout with 0x200-byte alice_entityState_t entities[256] */
+typedef struct
+{
+	int                   snapFlags;
+	int                   ping;
+
+	int                   serverTime;
+
+	byte                  areamask[MAX_MAP_AREA_BYTES];
+
+	fgame_playerState_t   ps;
+
+	int                   numEntities;
+	alice_entityState_t   entities[FCGAME_MAX_SNAP_ENTITIES];
+
+	int                   numServerCommands;
+	int                   serverCommandSequence;
+
+	int                   number_of_sounds;
+	fcgame_server_sound_t sounds[FCGAME_MAX_SERVER_SOUNDS];
+} alice_snapshot_t;
 
 typedef struct
 {
@@ -339,6 +369,15 @@ typedef struct
 	const char *(*TIKI_Alias_FindDialog)( int tikihandle, const char *alias, int random, int entity_number );
 } fcgame_import_t;
 
+/* Alice clientGameImport_t (0x1F4 = 500 bytes = 125 dwords, verified from Alice's engine):
+ * Slots 0..123 (+0x000..+0x1EC) match fcgame_import_t identically;
+ * Slot 124 (+0x1F0) returns the 60-byte shared engine/game/cgame struct. */
+typedef struct
+{
+	fcgame_import_t base;
+	void *(*GetSharedData)( void );
+} alice_cgame_import_t;
+
 typedef struct
 {
 	void (*CG_Init)( fcgame_import_t *imported, int serverMessageNum, int serverCommandSequence );
@@ -347,6 +386,7 @@ typedef struct
 	qboolean (*CG_ConsoleCommand)( void );
 	void (*CG_GetRendererConfig)( void );
 	void (*CG_Draw2D)( void );
+	void (*CG_EyePosition)( vec3_t *eye_pos );
 } fcgame_export_t;
 
 typedef fcgame_export_t *(__cdecl *GetCGameAPI_t)( void );
