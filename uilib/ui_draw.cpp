@@ -1,0 +1,215 @@
+/*
+ * ui_draw.cpp -- drawing in the 640x480 virtual screen
+ *
+ * Alice stretches the virtual screen over the whole window. uilib keeps
+ * its 4:3 shape instead: one scale for both axes (the larger that fits) and
+ * the rest of the screen left to the menu's bgfill, black by default, like
+ * VorpalFix's pillarboxes.
+ */
+#include "ui_local.h"
+#include "ui_widget.h"
+
+#include <map>
+
+static float s_scale = 1.0f;   // virtual to screen pixels
+static float s_offsetX = 0.0f; // the virtual screen's corner on the real screen
+static float s_offsetY = 0.0f;
+static float s_originX = 0.0f; // the menu being drawn
+static float s_originY = 0.0f;
+
+static int s_cursorShader = -1;
+static fontheader_t *s_defaultFont = nullptr;
+static bool s_defaultFontTried = false;
+
+static void UI_UpdateScale( void )
+{
+	float sx = ui.vidWidth / 640.0f;
+	float sy = ui.vidHeight / 480.0f;
+
+	s_scale = sx < sy ? sx : sy;
+	s_offsetX = ( ui.vidWidth - 640.0f * s_scale ) * 0.5f;
+	s_offsetY = ( ui.vidHeight - 480.0f * s_scale ) * 0.5f;
+}
+
+void UI_BeginFrame( void )
+{
+	UI_UpdateScale();
+	s_originX = 0.0f;
+	s_originY = 0.0f;
+	uii.Rend_SetFull2DWindow();
+}
+
+void UI_SetOrigin( float x, float y )
+{
+	s_originX = x;
+	s_originY = y;
+}
+
+static void UI_SetColor( float r, float g, float b, float a )
+{
+	float rgba[4] = { r, g, b, a };
+	uii.Rend_SetColor( rgba );
+}
+
+void UI_FillScreen( const UIColor &color )
+{
+	if ( color.a <= 0.0f )
+	{
+		return;
+	}
+	UI_SetColor( color.r, color.g, color.b, color.a );
+	uii.Rend_DrawBox( 0.0f, 0.0f, (float)ui.vidWidth, (float)ui.vidHeight );
+	uii.Rend_SetColor( nullptr );
+}
+
+void UI_FillRect( const UIRect &rect, const UIColor &color, float alpha )
+{
+	if ( alpha <= 0.0f )
+	{
+		return;
+	}
+	UI_SetColor( color.r, color.g, color.b, alpha );
+	uii.Rend_DrawBox( s_offsetX + ( s_originX + rect.x ) * s_scale, s_offsetY + ( s_originY + rect.y ) * s_scale,
+	                  rect.w * s_scale, rect.h * s_scale );
+	uii.Rend_SetColor( nullptr );
+}
+
+// Alice draws widget shaders in white, faded by the fgcolor's alpha
+void UI_DrawPic( const UIRect &rect, int shader, bool tile, float alpha )
+{
+	if ( !shader || alpha <= 0.0f )
+	{
+		return;
+	}
+
+	float x = s_offsetX + ( s_originX + rect.x ) * s_scale;
+	float y = s_offsetY + ( s_originY + rect.y ) * s_scale;
+
+	UI_SetColor( 1.0f, 1.0f, 1.0f, alpha );
+	if ( tile )
+	{
+		uii.Rend_DrawTilePic( x, y, rect.w * s_scale, rect.h * s_scale, shader );
+	}
+	else
+	{
+		uii.Rend_DrawStretchPic( x, y, rect.w * s_scale, rect.h * s_scale, 0.0f, 0.0f, 1.0f, 1.0f, shader );
+	}
+	uii.Rend_SetColor( nullptr );
+}
+
+void UI_DrawString( fontheader_t *font, const char *text, float x, float y, float scale, float angle,
+                    float spacingX, float spacingY, const UIColor &color, float alpha )
+{
+	if ( !font || !text || !text[0] || alpha <= 0.0f )
+	{
+		return;
+	}
+
+	UI_SetColor( color.r, color.g, color.b, alpha );
+	uii.Rend_DrawString( font, text, s_offsetX + ( s_originX + x ) * s_scale, s_offsetY + ( s_originY + y ) * s_scale,
+	                     angle, spacingX * s_scale, spacingY * s_scale, scale * s_scale, scale * s_scale, -1 );
+	uii.Rend_SetColor( nullptr );
+}
+
+float UI_TextWidth( fontheader_t *font, const char *text )
+{
+	return font && text ? uii.Rend_GetFontStringWidth( font, text ) : 0.0f;
+}
+
+float UI_FontHeight( fontheader_t *font )
+{
+	return font ? uii.Rend_GetFontHeight( font ) : 0.0f;
+}
+
+fontheader_t *UI_DefaultFont( void )
+{
+	static const char *const names[] = { "verdana-12", "verdana-14", "courier-10" };
+
+	if ( !s_defaultFontTried )
+	{
+		s_defaultFontTried = true;
+		for ( const char *name : names )
+		{
+			s_defaultFont = uii.Rend_LoadFont( name );
+			if ( s_defaultFont )
+			{
+				break;
+			}
+		}
+	}
+	return s_defaultFont;
+}
+
+void UI_CursorPosition( float *x, float *y )
+{
+	UI_UpdateScale();
+	*x = ( ui.mouseX - s_offsetX ) / s_scale;
+	*y = ( ui.mouseY - s_offsetY ) / s_scale;
+}
+
+void UI_DrawCursor( void )
+{
+	if ( s_cursorShader < 0 )
+	{
+		s_cursorShader = uii.Rend_RegisterShaderNoMip( "gfx/2d/mouse_arrow" );
+	}
+	if ( !s_cursorShader )
+	{
+		return;
+	}
+
+	float w = (float)uii.Rend_GetShaderWidth( s_cursorShader );
+	float h = (float)uii.Rend_GetShaderHeight( s_cursorShader );
+	if ( w <= 0.0f || h <= 0.0f )
+	{
+		w = h = 32.0f;
+	}
+
+	uii.Rend_SetColor( nullptr );
+	uii.Rend_DrawStretchPic( (float)ui.mouseX, (float)ui.mouseY, w * s_scale, h * s_scale, 0.0f, 0.0f, 1.0f, 1.0f,
+	                         s_cursorShader );
+}
+
+/*
+==============================================================================
+Registration caches
+==============================================================================
+*/
+
+static std::map<std::string, int> s_shaders;
+static std::map<std::string, int> s_sounds;
+
+int UI_RegisterShader( const std::string &name )
+{
+	auto it = s_shaders.find( name );
+	if ( it != s_shaders.end() )
+	{
+		return it->second;
+	}
+
+	int handle = uii.Rend_RegisterShaderNoMip( name.c_str() );
+	s_shaders[name] = handle;
+	return handle;
+}
+
+int UI_RegisterSound( const std::string &name )
+{
+	auto it = s_sounds.find( name );
+	if ( it != s_sounds.end() )
+	{
+		return it->second;
+	}
+
+	int handle = uii.Snd_RegisterSound( name.c_str() );
+	s_sounds[name] = handle;
+	return handle;
+}
+
+void UI_ClearDrawCache( void )
+{
+	s_shaders.clear();
+	s_sounds.clear();
+	s_cursorShader = -1;
+	s_defaultFont = nullptr;
+	s_defaultFontTried = false;
+}

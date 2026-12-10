@@ -62,7 +62,7 @@ typedef struct refexport_s
 	qhandle_t     ( *RegisterShader )( const char *name );                                      /* 04 */
 	qhandle_t     ( *RegisterShaderNoMip )( const char *name );                                 /* 05 */
 	qhandle_t     ( *RefreshShaderNoMip )( const char *name );                                  /* 06 */
-	qhandle_t     ( *RefreshStaticShaderNoMip )( const char *name );                            /* 07 */
+	qhandle_t     ( *RefreshStaticShaderNoMip )( const char *name, const char *imageName );     /* 07 */
 	void          ( *EndRegistration )( void );                                                 /* 08 */
 	void          ( *SetWorldVisData )( const byte *vis );                                      /* 09 */
 	void          ( *LoadWorld )( const char *name );                                           /* 10 */
@@ -94,7 +94,7 @@ typedef struct refexport_s
 	float         ( *ModelRadius )( qhandle_t model );                                          /* 36 */
 	int           ( *TIKI_GetHandle )( qhandle_t handle );                                      /* 37 */
 	void          ( *TIKI_FlushAll )( void );                                                   /* 38 */
-	void          ( *DrawString )( fontheader_t *font, const char *text, float x, float y, int maxlen ); /* 39 */
+	void          ( *DrawString )( fontheader_t *font, const char *text, float x, float y, float angle, float xspacing, float yspacing, float widthScale, float heightScale, int maxlen ); /* 39 */
 	float         ( *GetFontHeight )( fontheader_t *font );                                     /* 40 */
 	float         ( *GetFontStringWidth )( fontheader_t *font, const char *s );                 /* 41 */
 	fontheader_t *( *LoadFont )( const char *name );                                            /* 42 */

@@ -1,0 +1,391 @@
+EventDef ctor 0x460440, 244 events
+
+== table @0x560058 (49 entries)
+  inv_width                    -> 0x442b00   fmt='i' args='width' doc='Specifies the width of each of the main inv buttons'
+  inv_height                   -> 0x442b60   fmt='i' args='height' doc='Specifies the height of each of the main inv buttons'
+  inv_vert_offset              -> 0x442bc0   fmt='i' args='offset' doc='Specifies the vertical offset from the top of the screen for the inventory'
+  inv_horiz_offset             -> 0x442c20   fmt='i' args='offset' doc='Specifies the horizontal offset from the right of the screen for the inventory'
+  inv_selectsound              -> 0x442c80   fmt='s' args='soundname' doc='Set the sound to play when an inventory item is selected'
+  inv_rejectsound              -> 0x442cf0   fmt='s' args='soundname' doc='Set the sound to play when an invalid inventory item is selected'
+  inv_changesound              -> 0x442d60   fmt='s' args='soundname' doc='Set the sound to play when the inventory changes items'
+  inv_align                    -> 0x442880   fmt='s' args='side' doc='Specifies the horizontal offset from the right of the screen for the inventory'
+  inv_cascade                  -> 0x4429c0   fmt='s' args='side' doc='Specifies the side which to cascade inventory items'
+  typedef                      -> 0x444e40   fmt='s' args='type' doc="Specifies which class of item you're editing"
+  {                            -> 0x441c80   fmt=None args=None doc='Open brace, useless'
+  }                            -> 0x441c90   fmt=None args=None doc='Close brace, useless'
+  button_shader                -> 0x442dd0   fmt='s' args='shader' doc='The shader for the class button'
+  hover_shader                 -> 0x442eb0   fmt='s' args='shader' doc='The shader for the class button when hovering'
+  sel_shader                   -> 0x442f90   fmt='s' args='shader' doc='The shader for the class button when selected'
+  bg                           -> 0x443070   fmt='s' args='shader' doc='Shader for the background of the class submenu'
+  bg_tile                      -> 0x443150   fmt=None args=None doc='Specifies to tile the background of the class submenu'
+  width                        -> 0x443510   fmt='i' args='width' doc='The width of the current item, or default width of all items depending on context'
+  height                       -> 0x4435c0   fmt='i' args='height' doc='The height of the current item, or default width of all items depending on context'
+  barwidth                     -> 0x443670   fmt='i' args='width' doc="The width of the current item's ammo bar or default width of all items bar's depending on context"
+  barheight                    -> 0x443720   fmt='i' args='barheight' doc="The height of the current item's ammo bar, or default width of all items bar's depending on context"
+  baroffsetx                   -> 0x443880   fmt='i' args='width' doc='The x offset used to calculate ammo bar'
+  baroffsety                   -> 0x4437d0   fmt='i' args='width' doc='The y offset used to calculate ammo bar'
+  item                         -> 0x444fa0   fmt='s' args='item_name' doc='The name of the current item'
+  ammo                         -> 0x443930   fmt='s' args='ammo_name' doc="The name of the current item's ammo"
+  equip                        -> 0x443d70   fmt='sSSSSSSSSS' args='use use use use use use use use use use' doc='Which ways you can use this item'
+  checkammo                    -> 0x443d00   fmt='b' args='bool' doc='Check if the weapon has ammo before using it'
+  command                      -> 0x443c70   fmt='s' args='command' doc='Command to execute'
+  bgshader                     -> 0x443270   fmt='s' args='shader' doc='Shader to draw on the background of the item widget'
+  barshader                    -> 0x443430   fmt='s' args='shader' doc='Shader to draw on the background of the item widget to display ammo counts'
+  selitem_shader               -> 0x443350   fmt='s' args='shader' doc='The shader for an item that is currently selected in the class submenu'
+  selitem_shaderontop          -> 0x441ca0   fmt=None args=None doc='Whether the sel shader should be rendered after the model'
+  modelwindow                  -> 0x443f90   fmt='ffff' args='x y width height' doc='Specifies the dimensions of the model window for the inventory in normalized coordinates'
+  model                        -> 0x443f20   fmt='s' args='name' doc='Which model this item is'
+  anim                         -> 0x444170   fmt='s' args='anim' doc='Which anim this item uses'
+  move                         -> 0x444600   fmt='s' args='movetype' doc='How to move the model when selected.\n either bob or spin'
+  rotateoffset                 -> 0x4439b0   fmt='v' args='offset' doc='Offsets the origin of the model for rotation'
+  offset                       -> 0x443b10   fmt='v' args='offset' doc='Offsets the origin of the model for moving'
+  scale                        -> 0x444250   fmt='f' args='scale' doc='How much to scale the model'
+  angles                       -> 0x444340   fmt='v' args='angles' doc='The orientation of the model'
+  angledeltas                  -> 0x4444a0   fmt='v' args='angles' doc='How to spin or bob the model'
+  hudmodel                     -> 0x444100   fmt='s' args='name' doc='Which model this item is'
+  hudanim                      -> 0x4441e0   fmt='s' args='anim' doc='Which anim this item uses'
+  hudmove                      -> 0x444770   fmt='s' args='movetype' doc='How to move the model when selected.\n either bob or spin'
+  hudrotateoffset              -> 0x443a60   fmt='v' args='offset' doc='Offsets the origin of the model for rotation'
+  hudoffset                    -> 0x443bc0   fmt='v' args='offset' doc='Offsets the origin of the model for moving'
+  hudscale                     -> 0x4442c0   fmt='f' args='scale' doc='How much to scale the model'
+  hudangles                    -> 0x4443f0   fmt='v' args='angles' doc='The orientation of the model'
+  hudangledeltas               -> 0x444550   fmt='v' args='angles' doc='How to spin or bob the model'
+
+== table @0x5602a8 (6 entries)
+  mouse_moved                  -> 0x4463a0   fmt='ffi' args='xpos ypos buttons' doc='Mouse was moved in a widget with no buttons down'
+  mouse_entered                -> 0x4463c0   fmt='ffi' args='xpos ypos buttons' doc='Mouse entered a widget event'
+  mouse_exited                 -> 0x4463b0   fmt='ffi' args='xpos ypos buttons' doc='Mouse exiting a widget event'
+  left_mouse_down              -> 0x447ba0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  right_mouse_down             -> 0x447ba0   fmt='ffi' args='xpos ypos buttons' doc='Right mouse button has been pressed down'
+  _timeout                     -> 0x4467c0   fmt=None args=None doc='Timeout of the menu from inactivity'
+
+== table @0x5602e0 (8 entries)
+  left_mouse_down              -> 0x446dd0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  right_mouse_down             -> 0x446fb0   fmt='ffi' args='xpos ypos buttons' doc='Right mouse button has been pressed down'
+  left_mouse_up                -> 0x4463e0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  right_mouse_up               -> 0x4463f0   fmt='ffi' args='xpos ypos buttons' doc='Right mouse button has been released'
+  mouse_moved                  -> 0x447280   fmt='ffi' args='xpos ypos buttons' doc='Mouse was moved in a widget with no buttons down'
+  mouse_entered                -> 0x4463d0   fmt='ffi' args='xpos ypos buttons' doc='Mouse entered a widget event'
+  mouse_exited                 -> 0x446400   fmt='ffi' args='xpos ypos buttons' doc='Mouse exiting a widget event'
+  widget_destroyed             -> 0x447360   fmt=None args=None doc='Specifies that the widget has been destroyed.'
+
+== table @0x560414 (2 entries)
+  floatingwindow_close_pressed -> 0x44dc90   fmt=None args=None doc='Signal that the window was closed'
+  widget_destroyed             -> 0x4486c0   fmt=None args=None doc='Specifies that the widget has been destroyed.'
+
+== table @0x560c50 (26 entries)
+  bind_width                   -> 0x451900   fmt='i' args='width' doc='Width of the bind menu'
+  bind_height                  -> 0x451960   fmt='i' args='height' doc='Height of the bind menu'
+  bind_fillwidth               -> 0x4519c0   fmt='iS' args='width material' doc='Width of the filling between widgets'
+  bind_commandwidth            -> 0x451a20   fmt='i' args='width' doc='Width of the command item'
+  bind_commandheight           -> 0x451a80   fmt='i' args='height' doc='Height of the command item'
+  bind_primarykeywidth         -> 0x451ae0   fmt='i' args='width' doc='Width of the primary key item'
+  bind_primarykeyheight        -> 0x451b40   fmt='i' args='height' doc='Height of the primary key item'
+  bind_alternatekeywidth       -> 0x451ba0   fmt='i' args='width' doc='Width of the alternate key item'
+  bind_alternatekeyheight      -> 0x451c00   fmt='i' args='height' doc='Height of the alternate key item'
+  header                       -> 0x450760   fmt='iss' args='column_num name material' doc='Set the header of each column'
+  binditem                     -> 0x451ee0   fmt='ss' args='name command' doc='Create a new bind item in the interface'
+  align                        -> 0x451780   fmt='sSSSSS' args='arg1 arg2 arg3 arg4 arg5 arg6' doc='Set the alignment on the bind menu'
+  titleforegroundcolor         -> 0x450c50   fmt='ffff' args='r g b a' doc='Set the color for the title foreground'
+  titlebackgroundcolor         -> 0x450d90   fmt='ffff' args='r g b a' doc='Set the color for the title background'
+  inactiveforegroundcolor      -> 0x451290   fmt='ffff' args='r g b a' doc='Set the color for the inactive button foreground'
+  inactivebackgroundcolor      -> 0x4513c0   fmt='ffff' args='r g b a' doc='Set the color for the inactive button background'
+  activeforegroundcolor        -> 0x451010   fmt='ffff' args='r g b a' doc='Set the color for the active button foreground'
+  activebackgroundcolor        -> 0x451150   fmt='ffff' args='r g b a' doc='Set the color for the active button background'
+  activebordercolor            -> 0x450ed0   fmt='ffff' args='r g b a' doc='Set the color for the active button border'
+  highlightforegroundcolor     -> 0x451500   fmt='ffff' args='r g b a' doc='Set the color for the highlighted button foreground'
+  highlightbackgroundcolor     -> 0x451640   fmt='ffff' args='r g b a' doc='Set the color for the highlighted button background'
+  selectforegroundcolor        -> 0x4509d0   fmt='ffff' args='r g b a' doc='Set the color for the selected button foreground'
+  selectbackgroundcolor        -> 0x450b10   fmt='ffff' args='r g b a' doc='Set the color for the selected button background'
+  changesound                  -> 0x4508b0   fmt='s' args='soundname' doc='Set the name of the sound to play when the highlighted item changes'
+  activesound                  -> 0x450910   fmt='s' args='soundname' doc='Set the name of the sound to play when the item is made active'
+  entersound                   -> 0x450970   fmt='s' args='soundname' doc='Set the name of the sound to play when the key is entered'
+
+== table @0x560d5c (1 entries)
+  size_changed                 -> 0x452b80   fmt=None args=None doc='Specifies that the size of the widget has changed.'
+
+== table @0x560dac (2 entries)
+  listbase_item_selected       -> 0x4548f0   fmt='i' args='index' doc='Signaled when an item is selected'
+  listbase_item_doubleclicked  -> 0x454e30   fmt='i' args='index' doc='Signaled when an item is double clicked'
+
+== table @0x560df8 (11 entries)
+  listbase_item_selected       -> 0x455be0   fmt='i' args='index' doc='Signaled when an item is selected'
+  listbase_item_doubleclicked  -> 0x456380   fmt='i' args='index' doc='Signaled when an item is double clicked'
+  removegame                   -> 0x456af0   fmt=None args=None doc='Delete the currently selected game'
+  loadgame                     -> 0x456380   fmt=None args=None doc='Load the currently selected game'
+  savegame                     -> 0x456c00   fmt=None args=None doc='Save the currently selected game'
+  nextpage                     -> 0x456450   fmt=None args=None doc='Scrolls to next page of saved games'
+  prevpage                     -> 0x456490   fmt=None args=None doc='Scrolls to previous page of saved games'
+  resetpage                    -> 0x4564b0   fmt=None args=None doc='Scrolls to specified page of saved games'
+  selecttab                    -> 0x456ba0   fmt='i' args='tab' doc='Selects a particular savegame slot'
+  refreshtab                   -> 0x456440   fmt=None args=None doc='Refresh info display for selected tab'
+  CheckErrorState              -> 0x455b70   fmt=None args=None doc='Save the currently selected game'
+
+== table @0x560ef4 (2 entries)
+  size_changed                 -> 0x457910   fmt=None args=None doc='Specifies that the size of the widget has changed.'
+  _minicon_goin                -> 0x457da0   fmt=None args=None doc='Event to make the miniconsole disappear'
+
+== table @0x560f50 (9 entries)
+  playerstat                   -> 0x4589a0   fmt='i' args='playerstatValue' doc='set playerstat for layout\n'
+  maxplayerstat                -> 0x458a00   fmt='i' args='maxPlayerstatValue' doc='set the playerstat that holds the max value for that stat.  Used for statbars\n'
+  itemstat                     -> 0x458f80   fmt='i' args='itemstatValue' doc='set itemstat for layout\n'
+  invmodelrender               -> 0x458fe0   fmt='i' args='handindex' doc='set the specified hand index to render a 3d model\n'
+  statbar                      -> 0x458da0   fmt='s' args='orientation' doc='make this label present the stat using a graphical bar'
+  statbar_tileshader           -> 0x458a60   fmt='s' args='shader' doc='set the tile shader for this statbar'
+  statbar_shader               -> 0x458b30   fmt='s' args='shader' doc='set the shader for this statbar'
+  statbar_tileshader_flash     -> 0x458c00   fmt='s' args='shader' doc='set the flash tile shader for this statbar'
+  statbar_shader_flash         -> 0x458cd0   fmt='s' args='shader' doc='set the flash shader for this statbar'
+
+== table @0x561000 (3 entries)
+  activated                    -> 0x45a5e0   fmt=None args=None doc='Signals that the widget has been activated.'
+  deactivated                  -> 0x4594f0   fmt=None args=None doc='Signals that the widget has been deactivated.'
+  left_mouse_down              -> 0x45a0a0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+
+== table @0x561080 (2 entries)
+  immediateremove              -> 0x45e2b0   fmt=None args=None doc='Removes this listener immediately.'
+  remove                       -> 0x4614d0   fmt=None args=None doc='Removes this listener the next time events are processed.'
+
+== table @0x562228 (58 entries)
+  hide                         -> 0x4b0800   fmt=None args=None doc='Hides the widget.'
+  size                         -> 0x4b7440   fmt='ffff' args='x y width height' doc='Set the size of the widget'
+  rect                         -> 0x4b5430   fmt='ffff' args='x y width height' doc='Set the rect of the widget'
+  neverdraw                    -> 0x4b0780   fmt=None args=None doc='Forces the control to never draw'
+  triggerwait                  -> 0x4b2590   fmt=None args=None doc='Starts wait countdown'
+  inversealpha                 -> 0x4b07a0   fmt=None args=None doc='Inverts the fadin param.'
+  noinput                      -> 0x4b07b0   fmt=None args=None doc='Forces the control to never draw'
+  forcescissor                 -> 0x4b07c0   fmt=None args=None doc='Forces the control to scissor visible region'
+  showcvar                     -> 0x4b25f0   fmt='s' args='cvar' doc='Links the visibility of widget to cvar [0 or 1]'
+  showifalive                  -> 0x4b07d0   fmt=None args=None doc='Shows control only if alice is alive'
+  name                         -> 0x4b55a0   fmt='s' args='name' doc='Set the name of the widget'
+  title                        -> 0x4b5600   fmt='s' args='title' doc='Set the title of the widget to be displayed in the center of it'
+  font                         -> 0x4b26f0   fmt='s' args='title' doc='Set the font of the widget'
+  fontjustify                  -> 0x4b2750   fmt='ss' args='horiz vert' doc='Sets the justification of the font'
+  fontangle                    -> 0x4b27f0   fmt='f' args='value' doc='Sets rotation angle of font.Use this for non-orthogonal labels'
+  fontscale                    -> 0x4b2870   fmt='f' args='value' doc="Sets scale of widget's font."
+  fontspacing                  -> 0x4b28f0   fmt='iI' args='horiz vert' doc='Sets spacing between charactersUse this on closely spaced fonts'
+  fontpos                      -> 0x4b2a10   fmt='ff' args='x y' doc='Sets relative position of font'
+  bgcolor                      -> 0x4b2c10   fmt='ffff' args='red green blue alpha' doc='Set the background color of the widget'
+  fgcolor                      -> 0x4b2d50   fmt='ffff' args='red green blue alpha' doc='Set the foreground color of the widget'
+  borderstyle                  -> 0x4b2e90   fmt='s' args='style' doc='Set the borderstyle of the widget(NONE, 3D_BORDER, INDENT_BORDER) '
+  bordercolor                  -> 0x4b2ad0   fmt='ffff' args='red green blue alpha' doc='Set the border color of the widget'
+  shader                       -> 0x4b2fc0   fmt='s' args='shaderName' doc='Set the shader to draw on the background of the widget'
+  tileshader                   -> 0x4b3090   fmt='s' args='shaderName' doc='Set the shader to draw tiled on the background of the widget'
+  hovershader                  -> 0x4b3160   fmt='s' args='shaderName' doc='Set the shader to on the background of the widget when the mouse is over the widget'
+  staticshader                 -> 0x4b3230   fmt='is' args='slotIndex shaderName' doc='Allocates a slot in the static shader arena'
+  fadein                       -> 0x4b1d90   fmt='f' args='fadetime' doc='Set the amount of time it takes for the widget to fade in'
+  fadeoverlay                  -> 0x4b1e10   fmt='f' args='fadetime' doc='Set the amount of time it takes for the widget to fade in'
+  stopsound                    -> 0x4b1ef0   fmt='s' args='soundName' doc='Set the sound to be played when the widget stops moving'
+  clicksound                   -> 0x4b1e80   fmt='s' args='soundName' doc='Set the sound to be played when the widget is clicked'
+  stretch                      -> 0x4b1f60   fmt='s' args='stretchdir' doc='Set the widget to be stretched horizontally or vertically across the screen'
+  initdata                     -> 0x4b2050   fmt='s' args='datastring' doc='Set the linkcvar to be initialized to this value'
+  direction                    -> 0x4b20c0   fmt='sFFF' args='direction time deltaorgX deltaorgY' doc='Set the direction the widget will appear from on the screen\n(from_top, from_bottom, from_left, or from_right)\nTime is specified to determine how fast the widget will scroll in\n'
+  align                        -> 0x4b2310   fmt='s' args='alignment' doc='Set the side of the screen to align the widget(left right top bottom)'
+  noparentclip                 -> 0x4b0770   fmt=None args=None doc='Set the widget to not be clipped by the parent widget'
+  noparentadjust               -> 0x4b0760   fmt=None args=None doc='Set the widget to not be adjusted by the parent widget'
+  stuffcommand                 -> 0x4b5310   fmt='s' args='command' doc='Set the command to be stuffed when the widget is clicked'
+  waitcommand                  -> 0x4b71f0   fmt='si' args='command msec' doc='Set the command to be stuffed when the required time elapses'
+  mouseEnterCmd                -> 0x4b5370   fmt='s' args='command' doc='Set the command to be stuffed when the widget enters hover state'
+  mouseExitCmd                 -> 0x4b53d0   fmt='s' args='command' doc='Set the command to be stuffed when the widget exits hover state'
+  resetmotion                  -> 0x4b7290   fmt='s' args='type' doc='Reset widget movement [type = in or out]'
+  motiondelay                  -> 0x4b24b0   fmt='s' args='seconds' doc='Delays motion by number of seconds'
+  linkcvar                     -> 0x4b2530   fmt='s' args='cvarname' doc='Set the cvar that will be updated when the widget is changed'
+  aliascache                   -> 0x4b32d0   fmt='ssSSSSSS' args='alias realPath arg1 arg2 arg3 arg4 arg5 arg6' doc='Create an alias to the specified path and cache the resource'
+  highlighttextwidget          -> 0x4b3570   fmt='s' args='widgetname' doc='Sets the highlight text widget'
+  showcommand                  -> 0x4b6750   fmt='s' args='command' doc='Set a command to be executed when the widget is shown'
+  hidecommand                  -> 0x4b6980   fmt='s' args='command' doc='Set a command to be executed when the widget is hidden'
+  keycommand                   -> 0x4b6840   fmt='ss' args='key command' doc='Set a command to be executed when proper key is pressed'
+  ordernumber                  -> 0x4b1cc0   fmt='d' args='num' doc='Set the order the widget should be activated in'
+  groupid                      -> 0x4b1d20   fmt='s' args='groupname' doc='Set the group id for hiding/showing groups of controls'
+  activategroup                -> 0x4b6ca0   fmt='s' args='groupname' doc='Activates group and hides all others'
+  enablegroup                  -> 0x4b6ef0   fmt='s' args='groupname' doc='Enables group, does not affect other groups'
+  disablegroup                 -> 0x4b7070   fmt='s' args='groupname' doc='Disables group, does not affect other groups'
+  enable                       -> 0x4b39a0   fmt=None args=None doc='enable the widget.'
+  disable                      -> 0x4b39b0   fmt=None args=None doc='enable the widget.'
+  norescale                    -> 0x4b0830   fmt=None args=None doc='widget will not scale with resolution'
+  allowactivate                -> 0x4b39c0   fmt='s' args='bool' doc='true or false'
+  size_changed                 -> 0x4b0750   fmt=None args=None doc='Specifies that the size of the widget has changed.'
+
+== table @0x562400 (3 entries)
+  bgfill                       -> 0x4b46f0   fmt='ffff' args='red green blue alpha' doc='Set a color to fill the entire background'
+  fullscreen                   -> 0x4b4830   fmt='b' args='fullscreen' doc="Set container to be fullscreen.  This will disable the game rendering if it's active"
+  vidmode                      -> 0x4b48a0   fmt='i' args='vidmode' doc="Set container's vidmode to change to when it's active"
+
+== table @0x562420 (6 entries)
+  loadfile                     -> 0x4b18a0   fmt='s' args='filename' doc='Loads the given text file and displays.'
+  addline                      -> 0x4b8010   fmt='s' args='string' doc='Adds a string to auto scrolling list.'
+  clearlist                    -> 0x4b80f0   fmt=None args=None doc='Clears list.'
+  scrollspeed                  -> 0x4b50f0   fmt='f' args='speed' doc='Sets scroll speed in lines per second.'
+  resetscroll                  -> 0x4b4b30   fmt=None args=None doc='Resets scrolling to top of list.'
+  addimage                     -> 0x4b8430   fmt='sffff' args='shader xpos line width height' doc='Adds an image to auto scrolling list.'
+
+== table @0x562498 (7 entries)
+  left_mouse_down              -> 0x4b8c70   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  left_mousedragged            -> 0x4b8db0   fmt='ffi' args='xpos ypos buttons' doc='Mouse was moved in a widget with the left button down'
+  left_mouse_up                -> 0x4b92a0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  floatingwindow_close_pressed -> 0x4b8ed0   fmt=None args=None doc='Signal that the window was closed'
+  floatingwindow_minimize_pressed -> 0x4b92d0   fmt=None args=None doc='Signal that the window was minimized'
+  size_changed                 -> 0x4b8ef0   fmt=None args=None doc='Specifies that the size of the widget has changed.'
+  activated                    -> 0x4b8e60   fmt=None args=None doc='Signals that the widget has been activated.'
+
+== table @0x5624d8 (2 entries)
+  hidemenu                     -> 0x4bae40   fmt=None args=None doc='Hides the menu.'
+  showmenu                     -> 0x4b9be0   fmt='B' args='activate' doc='Shows the menu.'
+
+== table @0x5624f0 (3 entries)
+  pushmenu                     -> 0x4bafe0   fmt='s' args='menuname' doc='Pushes the menu on the stack'
+  lock                         -> 0x4b9380   fmt=None args=None doc='Lock out the menu from receiving input'
+  unlock                       -> 0x4b9390   fmt=None args=None doc='Unlock the menu from receiving input'
+
+== table @0x562590 (1 entries)
+  left_mouse_down              -> 0x4bb3a0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+
+== table @0x5625a0 (11 entries)
+  _notepad_childsizechanged    -> 0x4bb1f0   fmt=None args=None doc='Signal that the child area of the floating window has changed'
+  _notepad_saveas              -> 0x4bb3c0   fmt=None args=None doc='Event sent when user selected Save As...'
+  _notepad_save                -> 0x4bbf70   fmt=None args=None doc='Event sent when user selected Save'
+  _notepad_open                -> 0x4bb3e0   fmt=None args=None doc='Event sent when user selected Open'
+  openfile                     -> 0x4bc870   fmt='s' args='nameOfFile' doc='called to open a file in the notepad'
+  floatingwindow_close_pressed -> 0x4bb400   fmt=None args=None doc='Signal that the window was closed'
+  _notepad_find                -> 0x4bc160   fmt=None args=None doc='Event sent when user selected Find'
+  _notepad_goto                -> 0x4bb460   fmt=None args=None doc='Event sent when user selected Go to line'
+  _notepad_copy                -> 0x4bb480   fmt=None args=None doc='Event sent when user selected Copy'
+  _notepad_paste               -> 0x4bb490   fmt=None args=None doc='Event sent when user selected Paste'
+  _notepad_cut                 -> 0x4bb4a0   fmt=None args=None doc='Event sent when user selected Cut'
+
+== table @0x562654 (1 entries)
+  size_changed                 -> 0x4bded0   fmt=None args=None doc='Specifies that the size of the widget has changed.'
+
+== table @0x562664 (2 entries)
+  _console_childsizechanged    -> 0x4bd920   fmt=None args=None doc='Signal that the child area of the floating window has changed'
+  floatingwindow_close_pressed -> 0x4bd610   fmt=None args=None doc='Signal that the window was closed'
+
+== table @0x56276c (6 entries)
+  left_mouse_down              -> 0x4bfb90   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  left_mouse_up                -> 0x4c00a0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  left_mousedragged            -> 0x4bfbb0   fmt='ffi' args='xpos ypos buttons' doc='Mouse was moved in a widget with the left button down'
+  mouse_entered                -> 0x4bfbf0   fmt='ffi' args='xpos ypos buttons' doc='Mouse entered a widget event'
+  mouse_exited                 -> 0x4bfc30   fmt='ffi' args='xpos ypos buttons' doc='Mouse exiting a widget event'
+  hoversound                   -> 0x4c0230   fmt=None args=None doc='Set the sound to play when this buttonignal that the button was pressed'
+
+== table @0x5627a4 (1 entries)
+  button_pressed               -> 0x4bff50   fmt=None args=None doc='Signal that the button was pressed'
+
+== table @0x5627b4 (1 entries)
+  button_pressed               -> 0x4c0480   fmt=None args=None doc='Signal that the button was pressed'
+
+== table @0x56282c (1 entries)
+  menu                         -> 0x4c0f60   fmt='sffsF' args='name width height direction motion_time' doc='Sets up the layout of the menu.'
+
+== table @0x562898 (5 entries)
+  size_changed                 -> 0x4c2cb0   fmt=None args=None doc='Specifies that the size of the widget has changed.'
+  left_mouse_down              -> 0x4c3710   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  left_mouse_up                -> 0x4c22f0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  left_mousedragged            -> 0x4c2d70   fmt='ffi' args='xpos ypos buttons' doc='Mouse was moved in a widget with the left button down'
+  mouse_entered                -> 0x4c22e0   fmt='ffi' args='xpos ypos buttons' doc='Mouse entered a widget event'
+
+== table @0x5628d0 (3 entries)
+  left_mouse_down              -> 0x4c4010   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  left_mouse_up                -> 0x4c3b70   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  additem                      -> 0x4c4a70   fmt='s' args='itemname' doc='Add an item to the list'
+
+== table @0x562924 (2 entries)
+  any_mouse_down               -> 0x4c5130   fmt='ffi' args='xpos ypos buttons' doc='Any mouse button has been pressed'
+  bindcommand                  -> 0x4c5010   fmt='s' args='cmd' doc='Command to bind'
+
+== table @0x562944 (1 entries)
+  setanim                      -> 0x4c6c70   fmt='s' args='string' doc='animnameSets animation'
+
+== table @0x562954 (1 entries)
+  settitlebar                  -> 0x4c65f0   fmt='s' args='shader' doc='Sets title bar'
+
+== table @0x56297c (3 entries)
+  left_mouse_down              -> 0x4c7d40   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  left_mouse_up                -> 0x4c7080   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  additem                      -> 0x4c8060   fmt='s' args='itemname' doc='Add an item to the list'
+
+== table @0x5629b4 (4 entries)
+  mouse_entered                -> 0x4c8450   fmt='ffi' args='xpos ypos buttons' doc='Mouse entered a widget event'
+  mouse_exited                 -> 0x4c8180   fmt='ffi' args='xpos ypos buttons' doc='Mouse exiting a widget event'
+  linkstring                   -> 0x4c8b60   fmt='is' args='value string' doc='Creates a link from the specified value to a string.Use this if you want the label to display a string different from the value of the cvar'
+  dropshadow                   -> 0x4c84f0   fmt='i' args='value' doc='Adds a drop shadow to the text (double render in black).Use this if you want the text to have a drop shadow'
+
+== table @0x5629e0 (9 entries)
+  addpopup                     -> 0x4c9fc0   fmt='ssss' args='menuname title type string' doc='Adds a popup to the list box.\nmenuname - the name of the menu to add this to\ntitle - the string to display\ntype - type of item this is (command,cvar,event_name)\nstring - the data that corresponds to the correct type\n'
+  menushader                   -> 0x4c9110   fmt='ss' args='menuname shader' doc='Adds a menu to the container and sets the shader.\nmenuname - the name of the menu to add this to\nshader - the string to display'
+  selmenushader                -> 0x4c9270   fmt='ss' args='menuname shader' doc="Adds a menu to the container and sets the shader when it's selected.\nmenuname - the name of the menu to add this to\nshader - the string to display"
+  popup_highlight_fgcolor      -> 0x4c93d0   fmt='sffff' args='menu r g b a' doc='Set the highlight background color of the popup menumenuname - the name of the popup menu to color\n'
+  popup_highlight_bgcolor      -> 0x4c95e0   fmt='sffff' args='menu r g b a' doc='Set the highlight foreground color of the popup menumenuname - the name of the popup menu to color\n'
+  popup_fgcolor                -> 0x4c9ca0   fmt='sffff' args='menu r g b a' doc='Set the background color of the popup menumenuname - the name of the popup menu to color\n'
+  popup_bgcolor                -> 0x4c9a90   fmt='sffff' args='menu r g b a' doc='Set the foreground color of the popup menumenuname - the name of the popup menu to color\n'
+  highlight_fgcolor            -> 0x4c97f0   fmt='sffff' args='menu r g b a' doc='Set the highlight background color of the pulldown menumenuname - the name of the popup menu to color\n'
+  highlight_bgcolor            -> 0x4c9940   fmt='sffff' args='menu r g b a' doc='Set the highlight foreground color of the pulldown menumenuname - the name of the popup menu to color\n'
+
+== table @0x562a58 (6 entries)
+  left_mouse_down              -> 0x4cae40   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  left_mouse_up                -> 0x4ca9b0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  left_mousedragged            -> 0x4cb0d0   fmt='ffi' args='xpos ypos buttons' doc='Mouse was moved in a widget with the left button down'
+  mouse_entered                -> 0x4caaa0   fmt='ffi' args='xpos ypos buttons' doc='Mouse entered a widget event'
+  mouse_exited                 -> 0x4caab0   fmt='ffi' args='xpos ypos buttons' doc='Mouse exiting a widget event'
+  _scrollbar_scroll            -> 0x4cb1e0   fmt='ii' args='scrollrate autorepeat' doc='scroll the scrollbar, at the specified rate.\nThe autorepeat is used for autoscrolling with the mouse button held down'
+
+== table @0x562ab0 (13 entries)
+  left_mouse_down              -> 0x4cc2d0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  left_mousedragged            -> 0x4ccd20   fmt='ffi' args='xpos ypos buttons' doc='Mouse was moved in a widget with the left button down'
+  left_mouse_up                -> 0x4cb6b0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  mouse_exited                 -> 0x4cb640   fmt='ffi' args='xpos ypos buttons' doc='Mouse exiting a widget event'
+  mouse_entered                -> 0x4cccb0   fmt='ffi' args='xpos ypos buttons' doc='Mouse entered a widget event'
+  autoinc                      -> 0x4cc1d0   fmt=None args=None doc='Used to auto increment the slider'
+  autodec                      -> 0x4cc250   fmt=None args=None doc='Used to auto decrement the slider'
+  setrange                     -> 0x4cbff0   fmt='ff' args='min max' doc='Used to set the range of a slider'
+  slidertype                   -> 0x4cc110   fmt='s' args='sliderType(float|integer)' doc='Set the slider type to be floating point or integral'
+  stepsize                     -> 0x4cc0a0   fmt='f' args='stepsize' doc='Set the step size of the slider'
+  thumbshader                  -> 0x4cbad0   fmt='sS' args='shader depressed_shader' doc="Set the shader of the slider's thumb"
+  leftshader                   -> 0x4cbc90   fmt='sS' args='shader depressed_shader' doc="Set the shader of the slider's left arrow"
+  rightshader                  -> 0x4cbe40   fmt='sS' args='shader depressed_shader' doc="Set the shader of the slider's right arrow"
+
+== table @0x562b38 (7 entries)
+  left_mouse_down              -> 0x4cdd30   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  left_mouse_up                -> 0x4cdae0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  left_mousedragged            -> 0x4cdd90   fmt='ffi' args='xpos ypos buttons' doc='Mouse was moved in a widget with the left button down'
+  _umledit_drag_timer          -> 0x4cddf0   fmt=None args=None doc='Used to time mouse drag events'
+  size_changed                 -> 0x4ccef0   fmt=None args=None doc='Specifies that the size of the widget has changed.'
+  updatecvar                   -> 0x4ce440   fmt=None args=None doc='Causes text box to update itself using the assigned cvar'
+  edit                         -> 0x4cd010   fmt='b' args='bool' doc='Set whether or not the text is editable'
+
+== table @0x562b90 (8 entries)
+  left_mouse_down              -> 0x4cf7a0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  left_mouse_up                -> 0x4cfc20   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  mouse_entered                -> 0x4cfc70   fmt='ffi' args='xpos ypos buttons' doc='Mouse entered a widget event'
+  mouse_exited                 -> 0x4cf7b0   fmt='ffi' args='xpos ypos buttons' doc='Mouse exiting a widget event'
+  checked_command              -> 0x4cf9d0   fmt='s' args='command' doc='Command to execute when checkbox is checked'
+  unchecked_command            -> 0x4cfa40   fmt='s' args='command' doc='Command to execute when checkbox is checked'
+  checked_shader               -> 0x4cfce0   fmt='s' args='shader' doc='Set the shader of the small button when it is checked'
+  unchecked_shader             -> 0x4cfdb0   fmt='s' args='shader' doc='Set the shader of the small button when it is unchecked'
+
+== table @0x562bf8 (6 entries)
+  left_mouse_down              -> 0x4d1810   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  left_mouse_up                -> 0x4d0960   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  left_mousedragged            -> 0x4d0a70   fmt='ffi' args='xpos ypos buttons' doc='Mouse was moved in a widget with the left button down'
+  _ev_pulldown_child_killed    -> 0x4d02d0   fmt=None args=None doc='Signaled when the sub menu is killed for one reason or another'
+  highlight_bgcolor            -> 0x4d0df0   fmt='fff' args='r g b' doc='Set the background color of the highlighted text when a pulldown is used'
+  highlight_fgcolor            -> 0x4d0f00   fmt='fff' args='r g b' doc='Set the foreground color of the highlighted text when a pulldown is used'
+
+== table @0x562c50 (3 entries)
+  left_mouse_down              -> 0x4d1f40   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+  left_mouse_up                -> 0x4d1af0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  left_mousedragged            -> 0x4d1ff0   fmt='ffi' args='xpos ypos buttons' doc='Mouse was moved in a widget with the left button down'
+
+== table @0x562c70 (2 entries)
+  realign_widget               -> 0x4d1d10   fmt=None args=None doc='Specifies that the widget has been realigned.'
+  size_changed                 -> 0x4d1ba0   fmt=None args=None doc='Specifies that the size of the widget has changed.'
+
+== table @0x562cc0 (1 entries)
+  filename                     -> 0x4d3560   fmt='s' args='filename' doc='Filename that holds bind definitions'
+
+== table @0x562cd0 (1 entries)
+  left_mouse_down              -> 0x4d2cd0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been pressed down'
+
+== table @0x562d28 (3 entries)
+  left_mouse_up                -> 0x4d40b0   fmt='ffi' args='xpos ypos buttons' doc='Left mouse button has been released'
+  mouse_moved                  -> 0x4d4770   fmt='ffi' args='xpos ypos buttons' doc='Mouse was moved in a widget with no buttons down'
+  mouse_exited                 -> 0x4d47d0   fmt='ffi' args='xpos ypos buttons' doc='Mouse exiting a widget event'

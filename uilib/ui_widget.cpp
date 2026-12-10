@@ -1,0 +1,962 @@
+/*
+ * ui_widget.cpp -- widget keywords and drawing (UIWidget, UILabel, UIButton)
+ *
+ * The drawing order follows Alice's UIWidget::Display (ref: 440d33ba): the
+ * bgcolor box, the shader, the static shader and, while hovered, the hover
+ * shader, all in white faded by the fgcolor's alpha; then the class's own
+ * drawing (text), the children, and last the fadein overlay, a box of the
+ * bgcolor whose alpha falls from 1 to 0.
+ */
+#include "ui_local.h"
+#include "ui_widget.h"
+#include "../ui/keycodes.h"
+
+#include <ctype.h>
+#include <stdlib.h>
+#include <string.h>
+
+static float ArgFloat( const UIArgs &args, size_t i, float defaultValue )
+{
+	return i < args.size() ? (float)atof( args[i].c_str() ) : defaultValue;
+}
+
+static int ArgInt( const UIArgs &args, size_t i, int defaultValue )
+{
+	return i < args.size() ? atoi( args[i].c_str() ) : defaultValue;
+}
+
+static std::string ArgString( const UIArgs &args, size_t i )
+{
+	return i < args.size() ? args[i] : std::string();
+}
+
+// the arguments from i on, joined by spaces: titles and commands may be unquoted
+static std::string ArgsFrom( const UIArgs &args, size_t i )
+{
+	std::string text;
+
+	for ( ; i < args.size(); i++ )
+	{
+		if ( !text.empty() )
+		{
+			text += ' ';
+		}
+		text += args[i];
+	}
+	return text;
+}
+
+// a menu may have several showcommand and hidecommand lines: all of them run
+static void AppendCommand( std::string &commands, const std::string &command )
+{
+	if ( command.empty() )
+	{
+		return;
+	}
+	commands += command;
+	if ( command.back() != '\n' )
+	{
+		commands += '\n';
+	}
+}
+
+static bool ArgBool( const UIArgs &args, size_t i, bool defaultValue )
+{
+	if ( i >= args.size() )
+	{
+		return defaultValue;
+	}
+	const char *s = args[i].c_str();
+	return !_stricmp( s, "true" ) || !_stricmp( s, "yes" ) || atoi( s ) != 0;
+}
+
+static UIColor ArgColor( const UIArgs &args )
+{
+	UIColor color;
+
+	color.r = ArgFloat( args, 0, 0.0f );
+	color.g = ArgFloat( args, 1, 0.0f );
+	color.b = ArgFloat( args, 2, 0.0f );
+	color.a = ArgFloat( args, 3, 1.0f );
+	return color;
+}
+
+static int JustifyValue( const std::string &word )
+{
+	const char *s = word.c_str();
+
+	if ( !_stricmp( s, "left" ) || !_stricmp( s, "top" ) )
+	{
+		return UI_JUSTIFY_LEFT;
+	}
+	if ( !_stricmp( s, "right" ) || !_stricmp( s, "bottom" ) )
+	{
+		return UI_JUSTIFY_RIGHT;
+	}
+	return UI_JUSTIFY_CENTER;
+}
+
+// UIWidget keywords that are read but not used yet
+static const char *const s_ignoredKeywords[] =
+{
+	"borderstyle", "bordercolor", "inversealpha", "forcescissor", "fadeoverlay", "stopsound",
+	"stretch", "initdata", "direction", "align", "noparentclip", "noparentadjust", "resetmotion",
+	"motiondelay", "aliascache", "norescale", "size_changed", "allowactivate", "vidmode",
+	// FAKK2 HUD labels (healthhud, weaphud, ...): later
+	"playerstat", "maxplayerstat", "statbar", "statbar_shader", "statbar_tileshader",
+	"statbar_tileshader_flash", "invmodelrender", "updatecvar",
+};
+
+static bool IsIgnoredKeyword( const std::string &keyword )
+{
+	for ( const char *name : s_ignoredKeywords )
+	{
+		if ( !_stricmp( keyword.c_str(), name ) )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+==============================================================================
+UIWidget
+==============================================================================
+*/
+
+bool UIWidget::Command( const std::string &keyword, const UIArgs &args )
+{
+	const char *k = keyword.c_str();
+
+	if ( !_stricmp( k, "name" ) )
+	{
+		m_name = ArgString( args, 0 );
+	}
+	else if ( !_stricmp( k, "title" ) )
+	{
+		m_title = ArgsFrom( args, 0 );
+	}
+	else if ( !_stricmp( k, "rect" ) )
+	{
+		m_rect.x = ArgFloat( args, 0, 0.0f );
+		m_rect.y = ArgFloat( args, 1, 0.0f );
+		m_rect.w = ArgFloat( args, 2, 0.0f );
+		m_rect.h = ArgFloat( args, 3, 0.0f );
+	}
+	else if ( !_stricmp( k, "size" ) )
+	{
+		if ( args.size() >= 4 )
+		{
+			m_rect.x = ArgFloat( args, 0, 0.0f );
+			m_rect.y = ArgFloat( args, 1, 0.0f );
+			m_rect.w = ArgFloat( args, 2, 0.0f );
+			m_rect.h = ArgFloat( args, 3, 0.0f );
+		}
+		else
+		{
+			m_rect.w = ArgFloat( args, 0, m_rect.w );
+			m_rect.h = ArgFloat( args, 1, m_rect.h );
+		}
+	}
+	else if ( !_stricmp( k, "fgcolor" ) )
+	{
+		m_fgColor = ArgColor( args );
+	}
+	else if ( !_stricmp( k, "bgcolor" ) )
+	{
+		m_bgColor = ArgColor( args );
+	}
+	else if ( !_stricmp( k, "alpha" ) )
+	{
+		m_alpha = ArgFloat( args, 0, 1.0f );
+	}
+	else if ( !_stricmp( k, "font" ) )
+	{
+		m_font = uii.Rend_LoadFont( ArgString( args, 0 ).c_str() );
+		if ( !m_font )
+		{
+			UI_Warning( "widget %s: no font %s\n", m_name.c_str(), ArgString( args, 0 ).c_str() );
+		}
+	}
+	else if ( !_stricmp( k, "fontjustify" ) )
+	{
+		m_justifyH = JustifyValue( ArgString( args, 0 ) );
+		m_justifyV = JustifyValue( ArgString( args, 1 ) );
+	}
+	else if ( !_stricmp( k, "fontangle" ) )
+	{
+		m_fontAngle = ArgFloat( args, 0, 0.0f );
+	}
+	else if ( !_stricmp( k, "fontscale" ) )
+	{
+		m_fontScale = ArgFloat( args, 0, 1.0f );
+	}
+	else if ( !_stricmp( k, "fontspacing" ) )
+	{
+		m_fontSpacingX = (float)ArgInt( args, 0, 0 );
+		m_fontSpacingY = (float)ArgInt( args, 1, 0 );
+	}
+	else if ( !_stricmp( k, "fontpos" ) )
+	{
+		m_fontPosX = ArgFloat( args, 0, -1.0f );
+		m_fontPosY = ArgFloat( args, 1, -1.0f );
+	}
+	else if ( !_stricmp( k, "dropshadow" ) )
+	{
+		m_dropShadow = ArgBool( args, 0, true );
+	}
+	else if ( !_stricmp( k, "shader" ) )
+	{
+		m_shader = UI_RegisterShader( ArgString( args, 0 ) );
+		m_tileShader = false;
+	}
+	else if ( !_stricmp( k, "tileshader" ) )
+	{
+		m_shader = UI_RegisterShader( ArgString( args, 0 ) );
+		m_tileShader = true;
+	}
+	else if ( !_stricmp( k, "hovershader" ) )
+	{
+		m_hoverShader = UI_RegisterShader( ArgString( args, 0 ) );
+	}
+	else if ( !_stricmp( k, "staticshader" ) )
+	{
+		// Alice swaps the image into one of 20 shared <staticN> shaders
+		// (UI_GetStaticMap) to bound memory; an ordinary shader draws the same
+		m_staticShader = UI_RegisterShader( ArgString( args, 1 ) );
+	}
+	else if ( !_stricmp( k, "hide" ) )
+	{
+		m_hidden = ArgBool( args, 0, true );
+	}
+	else if ( !_stricmp( k, "neverdraw" ) )
+	{
+		m_neverDraw = true;
+	}
+	else if ( !_stricmp( k, "noinput" ) )
+	{
+		m_noInput = true;
+	}
+	else if ( !_stricmp( k, "showcvar" ) )
+	{
+		m_showCvar = ArgString( args, 0 );
+	}
+	else if ( !_stricmp( k, "showifalive" ) )
+	{
+		m_showIfAlive = true;
+	}
+	else if ( !_stricmp( k, "enable" ) )
+	{
+		m_enabled = true;
+	}
+	else if ( !_stricmp( k, "disable" ) )
+	{
+		m_enabled = false;
+	}
+	else if ( !_stricmp( k, "fadein" ) )
+	{
+		m_fadeIn = ArgFloat( args, 0, 0.0f );
+		m_shownTime = ui.realtime;
+	}
+	else if ( !_stricmp( k, "clicksound" ) )
+	{
+		m_clickSound = ArgString( args, 0 );
+	}
+	else if ( !_stricmp( k, "hoversound" ) )
+	{
+		m_hoverSound = ArgString( args, 0 );
+	}
+	else if ( !_stricmp( k, "stuffcommand" ) )
+	{
+		m_stuffCommand = ArgsFrom( args, 0 );
+	}
+	else if ( !_stricmp( k, "mouseEnterCmd" ) )
+	{
+		m_mouseEnterCmd = ArgsFrom( args, 0 );
+	}
+	else if ( !_stricmp( k, "mouseExitCmd" ) )
+	{
+		m_mouseExitCmd = ArgsFrom( args, 0 );
+	}
+	else if ( !_stricmp( k, "waitcommand" ) )
+	{
+		UIWaitCommand wait;
+		wait.command = ArgString( args, 0 );
+		wait.delay = ArgInt( args, 1, 0 );
+		m_waitCommands.push_back( wait );
+	}
+	else if ( !_stricmp( k, "triggerwait" ) )
+	{
+		TriggerWait();
+	}
+	else if ( !_stricmp( k, "keycommand" ) )
+	{
+		std::string keyName = ArgString( args, 0 );
+		int key = keyName.size() == 1 ? tolower( (unsigned char)keyName[0] ) : uii.Key_StringToKeynum( keyName.c_str() );
+
+		if ( key <= 0 )
+		{
+			UI_Warning( "widget %s: unknown key %s\n", m_name.c_str(), keyName.c_str() );
+		}
+		else
+		{
+			m_keyCommands.push_back( { key, ArgsFrom( args, 1 ) } );
+		}
+	}
+	else if ( !_stricmp( k, "linkcvar" ) )
+	{
+		m_linkCvar = ArgString( args, 0 );
+	}
+	else if ( !_stricmp( k, "linkstring" ) )
+	{
+		m_linkStrings.push_back( { ArgString( args, 0 ), ArgsFrom( args, 1 ) } );
+	}
+	else if ( !_stricmp( k, "ordernumber" ) )
+	{
+		m_orderNumber = ArgInt( args, 0, 0 );
+	}
+	else if ( !_stricmp( k, "groupid" ) )
+	{
+		m_groupId = ArgString( args, 0 );
+	}
+	else if ( !_stricmp( k, "activategroup" ) )
+	{
+		if ( m_menu )
+		{
+			m_menu->ActivateGroup( ArgString( args, 0 ) );
+		}
+	}
+	else if ( !_stricmp( k, "enablegroup" ) || !_stricmp( k, "disablegroup" ) )
+	{
+		if ( m_menu )
+		{
+			m_menu->EnableGroup( ArgString( args, 0 ), !_stricmp( k, "enablegroup" ) );
+		}
+	}
+	else if ( !_stricmp( k, "highlighttextwidget" ) )
+	{
+		m_highlightTextWidget = ArgString( args, 0 );
+	}
+	else
+	{
+		return m_acceptAll || IsIgnoredKeyword( keyword );
+	}
+	return true;
+}
+
+bool UIWidget::IsInteractive( void ) const
+{
+	if ( m_noInput )
+	{
+		return false;
+	}
+	return !m_stuffCommand.empty() || m_hoverShader || !m_mouseEnterCmd.empty() || !m_mouseExitCmd.empty();
+}
+
+bool UIWidget::IsShown( void ) const
+{
+	if ( !m_enabled || m_hidden )
+	{
+		return false;
+	}
+	if ( !m_showCvar.empty() && uii.Cvar_GetValue( m_showCvar.c_str() ) == 0.0f )
+	{
+		return false;
+	}
+	if ( m_showIfAlive && !( uii.Client_IsActive() && uii.Client_GetHealth() > 0 ) )
+	{
+		return false;
+	}
+	return true;
+}
+
+void UIWidget::SetHovered( bool hovered, bool notify )
+{
+	if ( m_hovered == hovered )
+	{
+		return;
+	}
+	m_hovered = hovered;
+
+	if ( !notify )
+	{
+		return;
+	}
+	if ( hovered )
+	{
+		if ( !m_hoverSound.empty() )
+		{
+			uii.Snd_StartLocalSound( UI_RegisterSound( m_hoverSound ) );
+		}
+		if ( !m_mouseEnterCmd.empty() )
+		{
+			UI_Execute( m_mouseEnterCmd );
+		}
+	}
+	else if ( !m_mouseExitCmd.empty() )
+	{
+		UI_Execute( m_mouseExitCmd );
+	}
+}
+
+void UIWidget::Activate( void )
+{
+	if ( !IsShown() )
+	{
+		return;
+	}
+	if ( !m_clickSound.empty() )
+	{
+		uii.Snd_StartLocalSound( UI_RegisterSound( m_clickSound ) );
+	}
+	if ( !m_stuffCommand.empty() )
+	{
+		UI_Execute( m_stuffCommand );
+	}
+}
+
+bool UIWidget::KeyCommand( int key )
+{
+	for ( const UIKeyCommand &command : m_keyCommands )
+	{
+		if ( command.key == key )
+		{
+			UI_Execute( command.command );
+			return true;
+		}
+	}
+	return false;
+}
+
+void UIWidget::TriggerWait( void )
+{
+	for ( UIWaitCommand &wait : m_waitCommands )
+	{
+		wait.fireTime = ui.realtime + wait.delay;
+	}
+}
+
+void UIWidget::RunWaitCommands( int now )
+{
+	for ( UIWaitCommand &wait : m_waitCommands )
+	{
+		if ( wait.fireTime != -1 && now >= wait.fireTime )
+		{
+			wait.fireTime = -1;
+			UI_Execute( wait.command );
+		}
+	}
+}
+
+void UIWidget::OnMenuShown( int now )
+{
+	m_shownTime = now;
+	m_hovered = false;
+}
+
+std::string UIWidget::DisplayText( void ) const
+{
+	if ( m_linkCvar.empty() )
+	{
+		return m_title;
+	}
+
+	char value[256];
+	uii.Cvar_GetString( m_linkCvar.c_str(), value, sizeof( value ) );
+
+	for ( const auto &link : m_linkStrings )
+	{
+		if ( !_stricmp( link.first.c_str(), value ) || ( atof( link.first.c_str() ) == atof( value ) && value[0] ) )
+		{
+			return link.second;
+		}
+	}
+	return value;
+}
+
+void UIWidget::DrawText( const std::string &text, const UIColor &color, float alpha, float offsetX, float offsetY )
+{
+	fontheader_t *font = m_font ? m_font : UI_DefaultFont();
+
+	if ( !font || text.empty() || alpha <= 0.0f )
+	{
+		return;
+	}
+
+	float scale = m_fontScale;
+	float x, y;
+
+	if ( m_fontPosX == -1.0f )
+	{
+		// UIFont::PrintJustified (ref: 7cbd794d)
+		int lines = 1;
+		for ( char c : text )
+		{
+			lines += c == '\n';
+		}
+		float width = UI_TextWidth( font, text.c_str() ) * scale;
+		float height = UI_FontHeight( font ) * scale * lines + m_fontSpacingY * ( lines - 1 );
+
+		switch ( m_justifyH )
+		{
+		case UI_JUSTIFY_LEFT:  x = m_rect.x; break;
+		case UI_JUSTIFY_RIGHT: x = m_rect.x + m_rect.w - width; break;
+		default:               x = m_rect.x + 0.5f * ( m_rect.w - width ); break;
+		}
+		switch ( m_justifyV )
+		{
+		case UI_JUSTIFY_LEFT:  y = m_rect.y; break;
+		case UI_JUSTIFY_RIGHT: y = m_rect.y + m_rect.h - height; break;
+		default:               y = m_rect.y + 0.5f * ( m_rect.h - height ); break;
+		}
+	}
+	else
+	{
+		x = m_rect.x + m_fontPosX;
+		y = m_rect.y + m_fontPosY;
+	}
+
+	x += offsetX;
+	y += offsetY;
+
+	if ( m_dropShadow )
+	{
+		static const UIColor black = { 0.0f, 0.0f, 0.0f, 1.0f };
+		UI_DrawString( font, text.c_str(), x + scale, y + scale, scale, m_fontAngle, m_fontSpacingX, m_fontSpacingY, black, alpha );
+	}
+	UI_DrawString( font, text.c_str(), x, y, scale, m_fontAngle, m_fontSpacingX, m_fontSpacingY, color, alpha );
+}
+
+void UIWidget::Draw( float alpha )
+{
+	(void)alpha;
+}
+
+void UIWidget::Display( float parentAlpha )
+{
+	if ( !IsShown() || m_neverDraw )
+	{
+		return;
+	}
+
+	float alpha = parentAlpha * m_alpha;
+	float picAlpha = m_fgColor.a * alpha;
+
+	if ( m_bgColor.a * alpha > 0.0f )
+	{
+		UI_FillRect( m_rect, m_bgColor, m_bgColor.a * alpha );
+	}
+	UI_DrawPic( m_rect, m_shader, m_tileShader, picAlpha );
+	UI_DrawPic( m_rect, m_staticShader, false, picAlpha );
+	if ( m_hovered )
+	{
+		UI_DrawPic( m_rect, m_hoverShader, false, picAlpha );
+	}
+
+	Draw( alpha );
+	DrawChildren( alpha );
+
+	if ( m_fadeIn > 0.0f )
+	{
+		float t = ( ui.realtime - m_shownTime ) / 1000.0f / m_fadeIn;
+		if ( t < 1.0f )
+		{
+			UI_FillRect( m_rect, m_bgColor, t < 0.0f ? 1.0f : 1.0f - t );
+		}
+	}
+}
+
+/*
+==============================================================================
+UILabel and UIButton
+==============================================================================
+*/
+
+bool UILabel::Command( const std::string &keyword, const UIArgs &args )
+{
+	return UIWidget::Command( keyword, args );
+}
+
+void UILabel::Draw( float alpha )
+{
+	DrawText( DisplayText(), m_fgColor, m_fgColor.a * alpha, 0.0f, 0.0f );
+}
+
+bool UIButton::IsInteractive( void ) const
+{
+	return !m_noInput;
+}
+
+void UIButton::Draw( float alpha )
+{
+	DrawText( DisplayText(), m_fgColor, m_fgColor.a * alpha, 0.0f, 0.0f );
+}
+
+/*
+==============================================================================
+UIMenu
+==============================================================================
+*/
+
+UIMenu::UIMenu( const std::string &name, float width, float height, float motionTime )
+	: UIWidget( "Menu" )
+{
+	(void)motionTime; // the menu's slide in: not drawn yet
+	m_name = name;
+	m_rect.w = width;
+	m_rect.h = height;
+	m_bgColor = { 0.0f, 0.0f, 0.0f, 0.0f };
+	m_menu = this;
+}
+
+bool UIMenu::Command( const std::string &keyword, const UIArgs &args )
+{
+	const char *k = keyword.c_str();
+
+	if ( !_stricmp( k, "fullscreen" ) )
+	{
+		m_fullscreen = ArgBool( args, 0, true );
+	}
+	else if ( !_stricmp( k, "bgfill" ) )
+	{
+		m_bgFill = ArgColor( args );
+		m_hasBgFill = true;
+	}
+	else if ( !_stricmp( k, "showcommand" ) )
+	{
+		AppendCommand( m_showCommand, ArgsFrom( args, 0 ) );
+	}
+	else if ( !_stricmp( k, "hidecommand" ) )
+	{
+		AppendCommand( m_hideCommand, ArgsFrom( args, 0 ) );
+	}
+	else if ( !_stricmp( k, "showmenu" ) )
+	{
+		UI_ShowMenu( m_name );
+	}
+	else if ( !_stricmp( k, "hidemenu" ) )
+	{
+		UI_HideMenu( m_name );
+	}
+	else if ( !_stricmp( k, "align" ) )
+	{
+		for ( const std::string &word : args )
+		{
+			const char *s = word.c_str();
+			if ( !_stricmp( s, "left" ) )         m_posX = 0.0f;
+			else if ( !_stricmp( s, "right" ) )   m_posX = 640.0f - m_rect.w;
+			else if ( !_stricmp( s, "top" ) )     m_posY = 0.0f;
+			else if ( !_stricmp( s, "bottom" ) )  m_posY = 480.0f - m_rect.h;
+			else if ( !_stricmp( s, "centerx" ) ) m_posX = ( 640.0f - m_rect.w ) * 0.5f;
+			else if ( !_stricmp( s, "centery" ) ) m_posY = ( 480.0f - m_rect.h ) * 0.5f;
+		}
+	}
+	else if ( !_stricmp( k, "menushader" ) || !_stricmp( k, "selmenushader" ) || !_stricmp( k, "addpopup" ) )
+	{
+		// FAKK2 pull-down menus: phase 3
+	}
+	else
+	{
+		return UIWidget::Command( keyword, args );
+	}
+	return true;
+}
+
+UIWidget *UIMenu::AddWidget( std::unique_ptr<UIWidget> widget )
+{
+	widget->m_menu = this;
+	m_widgets.push_back( std::move( widget ) );
+	return m_widgets.back().get();
+}
+
+UIWidget *UIMenu::FindWidget( const std::string &name )
+{
+	for ( auto &widget : m_widgets )
+	{
+		if ( !_stricmp( widget->Name().c_str(), name.c_str() ) )
+		{
+			return widget.get();
+		}
+	}
+	return nullptr;
+}
+
+void UIMenu::Show( void )
+{
+	OnMenuShown( ui.realtime );
+	for ( auto &widget : m_widgets )
+	{
+		widget->OnMenuShown( ui.realtime );
+	}
+	m_selected = nullptr;
+	m_pressed = nullptr;
+	m_keyboardSelect = false;
+
+	if ( !m_showCommand.empty() )
+	{
+		UI_Execute( m_showCommand );
+	}
+}
+
+void UIMenu::Hide( void )
+{
+	if ( m_selected )
+	{
+		m_selected->SetHovered( false, false );
+	}
+	m_selected = nullptr;
+	m_pressed = nullptr;
+
+	if ( !m_hideCommand.empty() )
+	{
+		UI_Execute( m_hideCommand );
+	}
+}
+
+void UIMenu::Display( float parentAlpha )
+{
+	for ( auto &widget : m_widgets )
+	{
+		widget->RunWaitCommands( ui.realtime );
+	}
+
+	UI_SetOrigin( m_posX, m_posY );
+	UIWidget::Display( parentAlpha );
+	UI_SetOrigin( 0.0f, 0.0f );
+}
+
+void UIMenu::DrawChildren( float alpha )
+{
+	for ( auto &widget : m_widgets )
+	{
+		widget->Display( alpha );
+	}
+}
+
+void UIMenu::LocalCursor( float *x, float *y )
+{
+	UI_CursorPosition( x, y );
+	*x -= m_posX;
+	*y -= m_posY;
+}
+
+UIWidget *UIMenu::WidgetAt( float x, float y )
+{
+	for ( auto it = m_widgets.rbegin(); it != m_widgets.rend(); ++it )
+	{
+		UIWidget *widget = it->get();
+		if ( widget->IsShown() && widget->IsInteractive() && widget->Rect().Contains( x, y ) )
+		{
+			return widget;
+		}
+	}
+	return nullptr;
+}
+
+void UIMenu::Select( UIWidget *widget )
+{
+	if ( widget == m_selected )
+	{
+		return;
+	}
+	if ( m_selected )
+	{
+		m_selected->SetHovered( false );
+	}
+	m_selected = widget;
+	if ( m_selected )
+	{
+		m_selected->SetHovered( true );
+	}
+}
+
+void UIMenu::MouseMoved( float x, float y )
+{
+	UIWidget *widget = WidgetAt( x, y );
+
+	if ( widget )
+	{
+		Select( widget );
+		m_keyboardSelect = false;
+	}
+	else if ( !m_keyboardSelect )
+	{
+		Select( nullptr );
+	}
+}
+
+// arrows and tab: the widgets with an ordernumber in its order, else every
+// interactive widget in the file's order
+void UIMenu::StepSelection( int direction )
+{
+	std::vector<UIWidget *> list;
+
+	for ( auto &widget : m_widgets )
+	{
+		if ( widget->OrderNumber() > 0 && widget->IsShown() && widget->IsInteractive() )
+		{
+			list.push_back( widget.get() );
+		}
+	}
+	if ( list.empty() )
+	{
+		for ( auto &widget : m_widgets )
+		{
+			if ( widget->IsShown() && widget->IsInteractive() )
+			{
+				list.push_back( widget.get() );
+			}
+		}
+	}
+	else
+	{
+		for ( size_t i = 1; i < list.size(); i++ ) // stable insertion sort by ordernumber
+		{
+			UIWidget *w = list[i];
+			size_t j = i;
+			while ( j > 0 && list[j - 1]->OrderNumber() > w->OrderNumber() )
+			{
+				list[j] = list[j - 1];
+				j--;
+			}
+			list[j] = w;
+		}
+	}
+	if ( list.empty() )
+	{
+		return;
+	}
+
+	int count = (int)list.size();
+	int index = -1;
+	for ( int i = 0; i < count; i++ )
+	{
+		if ( list[i] == m_selected )
+		{
+			index = i;
+		}
+	}
+
+	if ( index < 0 )
+	{
+		index = direction > 0 ? 0 : count - 1;
+	}
+	else
+	{
+		index = ( index + direction + count ) % count;
+	}
+
+	Select( list[index] );
+	m_keyboardSelect = true;
+}
+
+bool UIMenu::KeyDown( int key )
+{
+	float x, y;
+
+	switch ( key )
+	{
+	case K_MOUSE1:
+		LocalCursor( &x, &y );
+		m_pressed = WidgetAt( x, y );
+		return true;
+
+	case K_UPARROW:
+	case K_KP_UPARROW:
+	case K_LEFTARROW:
+	case K_KP_LEFTARROW:
+		StepSelection( -1 );
+		return true;
+
+	case K_DOWNARROW:
+	case K_KP_DOWNARROW:
+	case K_RIGHTARROW:
+	case K_KP_RIGHTARROW:
+	case K_TAB:
+		StepSelection( 1 );
+		return true;
+
+	case K_ENTER:
+	case K_KP_ENTER:
+		if ( m_selected && m_selected->IsShown() )
+		{
+			m_selected->Activate();
+		}
+		return true;
+
+	default:
+		break;
+	}
+
+	if ( m_selected && m_selected->IsShown() && m_selected->KeyCommand( key ) )
+	{
+		return true;
+	}
+	return KeyCommand( key );
+}
+
+void UIMenu::KeyUp( int key )
+{
+	if ( key != K_MOUSE1 )
+	{
+		return;
+	}
+
+	float x, y;
+	LocalCursor( &x, &y );
+
+	UIWidget *widget = WidgetAt( x, y );
+	if ( widget && widget == m_pressed )
+	{
+		widget->Activate();
+	}
+	m_pressed = nullptr;
+}
+
+void UIMenu::EnableGroup( const std::string &group, bool enable )
+{
+	for ( auto &widget : m_widgets )
+	{
+		if ( !_stricmp( widget->GroupId().c_str(), group.c_str() ) )
+		{
+			widget->SetEnabled( enable );
+		}
+	}
+}
+
+// shows one group and hides the menu's other groups
+void UIMenu::ActivateGroup( const std::string &group )
+{
+	for ( auto &widget : m_widgets )
+	{
+		if ( !widget->GroupId().empty() )
+		{
+			widget->SetEnabled( !_stricmp( widget->GroupId().c_str(), group.c_str() ) );
+		}
+	}
+}
+
+/*
+==============================================================================
+Resource types
+==============================================================================
+*/
+
+std::unique_ptr<UIWidget> UI_CreateWidget( const std::string &type )
+{
+	if ( !_stricmp( type.c_str(), "Label" ) )
+	{
+		return std::make_unique<UILabel>();
+	}
+	if ( !_stricmp( type.c_str(), "Button" ) )
+	{
+		return std::make_unique<UIButton>();
+	}
+
+	// Slider, CheckBox, Field, List, ...: drawn as their colors and shaders
+	// until they get their own classes
+	auto widget = std::make_unique<UIWidget>( type.c_str() );
+	widget->SetAcceptAll( true );
+	return widget;
+}

@@ -94,6 +94,21 @@ static void CL_NUI_SetKeyCatcher( int wantsInput )
 	}
 }
 
+static int CL_NUI_Client_IsActive( void )
+{
+	return cls.state == CA_ACTIVE;
+}
+
+/* stats[0] is STAT_HEALTH in both games (game/bg_public.h) */
+static int CL_NUI_Client_GetHealth( void )
+{
+	if( cls.state != CA_ACTIVE )
+	{
+		return 0;
+	}
+	return cl.snap.ps.stats[0];
+}
+
 static int CL_NUI_Snd_RegisterSound( const char *name )
 {
 	return S_RegisterSound( name, qfalse );
@@ -172,6 +187,9 @@ static void CL_NUI_Init( void )
 	imp.Rend_DrawBox = re.DrawBox;
 	imp.Rend_AddBox = re.AddBox;
 	imp.Rend_DrawLineLoop = re.DrawLineLoop;
+
+	imp.Client_IsActive = CL_NUI_Client_IsActive;
+	imp.Client_GetHealth = CL_NUI_Client_GetHealth;
 
 	imp.Rend_LoadFont = re.LoadFont;
 	imp.Rend_DrawString = re.DrawString;

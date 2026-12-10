@@ -54,11 +54,17 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="ui_draw.cpp" />
     <ClCompile Include="ui_main.cpp" />
+    <ClCompile Include="ui_menu.cpp" />
+    <ClCompile Include="ui_script.cpp" />
+    <ClCompile Include="ui_widget.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ui_local.h" />
     <ClInclude Include="ui_public.h" />
+    <ClInclude Include="ui_script.h" />
+    <ClInclude Include="ui_widget.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

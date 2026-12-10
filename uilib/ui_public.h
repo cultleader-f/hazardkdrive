@@ -77,6 +77,10 @@ typedef struct uiimport_s
 	int         ( *Key_IsDown )( int keynum );
 	void        ( *SetKeyCatcher )( int wantsInput ); /* the UI takes or releases keyboard and mouse */
 
+	/* client state */
+	int         ( *Client_IsActive )( void );  /* nonzero when connected and in the game */
+	int         ( *Client_GetHealth )( void ); /* the player's STAT_HEALTH, 0 when not in the game */
+
 	/* sound */
 	int         ( *Snd_RegisterSound )( const char *name );
 	void        ( *Snd_StartLocalSound )( int sfx );
@@ -84,7 +88,7 @@ typedef struct uiimport_s
 	/* renderer: shaders and 2D */
 	int         ( *Rend_RegisterShaderNoMip )( const char *name );
 	int         ( *Rend_RefreshShaderNoMip )( const char *name );
-	int         ( *Rend_RefreshStaticShaderNoMip )( const char *name );
+	int         ( *Rend_RefreshStaticShaderNoMip )( const char *name, const char *imageName ); /* puts imageName into the registered shader name */
 	int         ( *Rend_GetShaderWidth )( int shader );
 	int         ( *Rend_GetShaderHeight )( int shader );
 	void        ( *Rend_SetColor )( const float *rgba ); /* NULL for white */
@@ -100,9 +104,10 @@ typedef struct uiimport_s
 
 	/* renderer: fonts */
 	struct fontheader_t *( *Rend_LoadFont )( const char *name );
-	void        ( *Rend_DrawString )( struct fontheader_t *font, const char *text, float x, float y, int maxlen );
-	float       ( *Rend_GetFontHeight )( struct fontheader_t *font );
-	float       ( *Rend_GetFontStringWidth )( struct fontheader_t *font, const char *s );
+	void        ( *Rend_DrawString )( struct fontheader_t *font, const char *text, float x, float y, float angle,
+	                                  float xspacing, float yspacing, float widthScale, float heightScale, int maxlen ); /* maxlen -1: whole string */
+	float       ( *Rend_GetFontHeight )( struct fontheader_t *font );                   /* pixels, unscaled */
+	float       ( *Rend_GetFontStringWidth )( struct fontheader_t *font, const char *s ); /* pixels, unscaled */
 } uiimport_t;
 
 typedef struct uiexport_s
