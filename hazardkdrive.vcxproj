@@ -99,6 +99,7 @@
     <ClCompile Include="client\cl_parse.c" />
     <ClCompile Include="client\cl_scrn.c" />
     <ClCompile Include="client\cl_ui.c" />
+    <ClCompile Include="client\cl_fakk_ui.c" />
     <ClCompile Include="client\snd_adpcm.c" />
     <ClCompile Include="client\snd_dma.c" />
     <ClCompile Include="client\snd_mem.c" />
@@ -134,6 +135,9 @@
   <ItemGroup>
     <ProjectReference Include="renderer\renderer.vcxproj">
       <Project>{5C3E8F21-7A4D-4B6E-9D12-3F0A6B8C4E57}</Project>
+    </ProjectReference>
+    <ProjectReference Include="uilib\uilib.vcxproj">
+      <Project>{86AC6540-CDBA-4EDD-9D27-45F967FB80EA}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

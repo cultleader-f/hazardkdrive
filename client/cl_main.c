@@ -660,7 +660,7 @@ void CL_ShutdownAll( void )
 	// shutdown CGame
 	CL_ShutdownCGame();
 	// shutdown UI
-	CL_ShutdownUI();
+	CL_UI_Shutdown();
 
 	// shutdown the renderer
 	if( re.Shutdown )
@@ -803,9 +803,9 @@ void CL_Disconnect( qboolean showMainMenu )
 		clc.demofile = 0;
 	}
 
-	if( uivm && showMainMenu )
+	if( showMainMenu )
 	{
-		VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_NONE );
+		CL_UI_SetActiveMenu( UIMENU_NONE );
 	}
 
 	SCR_StopCinematic();
@@ -1300,7 +1300,7 @@ void CL_Vid_Restart_f( void )
 	// don't let them loop during the restart
 	S_StopAllSounds();
 	// shutdown the UI
-	CL_ShutdownUI();
+	CL_UI_Shutdown();
 	// shutdown the CGame
 	CL_ShutdownCGame();
 	// shutdown the renderer and clear the renderer interface
@@ -2196,20 +2196,14 @@ void CL_Frame( int msec )
 	{
 		// bring up the cd error dialog if needed
 		cls.cddialog = qfalse;
-		if ( uivm )
-		{
-			VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_NEED_CD );
-		}
+		CL_UI_SetActiveMenu( UIMENU_NEED_CD );
 	}
 	else if( cls.state == CA_DISCONNECTED && !( cls.keyCatchers & KEYCATCH_UI )
 		 && !com_sv_running->integer )
 	{
 		// if disconnected, bring up the menu
 		S_StopAllSounds();
-		if ( uivm )
-		{
-			VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_MAIN );
-		}
+		CL_UI_SetActiveMenu( UIMENU_MAIN );
 	}
 
 	// if recording an avi, lock to a fixed fps
@@ -2394,7 +2388,7 @@ void CL_StartHunkUsers( void )
 	if( !cls.uiStarted )
 	{
 		cls.uiStarted = qtrue;
-		CL_InitUI();
+		CL_UI_Init();
 	}
 }
 
@@ -2768,7 +2762,7 @@ void CL_Shutdown( void )
 	S_Shutdown();
 	CL_ShutdownRef();
 
-	CL_ShutdownUI();
+	CL_UI_Shutdown();
 
 	Cmd_RemoveCommand( "cmd" );
 	Cmd_RemoveCommand( "configstrings" );

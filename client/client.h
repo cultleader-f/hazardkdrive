@@ -528,6 +528,21 @@ void Key_SetCatcher( int catcher );
 void LAN_LoadCachedServers();
 void LAN_SaveServersToCache();
 
+//
+// cl_fakk_ui.c (UI dispatcher: native uilib for Ritual games, else the uivm above)
+//
+void CL_UI_Init( void );
+void CL_UI_Shutdown( void );
+qboolean CL_UI_Loaded( void );
+qboolean CL_UI_IsNative( void );
+qboolean CL_UI_IsFullscreen( void );
+void CL_UI_SetActiveMenu( uiMenuCommand_t menu );
+void CL_UI_Refresh( int realtime );
+void CL_UI_DrawConnectScreen( qboolean overlay );
+void CL_UI_KeyEvent( int key, qboolean down );
+void CL_UI_CharEvent( int ch );
+void CL_UI_MouseEvent( int dx, int dy );
+
 
 //
 // cl_net_chan.c

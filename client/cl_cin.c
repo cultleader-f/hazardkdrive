@@ -1802,10 +1802,7 @@ int CIN_PlayCinematic( const char *arg, int x, int y, int w, int h, int systemBi
 	if( cinTable[currentHandle].alterGameState )
 	{
 		// close the menu
-		if( uivm )
-		{
-			VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_NONE );
-		}
+		CL_UI_SetActiveMenu( UIMENU_NONE );
 	}
 	else
 	{

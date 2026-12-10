@@ -1240,18 +1240,23 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 					CL_AddReliableCommand( "skipcinematic" );
 					return;
 				}
-				VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_INGAME );
+				CL_UI_SetActiveMenu( UIMENU_INGAME );
+				if( CL_UI_IsNative() && !( cls.keyCatchers & KEYCATCH_UI ))
+				{
+					// no native in-game menu loaded: escape toggles the console instead
+					Con_ToggleConsole_f();
+				}
 			}
 			else
 			{
 				CL_Disconnect_f();
 				S_StopAllSounds();
-				VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_MAIN );
+				CL_UI_SetActiveMenu( UIMENU_MAIN );
 			}
 			return;
 		}
 
-		VM_Call( uivm, UI_KEY_EVENT, key, down );
+		CL_UI_KeyEvent( key, down );
 		return;
 	}
 
@@ -1267,9 +1272,9 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 
 		CL_AddKeyUpCommands( key, kb );
 
-		if( cls.keyCatchers & KEYCATCH_UI && uivm )
+		if( cls.keyCatchers & KEYCATCH_UI )
 		{
-			VM_Call( uivm, UI_KEY_EVENT, key, down );
+			CL_UI_KeyEvent( key, down );
 		}
 		else if( cls.keyCatchers & KEYCATCH_CGAME && cgvm )
 		{
@@ -1287,10 +1292,7 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 	}
 	else if( cls.keyCatchers & KEYCATCH_UI )
 	{
-		if( uivm )
-		{
-			VM_Call( uivm, UI_KEY_EVENT, key, down );
-		}
+		CL_UI_KeyEvent( key, down );
 	}
 	else if( cls.keyCatchers & KEYCATCH_CGAME )
 	{
@@ -1386,7 +1388,7 @@ void CL_CharEvent( int key )
 	}
 	else if( cls.keyCatchers & KEYCATCH_UI )
 	{
-		VM_Call( uivm, UI_KEY_EVENT, key | K_CHAR_FLAG, qtrue );
+		CL_UI_CharEvent( key );
 	}
 	else if( cls.keyCatchers & KEYCATCH_MESSAGE )
 	{
