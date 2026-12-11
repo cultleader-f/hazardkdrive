@@ -236,18 +236,61 @@ protected:
 	void Draw( float alpha ) override;
 };
 
+// FAKK2's UIFakkLabel (ref: 6b3e91d4): a label that shows the player's state.
+//   playerstat <n>: stats[n] as text, or as a bar with statbar
+//   maxplayerstat <n>: the bar's full value is stats[n] (else statbar's max - min)
+//   statbar <horizontal|vertical> [min max], statbar_shader, statbar_tileshader,
+//   and their _flash shaders, drawn over the bar fading out 750 ms after a change
+//   itemstat <n>: the name of the item in activeItems[n]
+//   invmodelrender <n>: the HUD model of the item in activeItems[n]
+// (ui_fakk.cpp)
+class UIFakkLabel : public UILabel
+{
+public:
+	bool Command( const std::string &keyword, const UIArgs &args ) override;
+
+protected:
+	void Draw( float alpha ) override;
+
+private:
+	void DrawStatbar( float frac, float alpha );
+	void DrawItemModel( void );
+
+	enum { STATBAR_NONE, STATBAR_HORIZONTAL, STATBAR_VERTICAL };
+
+	int   m_playerStat = -1;
+	int   m_maxPlayerStat = -1;
+	int   m_itemStat = -1;
+	int   m_itemModelHand = -1;
+	int   m_orientation = STATBAR_NONE;
+	float m_min = -1.0f;
+	float m_max = -1.0f;
+	float m_lastFrac = 0.0f;
+	int   m_changeTime = 0;
+	int   m_barShader = 0;
+	int   m_flashShader = 0;
+	bool  m_barTile = false;
+};
+
 class UIMenu : public UIWidget
 {
 public:
-	UIMenu( const std::string &name, float width, float height, float motionTime );
+	// direction: the header's slide (from_left, ..., or NONE), over motionTime seconds
+	UIMenu( const std::string &name, float width, float height, const std::string &direction, float motionTime );
 
 	bool Command( const std::string &keyword, const UIArgs &args ) override;
 	void Display( float parentAlpha ) override;
 	bool IsInteractive( void ) const override { return false; }
 	void DrawChildren( float alpha ) override;
 
-	void Show( void );
+	void Show( void );   // slides in if the header gives a direction
 	void Hide( void );
+
+	// the HUD's menus: slides out (Hide follows when IsSlidOut), and keeps the
+	// align sides on the real screen's edges instead of the 4:3 area's
+	void SlideOut( void );
+	bool IsSlidOut( void ) const { return m_slideOutward && !m_sliding; }
+	void SetScreenAnchored( bool anchored ) { m_screenAnchored = anchored; }
 
 	UIWidget *AddWidget( std::unique_ptr<UIWidget> widget );
 	UIWidget *FindWidget( const std::string &name );
@@ -297,6 +340,20 @@ private:
 	std::string m_activeGroup;        // the last activategroup
 	float       m_posX = 0.0f;        // align: the menu's corner in the virtual screen
 	float       m_posY = 0.0f;
+
+	// where the menu is drawn: the align corner, the real screen's edges if
+	// anchored, plus the slide's offset
+	void Origin( float *x, float *y );
+	void StartSlide( bool outward );
+
+	int         m_alignX = -1;        // -1 none, else UI_JUSTIFY_*
+	int         m_alignY = -1;
+	bool        m_screenAnchored = false;
+	int         m_slideDir = UI_MOTION_NONE; // the header's direction
+	float       m_slideTime = 0.0f;   // seconds
+	float       m_slideStart = 0.0f;  // seconds of realtime
+	bool        m_sliding = false;
+	bool        m_slideOutward = false;
 };
 
 // CheckBox: linkcvar 0 or 1, checked_shader / unchecked_shader, checked_command / unchecked_command
@@ -498,6 +555,8 @@ private:
 	void LoadFile( const std::string &filename );
 	int  RowAt( float x, float y ) const; // item index under a point, or -1
 	int  VisibleRows( void ) const;
+	float HeaderHeight( void ) const;   // the title row, when the script names headers
+	bool AlternateShown( void ) const;  // the alternate key column fits in the rect
 	void Scroll( int rows );
 	void MoveHighlight( int direction );
 	void KeysFor( const std::string &command, int keys[2] ) const;
@@ -513,6 +572,15 @@ private:
 	float m_rowHeight = 22.0f;
 	float m_fillWidth = 16.0f;
 	float m_keyWidth = 68.0f;
+	float m_altKeyWidth = 0.0f;
+	int   m_fillShader = 0;
+	struct Header
+	{
+		std::string title;
+		int shader = 0;
+	};
+	std::vector<Header> m_headers; // the columns' titles: action, primary, alternate
+	UIColor m_titleFg = { 1.0f, 1.0f, 1.0f, 1.0f }, m_titleBg = { 0.0f, 0.0f, 0.0f, 0.0f };
 
 	UIColor m_inactiveFg = { 0.0f, 0.0f, 0.0f, 1.0f }, m_inactiveBg = { 0.0f, 0.0f, 0.0f, 0.0f };
 	UIColor m_highlightFg = { 1.0f, 1.0f, 1.0f, 1.0f }, m_highlightBg = { 0.0f, 0.0f, 0.0f, 0.0f };

@@ -56,7 +56,8 @@ typedef struct
 #define FGAME_CS_IMAGES         ( FGAME_CS_SOUNDS + MAX_SOUNDS )
 #define FGAME_CS_LIGHTSTYLES    ( FGAME_CS_IMAGES + FGAME_MAX_IMAGES )
 #define FGAME_CS_PLAYERS        ( FGAME_CS_LIGHTSTYLES + FGAME_MAX_LIGHTSTYLES )
-#define FGAME_CS_ITEMS          ( FGAME_CS_PLAYERS + MAX_CLIENTS )
+#define FGAME_MAX_CLIENTS       128 /* FAKK2's MAX_CLIENTS; Q3's is 64 */
+#define FGAME_CS_ITEMS          ( FGAME_CS_PLAYERS + FGAME_MAX_CLIENTS ) /* 0x380, as FAKK2's HUD reads them */
 
 /* Alice configstring layout (verified from Alice): MAX_MODELS = 512, MAX_CONFIGSTRINGS = 1328 */
 #define ALICE_MAX_MODELS        512

@@ -397,6 +397,12 @@ rescan:
 
 	// we may want to put a "connect to other server" command here
 
+	// FAKK2's cgame has no centerprint: the engine's UI draws it
+	if( CL_FCGame_Active() && CL_UI_ServerPrint() )
+	{
+		return qfalse;
+	}
+
 	// cgame can now act on the command
 	return qtrue;
 }

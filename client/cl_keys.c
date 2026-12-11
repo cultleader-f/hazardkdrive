@@ -1242,11 +1242,24 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 			}
 			if( cls.state == CA_ACTIVE && !clc.demoplaying )
 			{
-				if ( CL_FCGame_Active() && ( cl.snap.ps.pm_flags & ( 1 << 8 ) ) )
+				if ( CL_FCGame_Active() )
 				{
-					/* In FAKK2 cinematic camera view (PMF_CAMERA_VIEW), ESC skips the cutscene */
-					CL_AddReliableCommand( "skipcinematic" );
-					return;
+					/* FAKK2: escape skips a cinematic while the level is in one
+					   (from its "cinematic" to its "noncinematic", cameras or
+					   not); a second escape within a second opens the menu
+					   (ref: 4abfca3b) */
+					static int lastEscape = -1000000;
+					qboolean again = ( cls.realtime - lastEscape < 1000 ) ? qtrue : qfalse;
+
+					if( !again )
+					{
+						lastEscape = cls.realtime;
+						if( CL_FGame_InCinematic() )
+						{
+							CL_AddReliableCommand( "skipcinematic" );
+							return;
+						}
+					}
 				}
 				CL_UI_SetActiveMenu( UIMENU_INGAME );
 				if( CL_UI_IsNative() && !( cls.keyCatchers & KEYCATCH_UI ))

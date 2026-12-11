@@ -8,6 +8,13 @@
  * rows, sounds, and one "binditem <name> <command> ..." per row (the extra
  * arguments pick Alice's animation in the 3D view, phase 5).
  *
+ * FAKK2's bind.scr also names a title row ("header <column> <title>
+ * [shader]"), a shader for the fill column and an alternate key column;
+ * that column is shown when it fits in the rect (FAKK2's 320 wide list; not
+ * Alice's, whose width holds only the primary key). The rows' background
+ * then spans the rect. FAKK2 draws the rows' names and keys as pictures (textures/bind/);
+ * here they are text.
+ *
  * A row shows its name and the keys bound to its command. A click or Enter
  * makes the row wait for a key (UIWindowManager::BindKeyToCommand): the key
  * is bound to the command, Escape cancels, Backspace or Delete clears the
@@ -54,6 +61,7 @@ void UIBindList::LoadFile( const std::string &filename )
 	UIScript script;
 
 	m_items.clear();
+	m_headers.clear();
 	if ( filename.empty() || ( !script.Load( filename.c_str() ) && !script.Load( ( "ui/" + filename ).c_str() ) ) )
 	{
 		UI_Warning( "FakkBindList: couldn't load %s\n", filename.c_str() );
@@ -80,8 +88,28 @@ void UIBindList::LoadFile( const std::string &filename )
 		}
 		else if ( !_stricmp( k, "bind_commandwidth" ) )        m_commandWidth = ArgNum( args, 0, m_commandWidth );
 		else if ( !_stricmp( k, "bind_commandheight" ) )       m_rowHeight = ArgNum( args, 0, m_rowHeight );
-		else if ( !_stricmp( k, "bind_fillwidth" ) )           m_fillWidth = ArgNum( args, 0, m_fillWidth );
+		else if ( !_stricmp( k, "bind_fillwidth" ) )
+		{
+			m_fillWidth = ArgNum( args, 0, m_fillWidth );
+			m_fillShader = args.size() > 1 ? UI_RegisterShader( args[1] ) : 0;
+		}
 		else if ( !_stricmp( k, "bind_primarykeywidth" ) )     m_keyWidth = ArgNum( args, 0, m_keyWidth );
+		else if ( !_stricmp( k, "bind_alternatekeywidth" ) )   m_altKeyWidth = ArgNum( args, 0, m_altKeyWidth );
+		else if ( !_stricmp( k, "header" ) && args.size() >= 2 )
+		{
+			int column = atoi( args[0].c_str() );
+			if ( column >= 1 && column <= 3 )
+			{
+				if ( (int)m_headers.size() < column )
+				{
+					m_headers.resize( column );
+				}
+				m_headers[column - 1].title = args[1];
+				m_headers[column - 1].shader = args.size() > 2 ? UI_RegisterShader( args[2] ) : 0;
+			}
+		}
+		else if ( !_stricmp( k, "titleforegroundcolor" ) )     m_titleFg = ArgRGBA( args );
+		else if ( !_stricmp( k, "titlebackgroundcolor" ) )     m_titleBg = ArgRGBA( args );
 		else if ( !_stricmp( k, "inactiveforegroundcolor" ) )  m_inactiveFg = ArgRGBA( args );
 		else if ( !_stricmp( k, "inactivebackgroundcolor" ) )  m_inactiveBg = ArgRGBA( args );
 		else if ( !_stricmp( k, "highlightforegroundcolor" ) ) m_highlightFg = ArgRGBA( args );
@@ -92,16 +120,26 @@ void UIBindList::LoadFile( const std::string &filename )
 		else if ( !_stricmp( k, "changesound" ) )              m_changeSound = args.empty() ? "" : args[0];
 		else if ( !_stricmp( k, "activesound" ) )              m_activeSound = args.empty() ? "" : args[0];
 		else if ( !_stricmp( k, "entersound" ) )               m_enterSound = args.empty() ? "" : args[0];
-		// bind_width/height (the rect gives them), the alternate key column,
-		// header, align and the title and select colors are not used
+		// bind_width/height (the rect gives them), the heights of the key
+		// columns, align and the select colors are not used
 	}
 	m_highlight = m_items.empty() ? -1 : 0;
 	m_top = 0;
 }
 
+float UIBindList::HeaderHeight( void ) const
+{
+	return m_headers.empty() ? 0.0f : m_rowHeight;
+}
+
+bool UIBindList::AlternateShown( void ) const
+{
+	return m_altKeyWidth > 0.0f && m_commandWidth + m_fillWidth + m_keyWidth + m_altKeyWidth <= m_rect.w;
+}
+
 int UIBindList::VisibleRows( void ) const
 {
-	int rows = m_rowHeight > 0.0f ? (int)( m_rect.h / m_rowHeight ) : 0;
+	int rows = m_rowHeight > 0.0f ? (int)( ( m_rect.h - HeaderHeight() ) / m_rowHeight ) : 0;
 	return rows > 0 ? rows : 1;
 }
 
@@ -111,7 +149,12 @@ int UIBindList::RowAt( float x, float y ) const
 	{
 		return -1;
 	}
-	int row = m_top + (int)( ( y - m_rect.y ) / m_rowHeight );
+	float top = m_rect.y + HeaderHeight();
+	if ( y < top )
+	{
+		return -1;
+	}
+	int row = m_top + (int)( ( y - top ) / m_rowHeight );
 	return row < (int)m_items.size() && row - m_top < VisibleRows() ? row : -1;
 }
 
@@ -328,6 +371,43 @@ void UIBindList::Draw( float alpha )
 		scale = ( m_rowHeight - 2.0f ) / fontHeight;
 	}
 
+	bool alternate = AlternateShown();
+	float rowWidth = alternate ? m_rect.w : m_commandWidth + m_fillWidth + m_keyWidth;
+	float keyX = m_rect.x + m_commandWidth + m_fillWidth;
+	float altX = keyX + m_keyWidth;
+	float altWidth = m_altKeyWidth;
+
+	float headerHeight = HeaderHeight();
+	if ( headerHeight > 0.0f )
+	{
+		UIRect header = { m_rect.x, m_rect.y, rowWidth, headerHeight };
+		if ( m_titleBg.a > 0.0f )
+		{
+			UI_FillRect( header, m_titleBg, m_titleBg.a * alpha );
+		}
+		if ( m_fillShader && m_fillWidth > 0.0f )
+		{
+			UI_DrawPic( { m_rect.x + m_commandWidth, m_rect.y, m_fillWidth, headerHeight }, m_fillShader, true, alpha );
+		}
+		const UIRect cells[3] = { { m_rect.x, m_rect.y, m_commandWidth, headerHeight },
+		                          { keyX, m_rect.y, m_keyWidth, headerHeight },
+		                          { altX, m_rect.y, altWidth, headerHeight } };
+		for ( size_t c = 0; c < m_headers.size() && c < ( alternate ? 3u : 2u ); c++ )
+		{
+			if ( m_headers[c].shader )
+			{
+				UI_DrawPic( cells[c], m_headers[c].shader, false, alpha );
+			}
+			else if ( !m_headers[c].title.empty() )
+			{
+				float width = UI_TextWidth( font, m_headers[c].title.c_str() ) * scale;
+				UI_DrawString( font, m_headers[c].title.c_str(), cells[c].x + 0.5f * ( cells[c].w - width ),
+				               cells[c].y + 0.5f * ( headerHeight - fontHeight * scale ), scale, 0.0f, 0.0f, 0.0f,
+				               m_titleFg, m_titleFg.a * alpha );
+			}
+		}
+	}
+
 	int rows = VisibleRows();
 	for ( int i = 0; i < rows && m_top + i < (int)m_items.size(); i++ )
 	{
@@ -338,16 +418,20 @@ void UIBindList::Draw( float alpha )
 		const UIColor &fg = active ? m_activeFg : highlighted ? m_highlightFg : m_inactiveFg;
 		const UIColor &bg = active ? m_activeBg : highlighted ? m_highlightBg : m_inactiveBg;
 
-		UIRect row = { m_rect.x, m_rect.y + i * m_rowHeight, m_commandWidth + m_fillWidth + m_keyWidth, m_rowHeight };
+		UIRect row = { m_rect.x, m_rect.y + headerHeight + i * m_rowHeight, rowWidth, m_rowHeight };
 		if ( bg.a > 0.0f )
 		{
 			UI_FillRect( row, bg, bg.a * alpha );
+		}
+		if ( m_fillShader && m_fillWidth > 0.0f )
+		{
+			UI_DrawPic( { row.x + m_commandWidth, row.y, m_fillWidth, m_rowHeight }, m_fillShader, true, alpha );
 		}
 
 		float textY = row.y + 0.5f * ( m_rowHeight - fontHeight * scale );
 		UI_DrawString( font, item.name.c_str(), row.x + 2.0f, textY, scale, 0.0f, 0.0f, 0.0f, fg, fg.a * alpha );
 
-		std::string keys;
+		std::string keys, altKeys;
 		if ( active )
 		{
 			keys = "?";
@@ -356,7 +440,12 @@ void UIBindList::Draw( float alpha )
 		{
 			int bound[2];
 			KeysFor( item.command, bound );
-			if ( bound[0] >= 0 )
+			if ( alternate )
+			{
+				keys = bound[0] >= 0 ? KeyName( bound[0] ) : "";
+				altKeys = bound[1] >= 0 ? KeyName( bound[1] ) : "";
+			}
+			else if ( bound[0] >= 0 )
 			{
 				keys = KeyName( bound[0] );
 				if ( bound[1] >= 0 )
@@ -370,7 +459,6 @@ void UIBindList::Draw( float alpha )
 			}
 		}
 
-		float keyX = row.x + m_commandWidth + m_fillWidth;
 		if ( active && m_activeBorder.a > 0.0f )
 		{
 			const float b = 1.0f;
@@ -384,6 +472,12 @@ void UIBindList::Draw( float alpha )
 			float width = UI_TextWidth( font, keys.c_str() ) * scale;
 			UI_DrawString( font, keys.c_str(), keyX + 0.5f * ( m_keyWidth - width ), textY, scale, 0.0f, 0.0f, 0.0f, fg,
 			               fg.a * alpha );
+		}
+		if ( !altKeys.empty() )
+		{
+			float width = UI_TextWidth( font, altKeys.c_str() ) * scale;
+			UI_DrawString( font, altKeys.c_str(), altX + 0.5f * ( altWidth - width ), textY, scale, 0.0f, 0.0f, 0.0f,
+			               fg, fg.a * alpha );
 		}
 	}
 

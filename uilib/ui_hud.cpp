@@ -937,6 +937,10 @@ void UI_InitHUD( void )
 		uii.Cvar_Create( "ui_subtitles", "1", UILIB_CVAR_ARCHIVE );
 		s_dialog = new DialogText();
 	}
+	if ( ui.game == UILIB_GAME_FAKK2 )
+	{
+		UI_InitFakkHud();
+	}
 	s_lastHudTime = ui.realtime;
 }
 
@@ -948,6 +952,7 @@ void UI_ShutdownHUD( void )
 	s_centerPrint = nullptr;
 	delete s_dialog;
 	s_dialog = nullptr;
+	UI_ShutdownFakkHud();
 }
 
 /* the game's WidgetPrintf (Alice's UI_WidgetPrint; ref: 351b6b07): only
@@ -982,6 +987,11 @@ void UI_DrawHUD( int realtime )
 		bool visible = uii.Client_IsActive() && uii.Cvar_GetValue( "ui_hud" ) != 0.0f &&
 		               !( uii.Client_GetPlayerStat( 5 ) & 1 ) && !UI_CurrentMenu();
 		s_aliceHud->Draw( realtime, visible );
+		UI_BeginFrame();
+	}
+	if ( ui.game == UILIB_GAME_FAKK2 )
+	{
+		UI_DrawFakkHud();
 		UI_BeginFrame();
 	}
 	if ( s_dialog && uii.Cvar_GetValue( "ui_subtitles" ) != 0.0f && !UI_CurrentMenu() )

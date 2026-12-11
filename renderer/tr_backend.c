@@ -690,6 +690,11 @@ void __cdecl RB_ShowImages(int quiet)
     end = ri.Milliseconds();
     if (!quiet) {
         ri.Printf(PRINT_DEVELOPER_LEVEL, "%i msec to draw all images\n", end - start);
+    } else {
+        /* the precache at the end of registration: the images are uploaded
+         * now; clear the grid, which otherwise shows for the frames until the
+         * game draws a whole screen (FAKK2 draws nothing while loading) */
+        qglClear(GL_COLOR_BUFFER_BIT);
     }
 }
 

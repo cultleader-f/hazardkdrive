@@ -505,6 +505,9 @@ void CL_InitCGame( void );
 
 // cl_cgame_fakk.c (native GetCGameAPI bridge, enabled when sv_fgame 1 or cl_fgame 1)
 qboolean CL_FCGame_Active( void );
+qboolean CL_FGame_InCinematic( void );
+void CL_FGame_DrawViewBlends( void );
+qboolean CL_UI_ServerPrint( void );
 qboolean CL_FCGame_Enabled( void );
 void CL_FCGame_Init( void );
 void CL_FCGame_Shutdown( void );

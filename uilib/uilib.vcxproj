@@ -61,6 +61,7 @@
     <ClCompile Include="ui_autoscroll.cpp" />
     <ClCompile Include="ui_loadsave.cpp" />
     <ClCompile Include="ui_draw.cpp" />
+    <ClCompile Include="ui_fakk.cpp" />
     <ClCompile Include="ui_main.cpp" />
     <ClCompile Include="ui_menu.cpp" />
     <ClCompile Include="ui_script.cpp" />

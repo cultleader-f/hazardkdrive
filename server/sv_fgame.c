@@ -1114,14 +1114,13 @@ static void FG_LocationPrintf( fgame_gentity_t *ent, int x, int y, const char *f
 	char msg[1024];
 	int clientNum;
 
-	(void)x; (void)y;
 	if ( !ent ) return;
 	clientNum = SV_FGame_NumForGentity( ent );
 	if ( clientNum < 0 || clientNum >= sv_maxclients->integer ) return;
 	va_start( argptr, fmt );
 	Q_vsnprintf( msg, sizeof( msg ), fmt, argptr );
 	va_end( argptr );
-	SV_GameSendServerCommand( clientNum, va( "cp \"%s\"", msg ) );
+	SV_GameSendServerCommand( clientNum, va( "lp %d %d \"%s\"", x, y, msg ) );
 }
 
 static const char *FG_ResolveSoundPath( const char *sound_name )

@@ -126,9 +126,10 @@ static void UI_ParseLayout( UIScript &script, UIMenu *&menu, int depth )
 
 			float width = args.size() > 1 ? (float)atof( args[1].c_str() ) : 640.0f;
 			float height = args.size() > 2 ? (float)atof( args[2].c_str() ) : 480.0f;
+			std::string direction = args.size() > 3 ? args[3] : std::string();
 			float motion = args.size() > 4 ? (float)atof( args[4].c_str() ) : 0.0f;
 
-			auto created = std::make_unique<UIMenu>( args[0], width, height, motion );
+			auto created = std::make_unique<UIMenu>( args[0], width, height, direction, motion );
 			menu = created.get();
 			s_menus.push_back( std::move( created ) );
 		}

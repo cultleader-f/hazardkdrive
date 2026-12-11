@@ -128,16 +128,52 @@ void UI_DrawPic( const UIRect &rect, int shader, bool tile, float alpha )
 	float x = s_offsetX + ( s_originX + rect.x ) * s_scale;
 	float y = s_offsetY + ( s_originY + rect.y ) * s_scale;
 
+	float imageW = (float)uii.Rend_GetShaderWidth( shader );
+	float imageH = (float)uii.Rend_GetShaderHeight( shader );
+
 	UI_SetColor( 1.0f, 1.0f, 1.0f, alpha );
 	if ( tile )
 	{
-		uii.Rend_DrawTilePic( x, y, rect.w * s_scale, rect.h * s_scale, shader );
+		// a texel per virtual pixel, scaled like the rest of the menu: the
+		// games drew their 640x480 menus unscaled, and a tile at the real
+		// screen's pixels comes out smaller than the stretched pieces beside
+		// it (the FAKK2 settings frames' edges against their corners)
+		float s2 = imageW > 0.0f ? rect.w / imageW : 1.0f;
+		float t2 = imageH > 0.0f ? rect.h / imageH : 1.0f;
+		uii.Rend_DrawStretchPic( x, y, rect.w * s_scale, rect.h * s_scale, 0.0f, 0.0f, s2, t2, shader );
 	}
 	else
 	{
-		uii.Rend_DrawStretchPic( x, y, rect.w * s_scale, rect.h * s_scale, 0.0f, 0.0f, 1.0f, 1.0f, shader );
+		// half a texel in from each edge: a shader that repeats ("map", not
+		// "clampmap") would otherwise blend its opposite edge into the first
+		// row and column once the virtual screen is scaled up (the seams at
+		// the FAKK2 weapon HUD's left and bottom edges)
+		float s = imageW > 0.0f ? 0.5f / imageW : 0.0f;
+		float t = imageH > 0.0f ? 0.5f / imageH : 0.0f;
+		uii.Rend_DrawStretchPic( x, y, rect.w * s_scale, rect.h * s_scale, s, t, 1.0f - s, 1.0f - t, shader );
 	}
 	uii.Rend_SetColor( nullptr );
+}
+
+// part of a shader: texture coordinates from s1,t1 to s2,t2, in the color
+void UI_DrawSubPic( const UIRect &rect, int shader, float s1, float t1, float s2, float t2, const UIColor &color )
+{
+	if ( !shader || color.a <= 0.0f || rect.w <= 0.0f || rect.h <= 0.0f )
+	{
+		return;
+	}
+	UI_SetColor( color.r, color.g, color.b, color.a );
+	uii.Rend_DrawStretchPic( s_offsetX + ( s_originX + rect.x ) * s_scale, s_offsetY + ( s_originY + rect.y ) * s_scale,
+	                         rect.w * s_scale, rect.h * s_scale, s1, t1, s2, t2, shader );
+	uii.Rend_SetColor( nullptr );
+}
+
+void UI_RectToScreen( const UIRect &rect, float *x, float *y, float *w, float *h )
+{
+	*x = s_offsetX + ( s_originX + rect.x ) * s_scale;
+	*y = s_offsetY + ( s_originY + rect.y ) * s_scale;
+	*w = rect.w * s_scale;
+	*h = rect.h * s_scale;
 }
 
 void UI_DrawString( fontheader_t *font, const char *text, float x, float y, float scale, float angle,

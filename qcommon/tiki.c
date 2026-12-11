@@ -132,9 +132,14 @@ static char *TIKI_StrDup( const char *s )
 	return p;
 }
 
+/* The setup's "path" goes in front of every skelmodel and animation name,
+ * subfolders in the name included: item_healthplant.tik's
+ * "healthplant/healthplant.tan" under "models/items/health". Taking a name
+ * with a slash as already complete left that TIKI with no animations
+ * (ref: 3f9bf932). */
 static void TIKI_JoinPath( const char *baseDir, const char *file, char *out, int outSize )
 {
-	if ( !baseDir || !baseDir[0] || strchr( file, '/' ) || strchr( file, '\\' ) )
+	if ( !baseDir || !baseDir[0] )
 	{
 		TIKI_NormalizePath( file, out, outSize );
 		return;
@@ -747,18 +752,30 @@ static void TIKI_ParseCmdList( tiki_parse_state_t *ps, tiki_lexer_t *lex, qboole
 	char tok[256];
 	char *args[TIKI_CMD_MAX_ARGS_E];
 	int argc;
+	int frameNum = 0;
+	qboolean inBlock = qfalse;
 
 	if ( !TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) || strcmp( tok, "{" ) ) return;
 
 	while ( TIKI_Lexer_Next( lex, tok, sizeof( tok ), qtrue ) )
 	{
-		int frameNum = 0;
 		if ( !strcmp( tok, "}" ) ) break;
 
 		argc = 0;
 		if ( !isInit )
 		{
-			if ( !Q_stricmp( tok, "every" ) )
+			/* A "(" line opens an emitter/spawn block: it and every line up
+			 * to the closing ")" carry no frame number and reuse the frame
+			 * of the command that opened the block. Reading their first word
+			 * as a frame number turned "scalemin 0.2" into a command "0.2"
+			 * (ref: 54aa8494). */
+			if ( !strcmp( tok, "(" ) )
+				inBlock = qtrue;
+			else if ( !strcmp( tok, ")" ) )
+				inBlock = qfalse;
+			else if ( inBlock )
+				;
+			else if ( !Q_stricmp( tok, "every" ) )
 				frameNum = -1; /* TIKI_FRAME_CMD_EVERY_FRAME */
 			else if ( !Q_stricmp( tok, "exit" ) )
 				frameNum = -2; /* TIKI_FRAME_CMD_EXIT */
@@ -770,7 +787,8 @@ static void TIKI_ParseCmdList( tiki_parse_state_t *ps, tiki_lexer_t *lex, qboole
 				frameNum = 0;
 			else
 				frameNum = atoi( tok );
-			if ( !TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) ) continue;
+			if ( !inBlock && strcmp( tok, ")" ) &&
+			     !TIKI_Lexer_Next( lex, tok, sizeof( tok ), qfalse ) ) continue;
 		}
 
 		args[argc++] = TIKI_StrDup( tok );

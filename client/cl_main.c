@@ -725,6 +725,13 @@ void CL_MapLoading( void )
 	Con_Close();
 	cls.keyCatchers = 0;
 
+	/* Alice and FAKK2 close every menu when a map loads: a menu button's
+	   "map intro" would otherwise leave it up over the game (ref: f2d57f95) */
+	if( CL_UI_IsNative() )
+	{
+		CL_UI_SetActiveMenu( UIMENU_NONE );
+	}
+
 	// if we are already connected to the local host, stay connected
 	if( cls.state >= CA_CONNECTED && !Q_stricmp( cls.servername, "localhost" ))
 	{

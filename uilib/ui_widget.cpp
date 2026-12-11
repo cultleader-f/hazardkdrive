@@ -97,15 +97,24 @@ static int JustifyValue( const std::string &word )
 	return UI_JUSTIFY_CENTER;
 }
 
+// direction words, of widgets and of menu headers
+static int MotionDirection( const std::string &word )
+{
+	const char *dir = word.c_str();
+	return !_stricmp( dir, "from_left" ) ? UI_MOTION_LEFT
+	     : !_stricmp( dir, "from_right" ) ? UI_MOTION_RIGHT
+	     : !_stricmp( dir, "from_bottom" ) ? UI_MOTION_BOTTOM
+	     : !_stricmp( dir, "from_top" ) ? UI_MOTION_TOP
+	     : !_stricmp( dir, "from_point" ) ? UI_MOTION_POINT
+	     : UI_MOTION_NONE;
+}
+
 // UIWidget keywords that are read but not used yet
 static const char *const s_ignoredKeywords[] =
 {
 	"borderstyle", "bordercolor", "forcescissor", "stopsound",
 	"stretch", "align", "noparentclip", "noparentadjust",
-	"aliascache", "norescale", "size_changed", "allowactivate", "vidmode",
-	// FAKK2 HUD labels (healthhud, weaphud, ...): later
-	"playerstat", "maxplayerstat", "statbar", "statbar_shader", "statbar_tileshader",
-	"statbar_tileshader_flash", "invmodelrender", "updatecvar",
+	"aliascache", "norescale", "size_changed", "allowactivate", "vidmode", "updatecvar",
 };
 
 static bool IsIgnoredKeyword( const std::string &keyword )
@@ -267,14 +276,7 @@ bool UIWidget::Command( const std::string &keyword, const UIArgs &args )
 	else if ( !_stricmp( k, "direction" ) )
 	{
 		// direction <from_*> [time] [x y] (ref: 54fcc298)
-		const std::string dirArg = ArgString( args, 0 );
-		const char *dir = dirArg.c_str();
-		m_direction = !_stricmp( dir, "from_left" ) ? UI_MOTION_LEFT
-		            : !_stricmp( dir, "from_right" ) ? UI_MOTION_RIGHT
-		            : !_stricmp( dir, "from_bottom" ) ? UI_MOTION_BOTTOM
-		            : !_stricmp( dir, "from_top" ) ? UI_MOTION_TOP
-		            : !_stricmp( dir, "from_point" ) ? UI_MOTION_POINT
-		            : UI_MOTION_NONE;
+		m_direction = MotionDirection( ArgString( args, 0 ) );
 		if ( args.size() > 1 )
 		{
 			m_motionTime = ArgFloat( args, 1, 0.0f );
@@ -888,10 +890,17 @@ UIMenu
 ==============================================================================
 */
 
-UIMenu::UIMenu( const std::string &name, float width, float height, float motionTime )
+UIMenu::UIMenu( const std::string &name, float width, float height, const std::string &direction, float motionTime )
 	: UIWidget( "Menu" )
 {
-	(void)motionTime; // the menu's slide in: not drawn yet
+	// the header's slide: every Alice menu has NONE; FAKK2's bosshud slides in
+	// from the left (ref: 6b3e91d4). from_point needs a point: not for menus
+	m_slideDir = MotionDirection( direction );
+	if ( m_slideDir == UI_MOTION_POINT )
+	{
+		m_slideDir = UI_MOTION_NONE;
+	}
+	m_slideTime = motionTime;
 	m_name = name;
 	m_rect.w = width;
 	m_rect.h = height;
@@ -933,12 +942,12 @@ bool UIMenu::Command( const std::string &keyword, const UIArgs &args )
 		for ( const std::string &word : args )
 		{
 			const char *s = word.c_str();
-			if ( !_stricmp( s, "left" ) )         m_posX = 0.0f;
-			else if ( !_stricmp( s, "right" ) )   m_posX = 640.0f - m_rect.w;
-			else if ( !_stricmp( s, "top" ) )     m_posY = 0.0f;
-			else if ( !_stricmp( s, "bottom" ) )  m_posY = 480.0f - m_rect.h;
-			else if ( !_stricmp( s, "centerx" ) ) m_posX = ( 640.0f - m_rect.w ) * 0.5f;
-			else if ( !_stricmp( s, "centery" ) ) m_posY = ( 480.0f - m_rect.h ) * 0.5f;
+			if ( !_stricmp( s, "left" ) )         { m_posX = 0.0f; m_alignX = UI_JUSTIFY_LEFT; }
+			else if ( !_stricmp( s, "right" ) )   { m_posX = 640.0f - m_rect.w; m_alignX = UI_JUSTIFY_RIGHT; }
+			else if ( !_stricmp( s, "top" ) )     { m_posY = 0.0f; m_alignY = UI_JUSTIFY_LEFT; }
+			else if ( !_stricmp( s, "bottom" ) )  { m_posY = 480.0f - m_rect.h; m_alignY = UI_JUSTIFY_RIGHT; }
+			else if ( !_stricmp( s, "centerx" ) ) { m_posX = ( 640.0f - m_rect.w ) * 0.5f; m_alignX = UI_JUSTIFY_CENTER; }
+			else if ( !_stricmp( s, "centery" ) ) { m_posY = ( 480.0f - m_rect.h ) * 0.5f; m_alignY = UI_JUSTIFY_CENTER; }
 		}
 	}
 	else if ( !_stricmp( k, "menushader" ) || !_stricmp( k, "selmenushader" ) || !_stricmp( k, "addpopup" ) )
@@ -984,6 +993,7 @@ void UIMenu::Show( void )
 	m_pressed = nullptr;
 	m_keyboardSelect = false;
 	m_mouseDown = false;
+	StartSlide( false );
 
 	if ( !m_showCommand.empty() )
 	{
@@ -1014,9 +1024,73 @@ void UIMenu::Display( float parentAlpha )
 		widget->RunWaitCommands( ui.realtime );
 	}
 
-	UI_SetOrigin( m_posX, m_posY );
+	float x, y;
+	Origin( &x, &y );
+	UI_SetOrigin( x, y );
 	UIWidget::Display( parentAlpha );
 	UI_SetOrigin( 0.0f, 0.0f );
+}
+
+/*
+ * The header's slide (FAKK2's menu motion, ref: 6b3e91d4): in from beyond the
+ * real screen's edge to the align place, and out the same way, at an even
+ * speed. Stack menus only slide in: they are not kept on screen after Hide.
+ */
+void UIMenu::StartSlide( bool outward )
+{
+	m_slideOutward = outward;
+	m_sliding = m_slideDir != UI_MOTION_NONE && m_slideTime > 0.0f;
+	m_slideStart = ui.realtime / 1000.0f;
+}
+
+void UIMenu::SlideOut( void )
+{
+	StartSlide( true );
+}
+
+void UIMenu::Origin( float *x, float *y )
+{
+	float left, top, right, bottom;
+	UI_ScreenEdges( &left, &top, &right, &bottom );
+
+	*x = m_posX;
+	*y = m_posY;
+	if ( m_screenAnchored )
+	{
+		if ( m_alignX == UI_JUSTIFY_LEFT )       *x = left;
+		else if ( m_alignX == UI_JUSTIFY_RIGHT ) *x = right - m_rect.w;
+		if ( m_alignY == UI_JUSTIFY_LEFT )       *y = top;
+		else if ( m_alignY == UI_JUSTIFY_RIGHT ) *y = bottom - m_rect.h;
+	}
+
+	// f: 0 at home, 1 out of view
+	float f = m_slideOutward ? 1.0f : 0.0f;
+	if ( m_sliding )
+	{
+		f = ( ui.realtime / 1000.0f - m_slideStart ) / m_slideTime;
+		if ( f >= 1.0f )
+		{
+			f = 1.0f;
+			m_sliding = false;
+		}
+		else if ( f < 0.0f )
+		{
+			f = 0.0f;
+		}
+		if ( !m_slideOutward )
+		{
+			f = 1.0f - f;
+		}
+	}
+
+	switch ( m_slideDir )
+	{
+	case UI_MOTION_LEFT:   *x += ( left - m_rect.w - *x ) * f; break;
+	case UI_MOTION_RIGHT:  *x += ( right - *x ) * f; break;
+	case UI_MOTION_TOP:    *y += ( top - m_rect.h - *y ) * f; break;
+	case UI_MOTION_BOTTOM: *y += ( bottom - *y ) * f; break;
+	default: break;
+	}
 }
 
 void UIMenu::DrawChildren( float alpha )
@@ -1030,8 +1104,10 @@ void UIMenu::DrawChildren( float alpha )
 void UIMenu::LocalCursor( float *x, float *y )
 {
 	UI_CursorPosition( x, y );
-	*x -= m_posX;
-	*y -= m_posY;
+	float originX, originY;
+	Origin( &originX, &originY );
+	*x -= originX;
+	*y -= originY;
 }
 
 UIWidget *UIMenu::WidgetAt( float x, float y )
@@ -1381,6 +1457,11 @@ std::unique_ptr<UIWidget> UI_CreateWidget( const std::string &type )
 {
 	if ( !_stricmp( type.c_str(), "Label" ) )
 	{
+		// FAKK2's HUD Labels take UIFakkLabel's keywords (ref: 6b3e91d4)
+		if ( ui.game == UILIB_GAME_FAKK2 )
+		{
+			return std::make_unique<UIFakkLabel>();
+		}
 		return std::make_unique<UILabel>();
 	}
 	if ( !_stricmp( type.c_str(), "Button" ) )

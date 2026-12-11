@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define UILIB_API_VERSION 2
+#define UILIB_API_VERSION 3
 
 /* Which game's .urc dialect and engine-side menus to use; same values as sv_fgame. */
 typedef enum
@@ -70,6 +70,8 @@ typedef struct uiModelDraw_s
 	const char *hiddenSurface;       /* a surface not drawn, or NULL (the mirror Alice's blink) */
 	int         numLights;
 	uiLight_t   lights[2];
+	int         ambient;             /* 0..255 added to the model's ambient light: a scene with
+	                                    no world has none */
 } uiModelDraw_t;
 
 typedef struct uiimport_s

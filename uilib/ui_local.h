@@ -46,6 +46,8 @@ void  UI_SetOrigin( float x, float y );       // the menu's corner, added to eve
 void  UI_FillScreen( const UIColor &color );  // the whole screen, black bars included
 void  UI_FillRect( const UIRect &rect, const UIColor &color, float alpha );
 void  UI_DrawPic( const UIRect &rect, int shader, bool tile, float alpha );
+void  UI_DrawSubPic( const UIRect &rect, int shader, float s1, float t1, float s2, float t2, const UIColor &color );
+void  UI_RectToScreen( const UIRect &rect, float *x, float *y, float *w, float *h ); // under the origin
 void  UI_DrawString( fontheader_t *font, const char *text, float x, float y, float scale, float angle,
                      float spacingX, float spacingY, const UIColor &color, float alpha );
 float UI_TextWidth( fontheader_t *font, const char *text );  // virtual pixels at scale 1
@@ -104,5 +106,10 @@ void  UI_ShutdownHUD( void );
 void  UI_DrawHUD( int realtime );
 void  UI_WidgetPrint( const char *widget, const char *text );
 void  UI_Hud_f( void );
+
+/* ui_fakk.cpp: FAKK2's HUD menus and the inventory's HUD models */
+void  UI_InitFakkHud( void );
+void  UI_ShutdownFakkHud( void );
+void  UI_DrawFakkHud( void );
 void  UI_CenterPrint_f( void );
 void  UI_LocationPrint_f( void );

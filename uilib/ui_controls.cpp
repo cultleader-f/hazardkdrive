@@ -113,13 +113,15 @@ void UICheckBox::Activate( void )
 // UICheckBox::Draw (ref: 27fc0edc): a 16x16 box at the left edge, centred
 // vertically, and the title to its right whatever the fontjustify. Alice
 // draws its "highlight" shader over the box while hovered; that shader is in
-// none of the paks, so nothing is drawn for it here
+// none of the paks, so nothing is drawn for it here. FAKK2's box is 16 in
+// from the left edge and its title 16 past the box (ref: d706ec6e)
 void UICheckBox::Draw( float alpha )
 {
 	const float boxSize = 16.0f;
+	const float inset = ui.game == UILIB_GAME_FAKK2 ? 16.0f : 0.0f;
 	UIRect box;
 
-	box.x = m_rect.x;
+	box.x = m_rect.x + inset;
 	box.y = m_rect.y + 0.5f * ( m_rect.h - boxSize );
 	box.w = boxSize;
 	box.h = boxSize;
@@ -129,7 +131,7 @@ void UICheckBox::Draw( float alpha )
 	if ( font && !m_title.empty() )
 	{
 		float y = m_rect.y + 0.5f * ( m_rect.h - UI_FontHeight( font ) * m_fontScale ) - 1.0f;
-		UI_DrawString( font, m_title.c_str(), m_rect.x + boxSize, y, m_fontScale, 0.0f, 0.0f, 0.0f, m_fgColor,
+		UI_DrawString( font, m_title.c_str(), m_rect.x + 2.0f * inset + boxSize, y, m_fontScale, 0.0f, 0.0f, 0.0f, m_fgColor,
 		               m_fgColor.a * alpha );
 	}
 }

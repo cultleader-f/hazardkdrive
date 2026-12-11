@@ -187,6 +187,61 @@ static int CL_NUI_Client_GetPlayerStat( int index )
 	return ps->stats[index];
 }
 
+/* FAKK2's STAT_CINEMATIC bit 0: the level is in a cinematic (level.cinematic) */
+qboolean CL_FGame_InCinematic( void )
+{
+	return ( CL_NUI_Client_GetPlayerStat( 14 ) & 1 ) ? qtrue : qfalse;
+}
+
+/*
+   FAKK2's game view, over the 3D scene and under the cgame's 2D
+   (ref: ee7b175f):
+   - the script fades (fadein/fadeout): a box of ps.blend over the whole
+     screen, added when STAT_ADDFADE is set, else blended;
+   - the cinematics' letterbox: black bars of stats[16] / 32767 of the screen
+     at the top and bottom.
+*/
+void CL_FGame_DrawViewBlends( void )
+{
+	const fgame_playerState_t *ps = CL_NUI_PlayerState();
+	float w, h, frac;
+
+	if( !ps )
+	{
+		return;
+	}
+	w = (float)cls.glconfig.vidWidth;
+	h = (float)cls.glconfig.vidHeight;
+
+	if( ps->blend[3] > 0.0f )
+	{
+		re.SetColor( ps->blend );
+		if( ps->stats[15] )
+		{
+			re.AddBox( 0, 0, w, h );
+		}
+		else
+		{
+			re.DrawBox( 0, 0, w, h );
+		}
+		re.SetColor( NULL );
+	}
+
+	frac = ps->stats[16] * ( 1.0f / 32767.0f );
+	if( frac > 0.0f )
+	{
+		static const float black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+		if( frac > 0.5f )
+		{
+			frac = 0.5f;
+		}
+		re.SetColor( black );
+		re.DrawBox( 0, 0, w, frac * h );
+		re.DrawBox( 0, h - frac * h, w, frac * h );
+		re.SetColor( NULL );
+	}
+}
+
 static const char *CL_NUI_Client_GetConfigString( int index )
 {
 	const char *s;
@@ -394,6 +449,13 @@ static void CL_NUI_Model_Draw( const uiModelDraw_t *draw )
 	*(float *)( ent + 0x0c8 ) = draw->time / 1000.0f;          /* shaderTime */
 	*(int *)( ent + 0x084 ) = 1;
 	*(float *)( ent + 0x0a8 ) = draw->backlerp;
+	if( draw->ambient > 0 )
+	{
+		int ambient = draw->ambient > 255 ? 255 : draw->ambient;
+		*(int *)( ent + 0x004 ) |= 1 << 15;      /* renderfx RF_LIGHTOFFSET: shaderRGBA adds to the ambient light */
+		ent[0x0bc] = ent[0x0bd] = ent[0x0be] = (byte)ambient;
+		ent[0x0bf] = 255;
+	}
 	if( tiki >= 0 && draw->hiddenSurface )
 	{
 		int surface = TIKI_Surface_NameToNum( tiki, draw->hiddenSurface );
@@ -591,6 +653,57 @@ qboolean CL_UI_Loaded( void )
 qboolean CL_UI_IsNative( void )
 {
 	return uie ? qtrue : qfalse;
+}
+
+/*
+   The game's centerprintf and locationprintf reach the client as "cp <text>"
+   and "lp <x> <y> <text>" server commands. fakk2 sends them as their own
+   messages (svc_centerprint, svc_locprint) and its game view draws them; the
+   cgame knows neither, so uilib's centerprint/locationprint draw them here
+   (ref: 3e9b07c1). Called with the server command tokenized; qtrue if it
+   was one of them. The text is only ever an argument.
+*/
+qboolean CL_UI_ServerPrint( void )
+{
+	const char *cmd = Cmd_Argv( 0 );
+	char        text[MAX_STRING_CHARS];
+	char       *quote;
+	int         x, y;
+
+	if( !uie )
+	{
+		return qfalse;
+	}
+	if( !strcmp( cmd, "cp" ) && Cmd_Argc() >= 2 )
+	{
+		Q_strncpyz( text, Cmd_Argv( 1 ), sizeof( text ));
+		x = y = 0;
+	}
+	else if( !strcmp( cmd, "lp" ) && Cmd_Argc() >= 4 )
+	{
+		x = atoi( Cmd_Argv( 1 ));
+		y = atoi( Cmd_Argv( 2 ));
+		Q_strncpyz( text, Cmd_Argv( 3 ), sizeof( text ));
+	}
+	else
+	{
+		return qfalse;
+	}
+
+	while(( quote = strchr( text, '"' )) != NULL )
+	{
+		*quote = '\'';
+	}
+	if( cmd[0] == 'c' )
+	{
+		Cmd_TokenizeString( va( "centerprint \"%s\"", text ));
+	}
+	else
+	{
+		Cmd_TokenizeString( va( "locationprint %d %d \"%s\"", x, y, text ));
+	}
+	uie->ConsoleCommand();
+	return qtrue;
 }
 
 qboolean CL_UI_IsFullscreen( void )
