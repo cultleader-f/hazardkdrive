@@ -613,11 +613,11 @@ int CL_CgameSystemCalls( int *args )
 		//return re.LightForPoint( VMA( 1 ), VMA( 2 ), VMA( 3 ), VMA( 4 ));
 		return 0;
 	case CG_R_ADDLIGHTTOSCENE:
-		re.AddLightToScene( VMA( 1 ), VMF( 2 ), VMF( 3 ), VMF( 4 ), VMF( 5 ));
+		re.AddLightToScene( VMA( 1 ), VMF( 2 ), VMF( 3 ), VMF( 4 ), VMF( 5 ), 0 );
 		return 0;
 	case CG_R_ADDADDITIVELIGHTTOSCENE:
-		/* Alice's refexport_t has no separate AddAdditiveLightToScene; route to AddLightToScene for Q3A cgame. */
-		re.AddLightToScene( VMA( 1 ), VMF( 2 ), VMF( 3 ), VMF( 4 ), VMF( 5 ));
+		/* Alice's refexport_t has no separate AddAdditiveLightToScene: its additive dlight flag (1 << 2) does it. */
+		re.AddLightToScene( VMA( 1 ), VMF( 2 ), VMF( 3 ), VMF( 4 ), VMF( 5 ), 1 << 2 );
 		return 0;
 	case CG_R_RENDERSCENE:
 		re.RenderScene( VMA( 1 ));

@@ -822,6 +822,7 @@ void CL_Disconnect( qboolean showMainMenu )
 	}
 
 	CL_ClearState();
+	CL_SetLoadingMap( NULL );
 
 	// wipe the client connection
 	Com_Memset( &clc, 0, sizeof( clc ));

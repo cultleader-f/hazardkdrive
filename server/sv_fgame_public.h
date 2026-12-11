@@ -533,7 +533,10 @@ typedef struct
 	                        fgame_playerState_t *clients, int sizeofGameClient );
 	void (*SetFarPlane)( int farplane );
 	void (*SetSkyPortal)( qboolean skyportal );
-	void (*StatusPrintf)( int level, const char *fmt, ... );
+	/* 106: formats the text and, unless dedicated, hands it to the UI widget
+	 * of that name (UI_WidgetPrint): the game sends its subtitles to
+	 * "aliceDialog" (ref: 351b6b07) */
+	void (*WidgetPrintf)( const char *widget, const char *fmt, ... );
 	void *(*GetSharedData)( void );
 	void (*SetAllowSave)( int allow );
 	void (*SetUIStatus)( int status );

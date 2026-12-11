@@ -47,6 +47,7 @@ typedef struct
 static fgame_ps_hist_t s_psHist[FGAME_PS_HIST_CLIENTS][FGAME_PS_HIST_SIZE];
 static int             s_psHistWrite[FGAME_PS_HIST_CLIENTS];
 extern void CL_FCGame_DumpStats( void );
+extern void CL_UI_WidgetPrint( const char *widget, const char *text );
 static int FG_ModelIndex( const char *name );
 qboolean SV_FGame_GetSkyOrigin( vec3_t origin, vec3_t axis[3] );
 
@@ -1250,15 +1251,17 @@ static void FG_SetSkyPortal( qboolean skyportal )
 	Cvar_Set( "r_skyportal", skyportal ? "0" : "0" );
 }
 
-static void FG_StatusPrintf( int level, const char *fmt, ... )
+static void FG_WidgetPrintf( const char *widget, const char *fmt, ... )
 {
 	va_list argptr;
 	char msg[4096];
-	(void)level;
 	va_start( argptr, fmt );
 	Q_vsnprintf( msg, sizeof( msg ), fmt, argptr );
 	va_end( argptr );
-	Com_DPrintf( "%s", msg );
+	if ( !com_dedicated || !com_dedicated->integer )
+	{
+		CL_UI_WidgetPrint( widget, msg );
+	}
 }
 
 static void FG_SetAllowSave( int allow ) { (void)allow; }
@@ -1406,7 +1409,7 @@ static void SV_FGame_InitImports( void )
 	s_agi.LocateGameData = FG_LocateGameData;
 	s_agi.SetFarPlane = FG_SetFarPlane;
 	s_agi.SetSkyPortal = FG_SetSkyPortal;
-	s_agi.StatusPrintf = FG_StatusPrintf;
+	s_agi.WidgetPrintf = FG_WidgetPrintf;
 	s_agi.GetSharedData = SV_FGame_GetAliceSharedData;
 	s_agi.SetAllowSave = FG_SetAllowSave;
 	s_agi.SetUIStatus = FG_SetUIStatus;

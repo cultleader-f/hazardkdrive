@@ -100,9 +100,9 @@ static int JustifyValue( const std::string &word )
 // UIWidget keywords that are read but not used yet
 static const char *const s_ignoredKeywords[] =
 {
-	"borderstyle", "bordercolor", "forcescissor", "fadeoverlay", "stopsound",
+	"borderstyle", "bordercolor", "forcescissor", "stopsound",
 	"stretch", "align", "noparentclip", "noparentadjust",
-	"motiondelay", "aliascache", "norescale", "size_changed", "allowactivate", "vidmode",
+	"aliascache", "norescale", "size_changed", "allowactivate", "vidmode",
 	// FAKK2 HUD labels (healthhud, weaphud, ...): later
 	"playerstat", "maxplayerstat", "statbar", "statbar_shader", "statbar_tileshader",
 	"statbar_tileshader_flash", "invmodelrender", "updatecvar",
@@ -144,6 +144,8 @@ bool UIWidget::Command( const std::string &keyword, const UIArgs &args )
 		m_rect.y = ArgFloat( args, 1, 0.0f );
 		m_rect.w = ArgFloat( args, 2, 0.0f );
 		m_rect.h = ArgFloat( args, 3, 0.0f );
+		m_homeX = m_rect.x;
+		m_homeY = m_rect.y;
 	}
 	else if ( !_stricmp( k, "size" ) )
 	{
@@ -153,6 +155,8 @@ bool UIWidget::Command( const std::string &keyword, const UIArgs &args )
 			m_rect.y = ArgFloat( args, 1, 0.0f );
 			m_rect.w = ArgFloat( args, 2, 0.0f );
 			m_rect.h = ArgFloat( args, 3, 0.0f );
+			m_homeX = m_rect.x;
+			m_homeY = m_rect.y;
 		}
 		else
 		{
@@ -262,23 +266,60 @@ bool UIWidget::Command( const std::string &keyword, const UIArgs &args )
 	}
 	else if ( !_stricmp( k, "direction" ) )
 	{
-		// the slide itself is phase 5; until then the widget is there or not
-		m_hasMotion = true;
+		// direction <from_*> [time] [x y] (ref: 54fcc298)
+		const std::string dirArg = ArgString( args, 0 );
+		const char *dir = dirArg.c_str();
+		m_direction = !_stricmp( dir, "from_left" ) ? UI_MOTION_LEFT
+		            : !_stricmp( dir, "from_right" ) ? UI_MOTION_RIGHT
+		            : !_stricmp( dir, "from_bottom" ) ? UI_MOTION_BOTTOM
+		            : !_stricmp( dir, "from_top" ) ? UI_MOTION_TOP
+		            : !_stricmp( dir, "from_point" ) ? UI_MOTION_POINT
+		            : UI_MOTION_NONE;
+		if ( args.size() > 1 )
+		{
+			m_motionTime = ArgFloat( args, 1, 0.0f );
+		}
+		if ( args.size() > 3 )
+		{
+			m_pointX = ArgFloat( args, 2, 0.0f );
+			m_pointY = ArgFloat( args, 3, 0.0f );
+		}
+	}
+	else if ( !_stricmp( k, "motiondelay" ) )
+	{
+		m_motionDelay = ArgFloat( args, 0, 0.0f );
 	}
 	else if ( !_stricmp( k, "resetmotion" ) )
 	{
-		// restarts the fade; a sliding widget is in view after "in" and out
-		// of view after "out" (the load menu's lens caps)
-		m_shownTime = ui.realtime;
-		if ( m_hasMotion )
+		// with no argument it does nothing (ref: 11c1fb35)
+		const std::string howArg = ArgString( args, 0 );
+		const char *how = howArg.c_str();
+		if ( !_stricmp( how, "in" ) || !_stricmp( how, "out" ) )
 		{
-			m_motionOut = !_stricmp( ArgString( args, 0 ).c_str(), "out" );
+			ResetMotion( !_stricmp( how, "out" ) );
+		}
+		else if ( !_stricmp( how, "inout" ) || !_stricmp( how, "outin" ) )
+		{
+			ResetMotion( !_stricmp( how, "outin" ) );
+			m_motionChain = true;
+		}
+		else if ( !_stricmp( how, "none" ) )
+		{
+			m_motionTime = 0.0f;
 		}
 	}
 	else if ( !_stricmp( k, "fadein" ) )
 	{
+		// also the slide's time, if it has none (ref: 1c70e557)
 		m_fadeIn = ArgFloat( args, 0, 0.0f );
-		m_shownTime = ui.realtime;
+		if ( m_motionTime == 0.0f )
+		{
+			m_motionTime = m_fadeIn;
+		}
+	}
+	else if ( !_stricmp( k, "fadeoverlay" ) )
+	{
+		m_fadeOverlay = ArgFloat( args, 0, 0.0f ); // ref: 2e8c96cb
 	}
 	else if ( !_stricmp( k, "clicksound" ) )
 	{
@@ -537,8 +578,143 @@ void UIWidget::RunWaitCommands( int now )
 
 void UIWidget::OnMenuShown( int now )
 {
-	m_shownTime = now;
+	(void)now;
+	ResetMotion( false ); // as in Alice, each widget slides and fades in (ref: 44c40e22)
 	m_hovered = false;
+}
+
+/*
+==============================================================================
+Motion: Alice's ResetMotion and its step (ref: 1f53462e)
+
+uilib's rects are in the 640x480 virtual screen; the slides start beyond
+the real screen's edges, so they come from out of view in widescreen too.
+==============================================================================
+*/
+
+static void UI_ScreenEdges( float *left, float *top, float *right, float *bottom )
+{
+	float scale, offsetX, offsetY;
+	UI_ScreenTransform( &scale, &offsetX, &offsetY );
+	*left = -offsetX / scale;
+	*top = -offsetY / scale;
+	*right = ( ui.vidWidth - offsetX ) / scale;
+	*bottom = ( ui.vidHeight - offsetY ) / scale;
+}
+
+void UIWidget::ResetMotion( bool outward )
+{
+	m_motion = m_direction;
+	m_motionOutward = outward;
+	if ( !outward )
+	{
+		float left, top, right, bottom;
+		UI_ScreenEdges( &left, &top, &right, &bottom );
+		switch ( m_direction )
+		{
+		case UI_MOTION_LEFT:   m_rect.x = left - m_rect.w; break;
+		case UI_MOTION_RIGHT:  m_rect.x = right; break;
+		case UI_MOTION_BOTTOM: m_rect.y = bottom; break;
+		case UI_MOTION_TOP:    m_rect.y = top - m_rect.h; break;
+		default: break; // from_point starts on the first step
+		}
+	}
+	m_motionStart = ui.realtime / 1000.0f + m_motionDelay;
+}
+
+void UIWidget::UpdateMotion( int now )
+{
+	float t = now / 1000.0f;
+	if ( t < m_motionStart )
+	{
+		return;
+	}
+
+	if ( m_fadeIn != 0.0f )
+	{
+		float frac = ( t - m_motionStart ) / m_fadeIn;
+		if ( frac > 1.0f )
+		{
+			frac = 1.0f;
+		}
+		if ( m_motionOutward )
+		{
+			frac = 1.0f - frac;
+		}
+		if ( m_inverseAlpha )
+		{
+			frac = 1.0f - frac;
+		}
+		m_fadeFrac = frac;
+	}
+
+	if ( m_motion == UI_MOTION_NONE )
+	{
+		return;
+	}
+
+	// Alice divides by a time of 0 as well; here the slide just ends
+	float f = m_motionTime > 0.0f ? ( t - m_motionStart ) / m_motionTime : 1.0f;
+	float left, top, right, bottom;
+	UI_ScreenEdges( &left, &top, &right, &bottom );
+	float startX = m_rect.x, startY = m_rect.y;
+	switch ( m_motion )
+	{
+	case UI_MOTION_LEFT:   startX = left - m_rect.w; break;
+	case UI_MOTION_RIGHT:  startX = right; break;
+	case UI_MOTION_BOTTOM: startY = bottom; break;
+	case UI_MOTION_TOP:    startY = top - m_rect.h; break;
+	case UI_MOTION_POINT:  startX = m_homeX + m_pointX; startY = m_homeY + m_pointY; break;
+	default: break;
+	}
+
+	if ( m_motionOutward )
+	{
+		f = 1.0f - f;
+		if ( f <= 0.0f )
+		{
+			// out of view (or at the point)
+			m_rect.x = startX;
+			m_rect.y = startY;
+			m_motion = UI_MOTION_NONE;
+			if ( m_motionChain )
+			{
+				m_motionChain = false;
+				ResetMotion( false );
+			}
+			return;
+		}
+	}
+	else if ( f >= 1.0f )
+	{
+		m_rect.x = m_homeX;
+		m_rect.y = m_homeY;
+		m_motion = UI_MOTION_NONE;
+		if ( m_motionChain )
+		{
+			m_motionChain = false;
+			ResetMotion( true );
+		}
+		return;
+	}
+
+	switch ( m_motion )
+	{
+	case UI_MOTION_LEFT:
+	case UI_MOTION_RIGHT:
+		m_rect.x = startX + ( m_homeX - startX ) * f;
+		break;
+	case UI_MOTION_BOTTOM:
+	case UI_MOTION_TOP:
+		m_rect.y = startY + ( m_homeY - startY ) * f;
+		break;
+	case UI_MOTION_POINT:
+		m_rect.x = startX + ( m_homeX - startX ) * f;
+		m_rect.y = startY + ( m_homeY - startY ) * f;
+		break;
+	default:
+		break;
+	}
 }
 
 std::string UIWidget::DisplayText( void ) const
@@ -620,23 +796,21 @@ void UIWidget::Draw( float alpha )
 
 void UIWidget::Display( float parentAlpha )
 {
-	if ( !IsShown() || m_neverDraw || ( m_hasMotion && m_motionOut ) )
+	if ( !IsShown() || m_neverDraw )
 	{
 		return;
 	}
 
-	float alpha = parentAlpha * m_alpha;
-	float fade = m_fadeIn > 0.0f ? ( ui.realtime - m_shownTime ) / 1000.0f / m_fadeIn : 1.0f;
-
-	// inversealpha: the widget fades out over its fadein time (the black
-	// cover over the load menu's big picture)
-	if ( m_inverseAlpha && m_fadeIn > 0.0f )
+	// Alice's UIWidget::Display (ref: 440d33ba): the slide steps and the fade scales the alpha
+	// (inversealpha: the black cover over the load menu's big picture fades out)
+	if ( m_motion != UI_MOTION_NONE || m_fadeIn != 0.0f )
 	{
-		alpha *= fade < 0.0f ? 1.0f : fade > 1.0f ? 0.0f : 1.0f - fade;
-		if ( alpha <= 0.0f )
-		{
-			return;
-		}
+		UpdateMotion( ui.realtime );
+	}
+	float alpha = parentAlpha * m_alpha * m_fadeFrac;
+	if ( alpha <= 0.0f )
+	{
+		return;
 	}
 	float picAlpha = m_fgColor.a * alpha;
 
@@ -654,9 +828,21 @@ void UIWidget::Display( float parentAlpha )
 	Draw( alpha );
 	DrawChildren( alpha );
 
-	if ( m_fadeIn > 0.0f && !m_inverseAlpha && fade < 1.0f )
+	// Alice's UIWidget::Display (ref: 440d33ba): fadeoverlay covers the widget
+	// and its children with its background colour, at full alpha whatever the
+	// colour's, fading out over that many seconds from the motion's start; not
+	// when sliding out
+	if ( m_fadeOverlay != 0.0f && !m_motionOutward )
 	{
-		UI_FillRect( m_rect, m_bgColor, fade < 0.0f ? 1.0f : 1.0f - fade );
+		float cover = 1.0f - ( ui.realtime / 1000.0f - m_motionStart ) / m_fadeOverlay;
+		if ( cover > 1.0f )
+		{
+			cover = 1.0f; // before a motiondelay ends
+		}
+		if ( cover > 0.0f )
+		{
+			UI_FillRect( m_rect, m_bgColor, cover );
+		}
 	}
 }
 
@@ -1212,6 +1398,14 @@ std::unique_ptr<UIWidget> UI_CreateWidget( const std::string &type )
 	if ( !_stricmp( type.c_str(), "List" ) )
 	{
 		return std::make_unique<UIListBox>();
+	}
+	if ( !_stricmp( type.c_str(), "AutoScroll" ) )
+	{
+		return std::make_unique<UIAutoScroll>();
+	}
+	if ( !_stricmp( type.c_str(), "Alice3D" ) )
+	{
+		return std::make_unique<UIAlice3D>();
 	}
 	if ( !_stricmp( type.c_str(), "FakkBindList" ) )
 	{

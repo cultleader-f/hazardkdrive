@@ -304,6 +304,9 @@ static const uiCommand_t s_commands[] =
 	{ "ui_click",        UI_Click_f },
 	{ "ui_showmouse",  UI_ShowMouse_f },
 	{ "ui_hidemouse",  UI_HideMouse_f },
+	{ "ui_hud",        UI_Hud_f },
+	{ "centerprint",   UI_CenterPrint_f },
+	{ "locationprint", UI_LocationPrint_f },
 };
 
 static const int NUM_COMMANDS = (int)( sizeof( s_commands ) / sizeof( s_commands[0] ) );
@@ -347,12 +350,15 @@ static void UIE_Init( int game, int vidWidth, int vidHeight )
 	UI_ClearDrawCache();
 	UI_LoadMenus();
 	UI_RestoreMenuStack();
+	UI_InitHUD();
 }
 
 static void UIE_Shutdown( void )
 {
 	UI_SaveMenuStack(); // a vid_restart from the settings menu comes back to it
 	UI_FreeMenus();     // no hidecommands: the engine is going down
+	UI_ShutdownHUD();
+	UI_ShutdownWorldMap();
 	UI_ClearDrawCache();
 	UI_SetKeyCatcher( false );
 }
@@ -363,9 +369,18 @@ static void UIE_Refresh( int realtime )
 	UI_DrawMenus();
 }
 
+static void UIE_DrawHUD( int realtime )
+{
+	UI_DrawHUD( realtime );
+}
+
 static void UIE_DrawConnectScreen( int overlay )
 {
 	(void)overlay;
+	if ( ui.game == UILIB_GAME_ALICE )
+	{
+		UI_DrawWorldMap();
+	}
 }
 
 static int UIE_IsFullscreen( void )
@@ -445,6 +460,8 @@ extern "C" uiexport_t *UILib_GetAPI( int apiVersion, const uiimport_t *imports )
 	s_exports.Init = UIE_Init;
 	s_exports.Shutdown = UIE_Shutdown;
 	s_exports.Refresh = UIE_Refresh;
+	s_exports.DrawHUD = UIE_DrawHUD;
+	s_exports.WidgetPrint = UI_WidgetPrint;
 	s_exports.DrawConnectScreen = UIE_DrawConnectScreen;
 	s_exports.IsFullscreen = UIE_IsFullscreen;
 	s_exports.SetActiveMenu = UIE_SetActiveMenu;

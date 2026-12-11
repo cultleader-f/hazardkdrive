@@ -31,6 +31,49 @@ static void UI_UpdateScale( void )
 	s_offsetY = ( ui.vidHeight - 480.0f * s_scale ) * 0.5f;
 }
 
+void UI_ScreenTransform( float *scale, float *offsetX, float *offsetY )
+{
+	UI_UpdateScale();
+	*scale = s_scale;
+	*offsetX = s_offsetX;
+	*offsetY = s_offsetY;
+}
+
+// clips drawing to the 640x480 virtual screen: in widescreen nothing of a
+// menu shows in the side bars (a widget slid out of view, as at 4:3)
+void UI_ClipToVirtualScreen( bool clip )
+{
+	if ( !uii.Rend_Scissor )
+	{
+		return;
+	}
+	if ( !clip )
+	{
+		uii.Rend_Scissor( 0, 0, ui.vidWidth, ui.vidHeight );
+		return;
+	}
+	UI_UpdateScale();
+	int x = (int)( s_offsetX + 0.5f );
+	int y = (int)( s_offsetY + 0.5f ); // centred, so the same from the bottom
+	uii.Rend_Scissor( x, y, ui.vidWidth - 2 * x, ui.vidHeight - 2 * y );
+}
+
+void UI_ClipToRect( const UIRect &rect )
+{
+	if ( !uii.Rend_Scissor )
+	{
+		return;
+	}
+	float left = s_offsetX + ( s_originX + rect.x ) * s_scale;
+	float top = s_offsetY + ( s_originY + rect.y ) * s_scale;
+	float bottom = top + rect.h * s_scale;
+	int x = (int)( left + 0.5f );
+	int y = (int)( ui.vidHeight - bottom + 0.5f ); // GL counts from the bottom
+	int w = (int)( left + rect.w * s_scale + 0.5f ) - x;
+	int h = (int)( ui.vidHeight - top + 0.5f ) - y;
+	uii.Rend_Scissor( x, y, w > 0 ? w : 0, h > 0 ? h : 0 );
+}
+
 void UI_BeginFrame( void )
 {
 	UI_UpdateScale();

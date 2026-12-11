@@ -916,6 +916,8 @@ static void TIKI_ParseAnimations( tiki_parse_state_t *ps, tiki_lexer_t *lex )
 	}
 }
 
+static int TIKI_SkelFrameStride( const skelAnimHeader_t *sah );
+
 /* -------------------------------------------------------------------------
  * Registration & Cache
  * ------------------------------------------------------------------------- */
@@ -1102,28 +1104,56 @@ int TIKI_RegisterTiki( const char *name )
 		dt->num_tags = th ? th->numTags : 0;
 	}
 
-	/* Compute model bounds from first animation frame 0 */
-	VectorSet( dt->mins, -16.0f, -16.0f, 0.0f );
-	VectorSet( dt->maxs, 16.0f, 16.0f, 64.0f );
-	if ( ps->numAnims > 0 )
+	/* Model bounds: Alice's TIKI_FillTIKIStructure/Skel add every frame's
+	 * bounds of every animation, offset by the tiki "origin", to a cleared box;
+	 * TIKI_CalculateBounds then scales them by load_scale. Stored here
+	 * pre-scaled (ref: 3907d24f). */
 	{
-		void *anim0 = TIKI_GetAnim( ps->anims[0].handle );
-		if ( anim0 )
+		vec3_t bmins, bmaxs, pt;
+		int a, f, c;
+		qboolean any = qfalse;
+		ClearBounds( bmins, bmaxs );
+		for ( a = 0; a < ps->numAnims; a++ )
 		{
+			const uint8_t *anim = (const uint8_t *)TIKI_GetAnim( ps->anims[a].handle );
+			int numFrames, stride;
+			const uint8_t *frames;
+			if ( !anim ) continue;
 			if ( ps->skelIndex >= 0 )
 			{
-				const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim0;
-				const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames );
-				VectorScale( sf->bounds[0], ps->loadScale, dt->mins );
-				VectorScale( sf->bounds[1], ps->loadScale, dt->maxs );
+				const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
+				numFrames = sah->numFrames;
+				stride = TIKI_SkelFrameStride( sah );
+				frames = anim + sah->ofsFrames;
 			}
 			else
 			{
-				const tikiHeader_t *th = (const tikiHeader_t *)anim0;
-				const tikiFrame_t *tf = (const tikiFrame_t *)( (const uint8_t *)th + th->ofsFrames );
-				VectorScale( tf->bounds[0], ps->loadScale, dt->mins );
-				VectorScale( tf->bounds[1], ps->loadScale, dt->maxs );
+				const tikiHeader_t *th = (const tikiHeader_t *)anim;
+				numFrames = th->numFrames;
+				stride = (int)sizeof( tikiFrame_t );
+				frames = anim + th->ofsFrames;
 			}
+			for ( f = 0; f < numFrames; f++ )
+			{
+				/* skelFrame_t and tikiFrame_t both start with bounds[2][3] */
+				const float *b = (const float *)( frames + f * stride );
+				for ( c = 0; c < 2; c++ )
+				{
+					VectorAdd( b + c * 3, ps->loadOrigin, pt );
+					AddPointToBounds( pt, bmins, bmaxs );
+				}
+				any = qtrue;
+			}
+		}
+		if ( any )
+		{
+			VectorScale( bmins, ps->loadScale, dt->mins );
+			VectorScale( bmaxs, ps->loadScale, dt->maxs );
+		}
+		else
+		{
+			VectorSet( dt->mins, -16.0f, -16.0f, 0.0f );
+			VectorSet( dt->maxs, 16.0f, 16.0f, 64.0f );
 		}
 	}
 

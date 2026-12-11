@@ -12,7 +12,14 @@
  * cl_nativeui takes effect at the next vid_restart.
  */
 #include "client.h"
+#include "cl_cgame_fakk_public.h"
+#include "../qcommon/tiki.h"
 #include "../uilib/ui_public.h"
+
+extern qboolean SV_FGame_Active( void );
+extern void *SV_FGame_GetAliceSharedData( void );
+extern const char *SV_FGame_GetConfigstringByIndex( int index );
+extern qboolean SV_FGame_CopyRawPlayerStateForTime( int clientNum, int serverTime, fgame_playerState_t *out );
 
 /* uilib mirrors these engine values instead of including engine headers */
 typedef char cl_ui_menu_none_matches[( UILIB_MENU_NONE == UIMENU_NONE ) ? 1 : -1];
@@ -142,6 +149,293 @@ static void CL_NUI_Snd_StartLocalSound( int sfx )
 
 /*
 ==============================================================================
+Player state, configstrings and models for the HUD and the 3D widgets
+==============================================================================
+*/
+
+/* the raw Alice playerState of the snapshot on screen, copied once a frame by
+   CL_UI_DrawHUD: Alice's UI reads cl.snap.ps, which has the game's layout */
+static fgame_playerState_t s_nuiPlayerState;
+static int                 s_nuiPlayerStateTime = -1;
+
+static const fgame_playerState_t *CL_NUI_PlayerState( void )
+{
+	if( cls.state != CA_ACTIVE || !SV_FGame_Active() )
+	{
+		return NULL;
+	}
+	if( s_nuiPlayerStateTime != cl.snap.serverTime )
+	{
+		if( !SV_FGame_CopyRawPlayerStateForTime( cl.snap.ps.clientNum, cl.snap.serverTime, &s_nuiPlayerState ) )
+		{
+			return NULL;
+		}
+		s_nuiPlayerStateTime = cl.snap.serverTime;
+	}
+	return &s_nuiPlayerState;
+}
+
+static int CL_NUI_Client_GetPlayerStat( int index )
+{
+	const fgame_playerState_t *ps = CL_NUI_PlayerState();
+	const int count = (int)( ( sizeof( *ps ) - offsetof( fgame_playerState_t, stats ) ) / sizeof( int ) );
+
+	if( !ps || index < 0 || index >= count )
+	{
+		return 0;
+	}
+	return ps->stats[index];
+}
+
+static const char *CL_NUI_Client_GetConfigString( int index )
+{
+	const char *s;
+
+	if( index < 0 )
+	{
+		return "";
+	}
+	if( index < MAX_CONFIGSTRINGS )
+	{
+		return cl.gameState.stringData + cl.gameState.stringOffsets[index];
+	}
+	s = SV_FGame_Active() ? SV_FGame_GetConfigstringByIndex( index ) : NULL;
+	return s ? s : "";
+}
+
+/*
+ * The loading screen's state. Alice keeps it in its UI (a flag, the map and
+ * the step); the engine keeps it here, because uilib restarts with the
+ * renderer during a load (ref: 7c71d0d5).
+ */
+static char cl_loadingMap[MAX_QPATH];
+static int  cl_loadingStep = -1;
+static int  cl_loadingDrawTime;
+
+void CL_SetLoadingMap( const char *mapname )
+{
+	if( !mapname || !mapname[0] )
+	{
+		cl_loadingMap[0] = 0;
+		cl_loadingStep = -1;
+		return;
+	}
+	Q_strncpyz( cl_loadingMap, mapname, sizeof( cl_loadingMap ));
+	cl_loadingStep = 0;
+}
+
+void CL_LoadingProgress( int step )
+{
+	int now;
+
+	if( cl_loadingStep < 0 )
+	{
+		return;
+	}
+	cl_loadingStep = step;
+
+	// a redraw at most every 16 ms, until the game is entered, as in Alice (ref: 92c97f8c)
+	if( !uie || !cls.rendererStarted || cls.state >= CA_ACTIVE )
+	{
+		return;
+	}
+	now = Sys_Milliseconds();
+	if( now - cl_loadingDrawTime <= 16 )
+	{
+		return;
+	}
+	cl_loadingDrawTime = now;
+	SCR_UpdateScreen();
+}
+
+static int CL_NUI_Client_GetLoadingInfo( char *mapname, int size )
+{
+	if( cl_loadingStep < 0 )
+	{
+		if( size > 0 )
+		{
+			mapname[0] = 0;
+		}
+		return -1;
+	}
+	Q_strncpyz( mapname, cl_loadingMap, size );
+	return cl_loadingStep;
+}
+
+static const void *CL_NUI_Client_GetSharedData( void )
+{
+	return SV_FGame_Active() ? SV_FGame_GetAliceSharedData() : NULL;
+}
+
+static int CL_NUI_Model_Register( const char *name )
+{
+	return re.RegisterModel( name );
+}
+
+static void CL_NUI_Model_Bounds( int model, float mins[3], float maxs[3] )
+{
+	VectorClear( mins );
+	VectorClear( maxs );
+	if( model )
+	{
+		re.ModelBounds( model, mins, maxs );
+	}
+}
+
+static int CL_NUI_Model_Anim( int model, const char *anim, int *tikiOut )
+{
+	int tiki = ( model && re.TIKI_GetHandle ) ? re.TIKI_GetHandle( model ) : -1;
+	int num = 0;
+
+	if( tiki >= 0 && anim && anim[0] )
+	{
+		num = TIKI_Anim_NumForName( tiki, anim );
+		if( num < 0 )
+		{
+			num = 0;
+		}
+	}
+	if( tikiOut )
+	{
+		*tikiOut = tiki;
+	}
+	return num;
+}
+
+static int CL_NUI_Model_AnimFrames( int model, const char *anim )
+{
+	int tiki;
+	int num = CL_NUI_Model_Anim( model, anim, &tiki );
+
+	return tiki >= 0 ? TIKI_Anim_NumFrames( tiki, num ) : 0;
+}
+
+static float CL_NUI_Rend_Noise( float x, float y, float z, float t )
+{
+	return re.NoiseGet4f ? re.NoiseGet4f( x, y, z, t ) : 0.0f;
+}
+
+/* the FAKK2 SDK's EulerToQuat (q_math.c), as in Alice (ref: 1983cb06) */
+static void CL_NUI_EulerToQuat( const vec3_t angles, float q[4] )
+{
+	vec3_t m[3];
+	double trace, scale;
+	int    i, j, k;
+	static const int next[3] = { 1, 2, 0 };
+
+	if( angles[0] == 0.0f && angles[1] == 0.0f && angles[2] == 0.0f )
+	{
+		q[0] = q[1] = q[2] = 0.0f;
+		q[3] = 1.0f;
+		return;
+	}
+	AnglesToAxis( angles, m );
+	trace = m[0][0] + m[1][1] + m[2][2];
+	if( trace > 0.0 )
+	{
+		scale = sqrt( trace + 1.0 );
+		q[3] = (float)( scale * 0.5 );
+		scale = 0.5 / scale;
+		q[0] = (float)( ( m[2][1] - m[1][2] ) * scale );
+		q[1] = (float)( ( m[0][2] - m[2][0] ) * scale );
+		q[2] = (float)( ( m[1][0] - m[0][1] ) * scale );
+		return;
+	}
+	i = 0;
+	if( m[1][1] > m[0][0] )
+	{
+		i = 1;
+	}
+	if( m[2][2] > m[i][i] )
+	{
+		i = 2;
+	}
+	j = next[i];
+	k = next[j];
+	scale = sqrt( ( m[i][i] - ( m[j][j] + m[k][k] ) ) + 1.0 );
+	q[i] = (float)( scale * 0.5 );
+	scale = 0.5 / scale;
+	q[3] = (float)( ( m[k][j] - m[j][k] ) * scale );
+	q[j] = (float)( ( m[j][i] + m[i][j] ) * scale );
+	q[k] = (float)( ( m[k][i] + m[i][k] ) * scale );
+}
+
+/* as Alice draws its UI models (ref: 10f3a281): an Alice-layout refEntity_t
+   (renderer/alice_renderer_api.h, 0x1cc bytes) alone in a scene without a world */
+static void CL_NUI_Model_Draw( const uiModelDraw_t *draw )
+{
+	byte      ent[0x1cc];
+	refdef_t  rd;
+	vec3_t    axis[3];
+	int       tiki;
+	int       anim;
+	int       i;
+
+	if( !draw || !draw->model )
+	{
+		return;
+	}
+
+	Com_Memset( ent, 0, sizeof( ent ));
+	*(int *)( ent + 0x000 ) = RT_MODEL;
+	*(int *)( ent + 0x00c ) = draw->model;
+	AnglesToAxis( draw->angles, axis );
+	Com_Memcpy( ent + 0x020, axis, sizeof( axis ));
+	Com_Memcpy( ent + 0x048, draw->origin, sizeof( vec3_t ));
+	anim = CL_NUI_Model_Anim( draw->model, draw->anim, &tiki );
+	*(int *)( ent + 0x054 ) = anim;            /* animation */
+	*(int *)( ent + 0x058 ) = anim;            /* oldAnimation */
+	*(unsigned short *)( ent + 0x05c ) = (unsigned short)( draw->backlerp != 0.0f ? draw->oldFrame : draw->frame );
+	*(unsigned short *)( ent + 0x05e ) = (unsigned short)draw->frame;
+	*(float *)( ent + 0x060 ) = draw->scale;
+	*(int *)( ent + 0x064 ) = 1;              /* useAngles, as Alice sets it */
+	*(float *)( ent + 0x074 ) = -1.0f;         /* as Alice sets it */
+	Com_Memcpy( ent + 0x09c, draw->origin, sizeof( vec3_t )); /* oldorigin */
+	*(float *)( ent + 0x0c8 ) = draw->time / 1000.0f;          /* shaderTime */
+	*(int *)( ent + 0x084 ) = 1;
+	*(float *)( ent + 0x0a8 ) = draw->backlerp;
+	if( tiki >= 0 && draw->hiddenSurface )
+	{
+		int surface = TIKI_Surface_NameToNum( tiki, draw->hiddenSurface );
+		if( surface >= 0 && surface < 32 )
+		{
+			ent[0x0d0 + surface] |= 1;           /* surfaces[]: not drawn */
+		}
+	}
+	if( tiki >= 0 && draw->boneName )
+	{
+		/* the first bone controller: tag, angles, quaternion, weight */
+		byte *ctrl = ent + 0x0f4;
+		*(int *)( ctrl + 0x00 ) = TIKI_Tag_NumForName( tiki, draw->boneName );
+		Com_Memcpy( ctrl + 0x04, draw->boneAngles, sizeof( vec3_t ));
+		CL_NUI_EulerToQuat( draw->boneAngles, (float *)( ctrl + 0x10 ));
+		*(float *)( ctrl + 0x20 ) = 1.0f;
+	}
+
+	Com_Memset( &rd, 0, sizeof( rd ));
+	rd.x = (int)draw->x;
+	rd.y = (int)draw->y;
+	rd.width = (int)draw->width;
+	rd.height = (int)draw->height;
+	rd.fov_x = draw->fovX;
+	rd.fov_y = draw->fovY;
+	AxisClear( rd.viewaxis );
+	rd.time = draw->time;
+	rd.rdflags = RDF_NOWORLDMODEL;
+
+	re.ClearScene();
+	for( i = 0; i < draw->numLights && i < 2; i++ )
+	{
+		const uiLight_t *light = &draw->lights[i];
+		re.AddLightToScene( light->origin, light->intensity, light->color[0], light->color[1], light->color[2], 0 );
+	}
+	re.AddRefEntityToScene( (const refEntity_t *)ent );
+	re.RenderScene( &rd );
+	re.SetFull2DWindow(); /* the UI goes on drawing in 2D */
+}
+
+/*
+==============================================================================
 Native UI start and stop
 ==============================================================================
 */
@@ -211,6 +505,15 @@ static void CL_NUI_Init( void )
 
 	imp.Client_IsActive = CL_NUI_Client_IsActive;
 	imp.Client_GetHealth = CL_NUI_Client_GetHealth;
+	imp.Client_GetPlayerStat = CL_NUI_Client_GetPlayerStat;
+	imp.Client_GetConfigString = CL_NUI_Client_GetConfigString;
+	imp.Client_GetSharedData = CL_NUI_Client_GetSharedData;
+	imp.Client_GetLoadingInfo = CL_NUI_Client_GetLoadingInfo;
+	imp.Model_Register = CL_NUI_Model_Register;
+	imp.Model_Bounds = CL_NUI_Model_Bounds;
+	imp.Model_Draw = CL_NUI_Model_Draw;
+	imp.Model_AnimFrames = CL_NUI_Model_AnimFrames;
+	imp.Rend_Noise = CL_NUI_Rend_Noise;
 	imp.Vid_GetModeInfo = CL_NUI_Vid_GetModeInfo;
 	imp.Cvar_Reset = Cvar_Reset;
 	imp.Cvar_GetPending = CL_NUI_Cvar_GetPending;
@@ -336,6 +639,28 @@ void CL_UI_Refresh( int realtime )
 	if( uivm )
 	{
 		VM_Call( uivm, UI_REFRESH, realtime );
+	}
+}
+
+/* the native UI's in-game HUD (Alice's AliceHud); the uivm has none */
+/* the game's WidgetPrintf (Alice game import 106): to a named UI widget, or
+   the console when uilib is not running */
+void CL_UI_WidgetPrint( const char *widget, const char *text )
+{
+	if( uie && uie->WidgetPrint )
+	{
+		uie->WidgetPrint( widget, text );
+		return;
+	}
+	Com_Printf( "%s", text );
+}
+
+void CL_UI_DrawHUD( int realtime )
+{
+	if( uie )
+	{
+		uie->DrawHUD( realtime );
+		re.SetFull2DWindow();
 	}
 }
 

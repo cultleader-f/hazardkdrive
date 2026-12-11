@@ -70,7 +70,13 @@ void UIBindList::LoadFile( const std::string &filename )
 
 		if ( !_stricmp( k, "binditem" ) && args.size() >= 2 )
 		{
-			m_items.push_back( { args[0], args[1] } );
+			Item item;
+			item.name = args[0];
+			item.command = args[1];
+			item.anim = args.size() > 2 ? args[2] : "";
+			item.loop = args.size() > 3 && !_stricmp( args[3].c_str(), "true" );
+			item.rotation = ArgNum( args, 4, 0.0f );
+			m_items.push_back( item );
 		}
 		else if ( !_stricmp( k, "bind_commandwidth" ) )        m_commandWidth = ArgNum( args, 0, m_commandWidth );
 		else if ( !_stricmp( k, "bind_commandheight" ) )       m_rowHeight = ArgNum( args, 0, m_rowHeight );
@@ -123,6 +129,22 @@ void UIBindList::Scroll( int rows )
 	}
 }
 
+void UIBindList::SetHighlight( int row )
+{
+	bool changed = row != m_highlight;
+	m_highlight = row;
+	if ( !changed || row < 0 || row >= (int)m_items.size() || m_items[row].anim.empty() )
+	{
+		return;
+	}
+	UIAlice3D *alice = dynamic_cast<UIAlice3D *>( UI_FindWidget( "alice3d" ) );
+	if ( alice )
+	{
+		const Item &item = m_items[row];
+		alice->SetAnim( item.anim, item.loop, item.rotation );
+	}
+}
+
 void UIBindList::MoveHighlight( int direction )
 {
 	int count = (int)m_items.size();
@@ -134,7 +156,7 @@ void UIBindList::MoveHighlight( int direction )
 	row = row < 0 ? 0 : row >= count ? count - 1 : row;
 	if ( row != m_highlight )
 	{
-		m_highlight = row;
+		SetHighlight( row );
 		PlaySound( m_changeSound );
 	}
 	if ( m_highlight < m_top )
@@ -210,7 +232,7 @@ void UIBindList::MouseReleased( float x, float y, bool inside )
 	{
 		return;
 	}
-	m_highlight = row;
+	SetHighlight( row );
 	m_waiting = true;
 	PlaySound( m_activeSound );
 }
@@ -294,7 +316,7 @@ void UIBindList::Draw( float alpha )
 		int row = RowAt( x, y );
 		if ( row >= 0 && row != m_highlight )
 		{
-			m_highlight = row;
+			SetHighlight( row );
 			PlaySound( m_changeSound );
 		}
 	}

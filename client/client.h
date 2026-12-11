@@ -539,6 +539,8 @@ qboolean CL_UI_IsFullscreen( void );
 void CL_UI_SetActiveMenu( uiMenuCommand_t menu );
 void CL_UI_Refresh( int realtime );
 void CL_UI_DrawConnectScreen( qboolean overlay );
+void CL_UI_DrawHUD( int realtime );
+void CL_UI_WidgetPrint( const char *widget, const char *text );
 void CL_UI_KeyEvent( int key, qboolean down );
 void CL_UI_CharEvent( int ch );
 void CL_UI_MouseEvent( int dx, int dy );

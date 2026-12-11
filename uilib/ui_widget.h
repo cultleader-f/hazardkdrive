@@ -34,6 +34,17 @@ struct UIRect
 	}
 };
 
+// direction: Alice's numbering (UIWidget +0x150)
+enum
+{
+	UI_MOTION_NONE   = 0,
+	UI_MOTION_LEFT   = 1,
+	UI_MOTION_RIGHT  = 2,
+	UI_MOTION_BOTTOM = 3,
+	UI_MOTION_TOP    = 4,
+	UI_MOTION_POINT  = 5
+};
+
 // fontjustify: Alice's numbering
 enum
 {
@@ -165,9 +176,24 @@ protected:
 	float       m_alpha = 1.0f;
 	float       m_fadeIn = 0.0f;    // seconds
 	bool        m_inverseAlpha = false; // fades out instead of in
-	bool        m_hasMotion = false;    // has a direction (a slide, phase 5)
-	bool        m_motionOut = false;    // after resetmotion out: out of view
-	int         m_shownTime = 0;    // realtime when the menu was shown
+	float       m_fadeOverlay = 0.0f;   // seconds: "fadeoverlay", a cover in the background colour fading out
+
+	// motion (Alice's UIWidget +0x14C..+0x174): a slide in from a screen
+	// edge or a point, and the fadein fade, both from m_motionStart
+	int         m_direction = 0;        // UI_MOTION_*: "direction"
+	int         m_motion = 0;           // the slide under way, or 0
+	bool        m_motionOutward = false; // sliding (and fading) out
+	bool        m_motionChain = false;  // resetmotion inout/outin: the other way after
+	float       m_motionTime = 0.0f;    // seconds
+	float       m_motionDelay = 0.0f;   // seconds: "motiondelay"
+	float       m_motionStart = 0.0f;   // seconds of realtime
+	float       m_fadeFrac = 1.0f;      // the fade's alpha
+	float       m_pointX = 0.0f;        // from_point: the offset from home
+	float       m_pointY = 0.0f;
+	float       m_homeX = 0.0f;         // the rect's place, where a slide in ends
+	float       m_homeY = 0.0f;
+	void ResetMotion( bool outward );
+	void UpdateMotion( int now );
 	std::string m_showCvar;
 
 	// commands and sounds
@@ -274,6 +300,35 @@ private:
 };
 
 // CheckBox: linkcvar 0 or 1, checked_shader / unchecked_shader, checked_command / unchecked_command
+// Alice's UIAutoScroll (ref: 88dfeae1): the credits' text and
+// pictures, scrolling up
+class UIAutoScroll : public UIWidget
+{
+public:
+	UIAutoScroll() : UIWidget( "AutoScroll" ) {}
+	bool Command( const std::string &keyword, const UIArgs &args ) override;
+
+protected:
+	void Draw( float alpha ) override;
+
+private:
+	struct Image
+	{
+		std::string shader;
+		float x = 0.0f, line = 0.0f, w = 0.0f, h = 0.0f; // line: in lines from the top
+		bool  fade = false; // faded at the rect's edges like the lines (not before the first line)
+	};
+
+	float LineHeight( void );
+
+	std::vector<std::string> m_lines;
+	std::vector<Image>       m_images;
+	float m_scroll = 0.0f;   // the first line's y in the rect (+0x1EC)
+	float m_speed = 0.2f;    // lines per second (+0x1F0)
+	bool  m_forceScissor = false;
+	int   m_lastTime = -1;
+};
+
 class UICheckBox : public UIWidget
 {
 public:
@@ -433,7 +488,12 @@ private:
 	{
 		std::string name;
 		std::string command;
+		std::string anim;     // played by the mirror's alice3d while highlighted
+		bool loop = false;
+		float rotation = 0.0f;
 	};
+
+	void SetHighlight( int row ); // plays the row's animation on alice3d
 
 	void LoadFile( const std::string &filename );
 	int  RowAt( float x, float y ) const; // item index under a point, or -1
@@ -459,6 +519,34 @@ private:
 	UIColor m_activeFg = { 1.0f, 1.0f, 1.0f, 1.0f }, m_activeBg = { 0.0f, 0.0f, 0.0f, 0.0f };
 	UIColor m_activeBorder = { 0.0f, 0.0f, 0.0f, 1.0f };
 	std::string m_changeSound, m_activeSound, m_enterSound;
+};
+
+// Alice3D: the Alice in the controls menu's mirror (ui_widget3d.cpp)
+class UIAlice3D : public UIWidget
+{
+public:
+	UIAlice3D() : UIWidget( "Alice3D" ) {}
+	bool Command( const std::string &keyword, const UIArgs &args ) override;
+	bool IsInteractive( void ) const override { return false; }
+	// plays an animation, once or looping, turned by rotation degrees
+	void SetAnim( const std::string &anim, bool loop, float rotation );
+
+protected:
+	void Draw( float alpha ) override;
+
+private:
+	int   m_model = 0;
+	std::string m_anim = "idle_base_01";
+	bool  m_loop = false;
+	int   m_numFrames = -1;     // -1: not looked up yet
+	float m_frame = 0.0f;       // frames, 20 a second
+	float m_rotation = 0.0f;
+	float m_oldRotation = 0.0f;
+	float m_blend = 1.0f;       // from the old rotation to the new
+	int   m_lastTime = -1;
+	int   m_thunderCooldown = 0; // msec
+	int   m_thunderIndex = 0;
+	int   m_blinkCounter = 0;
 };
 
 // makes the widget for a resource type; unknown types get a plain UIWidget

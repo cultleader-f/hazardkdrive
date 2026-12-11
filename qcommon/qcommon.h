@@ -866,6 +866,12 @@ void CL_MapLoading( void );
 // will be cleared, so the client must shutdown cgame, ui, and
 // the renderer
 
+void CL_SetLoadingMap( const char *mapname );
+// the map the loading screen shows (as given to the map command), NULL when none
+
+void CL_LoadingProgress( int step );
+// the load's step for the loading screen's glows, redrawn while loading
+
 void CL_ForwardCommandToServer( const char *string );
 // adds the current command line as a clc_clientCommand to the client message.
 // things like godmode, noclip, etc, are commands directed to the server,

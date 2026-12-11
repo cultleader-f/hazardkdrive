@@ -416,20 +416,22 @@ void UI_DrawMenus( void )
 
 	UI_BeginFrame();
 
-	if ( current )
+	if ( current && current->IsFullscreen() )
 	{
-		if ( current->IsFullscreen() )
-		{
-			static const UIColor black = { 0.0f, 0.0f, 0.0f, 1.0f };
-			UI_FillScreen( current->HasBgFill() ? current->BgFill() : black );
-		}
-		current->Display( 1.0f );
+		static const UIColor black = { 0.0f, 0.0f, 0.0f, 1.0f };
+		UI_FillScreen( current->HasBgFill() ? current->BgFill() : black );
 	}
 
+	UI_ClipToVirtualScreen( true );
+	if ( current )
+	{
+		current->Display( 1.0f );
+	}
 	for ( UIMenu *menu : s_overlays )
 	{
 		menu->Display( 1.0f );
 	}
+	UI_ClipToVirtualScreen( false );
 
 	if ( current && ui.showMouse )
 	{

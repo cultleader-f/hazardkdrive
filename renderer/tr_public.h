@@ -70,7 +70,7 @@ typedef struct refexport_s
 	void          ( *AddRefEntityToScene )( const refEntity_t *re );                            /* 12 */
 	void          ( *AddRefSpriteToScene )( const refEntity_t *re );                            /* 13 */
 	void          ( *AddPolyToScene )( qhandle_t hShader, int numVerts, const polyVert_t *verts, int num ); /* 14 */
-	void          ( *AddLightToScene )( const vec3_t org, float intensity, float r, float g, float b ); /* 15 */
+	void          ( *AddLightToScene )( const vec3_t org, float intensity, float r, float g, float b, int type ); /* 15: type is the dlight flags (FAKK2 dlighttype_t) */
 	void          ( *RenderScene )( const refdef_t *fd );                                       /* 16 */
 	refEntity_t  *( *GetRenderEntity )( int entityNumber );                                     /* 17 */
 	void          ( *SavePerformanceCounter )( void );                                          /* 18 */

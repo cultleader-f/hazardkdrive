@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define UILIB_API_VERSION 1
+#define UILIB_API_VERSION 2
 
 /* Which game's .urc dialect and engine-side menus to use; same values as sv_fgame. */
 typedef enum
@@ -42,6 +42,35 @@ typedef enum
 #define UILIB_CVAR_LATCH    0x0020
 
 struct fontheader_t;
+
+typedef struct uiLight_s
+{
+	float origin[3];
+	float intensity;
+	float color[3];
+} uiLight_t;
+
+/* One model drawn by Model_Draw in its own scene, with no world: Alice's
+   UIWidget3D path (ref: 10f3a281). The camera is at the origin looking down +x. */
+typedef struct uiModelDraw_s
+{
+	float       x, y, width, height; /* the viewport, in screen pixels; may reach off screen */
+	float       fovX, fovY;
+	int         model;               /* Model_Register */
+	const char *anim;                /* animation name; NULL or "" for the first one */
+	int         frame;
+	int         oldFrame;            /* lerped from: backlerp 1 draws oldFrame, 0 draws frame */
+	float       backlerp;
+	float       origin[3];
+	float       angles[3];           /* pitch, yaw, roll in degrees */
+	float       scale;
+	int         time;                /* the scene's time, msec (shader animation) */
+	const char *boneName;            /* a bone turned by boneAngles, or NULL (the mirror Alice's head) */
+	float       boneAngles[3];
+	const char *hiddenSurface;       /* a surface not drawn, or NULL (the mirror Alice's blink) */
+	int         numLights;
+	uiLight_t   lights[2];
+} uiModelDraw_t;
 
 typedef struct uiimport_s
 {
@@ -85,6 +114,14 @@ typedef struct uiimport_s
 	/* client state */
 	int         ( *Client_IsActive )( void );  /* nonzero when connected and in the game */
 	int         ( *Client_GetHealth )( void ); /* the player's STAT_HEALTH, 0 when not in the game */
+	/* the playerState's ints from stats[0] on, as Alice reads them: past the
+	   32 stats come activeItems[] and inventory_name_index[]; 0 when not in the game */
+	int         ( *Client_GetPlayerStat )( int index );
+	const char *( *Client_GetConfigString )( int index );  /* "" if unset or out of range */
+	const void *( *Client_GetSharedData )( void );         /* the game's 60-byte Alice shared block, or NULL */
+	/* the map being loaded, as given to the map command (spawn point included),
+	   and the load's step (0..8); -1 and "" when no map is loading */
+	int         ( *Client_GetLoadingInfo )( char *mapname, int size );
 
 	/* video: r_mode's resolutions; 0 if mode is not one */
 	int         ( *Vid_GetModeInfo )( int mode, int *width, int *height );
@@ -111,6 +148,13 @@ typedef struct uiimport_s
 	void        ( *Rend_DrawLineLoop )( float ( *points )[2], int count, int stippleFactor, int stippleMask );
 
 	/* renderer: fonts */
+	/* renderer: models */
+	int         ( *Model_Register )( const char *name );
+	void        ( *Model_Bounds )( int model, float mins[3], float maxs[3] );
+	void        ( *Model_Draw )( const uiModelDraw_t *draw );
+	int         ( *Model_AnimFrames )( int model, const char *anim ); /* 0 if the model or animation is unknown */
+	float       ( *Rend_Noise )( float x, float y, float z, float t );  /* the renderer's noise, -1..1 */
+
 	struct fontheader_t *( *Rend_LoadFont )( const char *name );
 	void        ( *Rend_DrawString )( struct fontheader_t *font, const char *text, float x, float y, float angle,
 	                                  float xspacing, float yspacing, float widthScale, float heightScale, int maxlen ); /* maxlen -1: whole string */
@@ -125,7 +169,9 @@ typedef struct uiexport_s
 
 	/* drawing, once per frame */
 	void ( *Refresh )( int realtime );               /* draws the menus while the UI has the key catcher */
-	void ( *DrawConnectScreen )( int overlay );
+	void ( *DrawHUD )( int realtime );               /* every frame in the game, after the cgame's 2D */
+	void ( *WidgetPrint )( const char *widget, const char *text ); /* the game's text for a widget (subtitles) */
+	void ( *DrawConnectScreen )( int overlay );      /* while connecting and loading: Alice's world map */
 	int  ( *IsFullscreen )( void );                  /* nonzero if a menu covers the whole screen */
 
 	/* menus and input */

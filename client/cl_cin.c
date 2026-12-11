@@ -1605,7 +1605,12 @@ static void RoQShutdown( void )
 		s = Cvar_VariableString( "nextmap" );
 		if( s[0] )
 		{
-			Cbuf_ExecuteText( EXEC_APPEND, va( "%s\n", s ));
+			/* uilib menus (Alice) set nextmap to a bare map name
+			   ("seta nextmap gvillage") and the engine loads it */
+			if( CL_UI_IsNative() )
+				Cbuf_ExecuteText( EXEC_APPEND, va( "map %s\n", s ));
+			else
+				Cbuf_ExecuteText( EXEC_APPEND, va( "%s\n", s ));
 			Cvar_Set( "nextmap", "" );
 		}
 		CL_handle = -1;
@@ -1801,8 +1806,14 @@ int CIN_PlayCinematic( const char *arg, int x, int y, int w, int h, int systemBi
 
 	if( cinTable[currentHandle].alterGameState )
 	{
-		// close the menu
-		CL_UI_SetActiveMenu( UIMENU_NONE );
+		/* Alice leaves the uilib menus alone: the menu that starts the
+		   movie closes itself ("cinematic opening.roq; togglemenu newgame"),
+		   and closing them here made that togglemenu reopen it */
+		if( !CL_UI_IsNative() )
+		{
+			// close the menu
+			CL_UI_SetActiveMenu( UIMENU_NONE );
+		}
 	}
 	else
 	{

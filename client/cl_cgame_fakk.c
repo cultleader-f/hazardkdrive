@@ -127,6 +127,14 @@ static int FCG_Argc( void ) { return Cmd_Argc(); }
 static char *FCG_Argv( int n ) { return Cmd_Argv( n ); }
 static char *FCG_Args( void ) { return Cmd_Args(); }
 
+// the loading screen's last glows: Alice's RE_LoadWorldMap sets them
+static void FCG_R_LoadWorldMap( const char *mapname )
+{
+	CL_LoadingProgress( 7 );
+	re.LoadWorld( mapname );
+	CL_LoadingProgress( 8 );
+}
+
 static int FCG_FS_ReadFile( const char *name, void **buf, qboolean quiet )
 {
 	(void)quiet;
@@ -474,8 +482,7 @@ static void FCG_GetGlconfig( fcgame_glconfig_t *out )
 
 static void FCG_R_AddLightToScene( vec3_t origin, float intensity, float r, float g, float b, int type )
 {
-	(void)type;
-	re.AddLightToScene( origin, intensity, r, g, b );
+	re.AddLightToScene( origin, intensity, r, g, b, type );
 }
 
 static void FCG_R_ModelBounds( clipHandle_t model, vec3_t mins, vec3_t maxs )
@@ -1162,7 +1169,7 @@ static void CL_FCGame_InitImports( void )
 	s_fcgi.EndRegistration = re.EndRegistration;
 	s_fcgi.R_ClearScene = FCG_R_ClearScene;
 	s_fcgi.R_RenderScene = FCG_R_RenderScene;
-	s_fcgi.R_LoadWorldMap = re.LoadWorld;
+	s_fcgi.R_LoadWorldMap = FCG_R_LoadWorldMap;
 	s_fcgi.R_RegisterModel = re.RegisterModel;
 	s_fcgi.R_RegisterSkin = re.RegisterSkin;
 	s_fcgi.R_RegisterShader = re.RegisterShader;

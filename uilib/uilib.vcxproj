@@ -56,12 +56,16 @@
   <ItemGroup>
     <ClCompile Include="ui_bindlist.cpp" />
     <ClCompile Include="ui_controls.cpp" />
+    <ClCompile Include="ui_hud.cpp" />
+    <ClCompile Include="ui_worldmap.cpp" />
+    <ClCompile Include="ui_autoscroll.cpp" />
     <ClCompile Include="ui_loadsave.cpp" />
     <ClCompile Include="ui_draw.cpp" />
     <ClCompile Include="ui_main.cpp" />
     <ClCompile Include="ui_menu.cpp" />
     <ClCompile Include="ui_script.cpp" />
     <ClCompile Include="ui_widget.cpp" />
+    <ClCompile Include="ui_widget3d.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ui_local.h" />

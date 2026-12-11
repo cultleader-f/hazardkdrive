@@ -525,6 +525,7 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame )
 			{
 				re.SetFull2DWindow();
 				CL_FCGame_Draw2D();
+				CL_UI_DrawHUD( cls.realtime );
 			}
 			SCR_DrawDemoRecording();
 			break;

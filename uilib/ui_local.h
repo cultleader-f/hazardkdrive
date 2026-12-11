@@ -51,6 +51,13 @@ void  UI_DrawString( fontheader_t *font, const char *text, float x, float y, flo
 float UI_TextWidth( fontheader_t *font, const char *text );  // virtual pixels at scale 1
 float UI_FontHeight( fontheader_t *font );                   // virtual pixels at scale 1
 fontheader_t *UI_DefaultFont( void );
+void  UI_ScreenTransform( float *scale, float *offsetX, float *offsetY ); // virtual to screen: screen = offset + virtual * scale
+void  UI_ClipToVirtualScreen( bool clip );
+void  UI_ClipToRect( const UIRect &rect );                // the scissor to a virtual rect (under the origin)
+
+/* ui_worldmap.cpp: Alice's loading screen */
+void  UI_DrawWorldMap( void );
+void  UI_ShutdownWorldMap( void );
 void  UI_CursorPosition( float *x, float *y );               // the cursor in virtual coordinates
 void  UI_SetCursorPosition( float x, float y );               // virtual coordinates (ui_click)
 void  UI_DrawCursor( void );
@@ -83,3 +90,19 @@ void  UI_RestoreMenuStack( void );
 bool  UI_MenuIsFullscreen( void );
 int   UI_NumMenus( void );
 void  UI_ListMenus( void );
+
+/* ui_hud.cpp: 3D models and Alice's HUD */
+int   UI_RegisterModel( const std::string &name );
+// the scene for a model whose centre lands at (320 + posX, 240 + posY) virtual
+void  UI_ModelView( float posX, float posY, int anchor, uiModelDraw_t *draw );
+// where a model's centre goes so its largest side is 1/size of the view
+void  UI_ModelCenter( int model, float size, float origin[3] );
+void  UI_DrawModel3D( int model, const char *anim, int frame, const float angles[3],
+                      float posX, float posY, float size, int anchor );
+void  UI_InitHUD( void );
+void  UI_ShutdownHUD( void );
+void  UI_DrawHUD( int realtime );
+void  UI_WidgetPrint( const char *widget, const char *text );
+void  UI_Hud_f( void );
+void  UI_CenterPrint_f( void );
+void  UI_LocationPrint_f( void );

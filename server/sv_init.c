@@ -412,6 +412,7 @@ void SV_SpawnServer( char *server, qboolean killBots )
 	// if not running a dedicated server CL_MapLoading will connect the client to the server
 	// also print some status stuff
 	CL_MapLoading();
+	CL_SetLoadingMap( server ); // after CL_MapLoading, whose disconnect clears it
 
 	// make sure all the client stuff is unloaded
 	CL_ShutdownAll();
@@ -467,7 +468,9 @@ void SV_SpawnServer( char *server, qboolean killBots )
 	sv.checksumFeed = (((int) rand() << 16 ) ^ rand()) ^ Com_Milliseconds();
 	FS_Restart( sv.checksumFeed );
 
+	CL_LoadingProgress( 0 );
 	CM_LoadMap( va( "maps/%s.bsp", bspname ), qfalse, &checksum );
+	CL_LoadingProgress( 1 );
 
 	// set serverinfo visible name
 	Cvar_Set( "mapname", bspname );

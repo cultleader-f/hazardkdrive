@@ -1198,7 +1198,8 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 
 
 	// keys can still be used for bound actions
-	if( down && ( key < 128 || key == K_MOUSE1 ) && ( clc.demoplaying || cls.state == CA_CINEMATIC ) && !cls.keyCatchers )
+	/* with uilib only escape skips a system cinematic (Alice) */
+	if( down && ( key < 128 || key == K_MOUSE1 ) && ( clc.demoplaying || ( cls.state == CA_CINEMATIC && !CL_UI_IsNative() )) && !cls.keyCatchers )
 	{
 
 		if( Cvar_VariableValue( "com_cameraMode" ) == 0 )
@@ -1232,6 +1233,13 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 
 		if( !( cls.keyCatchers & KEYCATCH_UI ))
 		{
+			if( cls.state == CA_CINEMATIC && CL_UI_IsNative() )
+			{
+				/* Alice: escape ends the cinematic, and its shutdown
+				   loads nextmap (the new game's first level) */
+				SCR_StopCinematic();
+				return;
+			}
 			if( cls.state == CA_ACTIVE && !clc.demoplaying )
 			{
 				if ( CL_FCGame_Active() && ( cl.snap.ps.pm_flags & ( 1 << 8 ) ) )
