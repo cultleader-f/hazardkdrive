@@ -21,6 +21,7 @@ typedef char cl_ui_menu_ingame_matches[( UILIB_MENU_INGAME == UIMENU_INGAME ) ? 
 typedef char cl_ui_err_fatal_matches[( UILIB_ERR_FATAL == ERR_FATAL ) ? 1 : -1];
 typedef char cl_ui_err_drop_matches[( UILIB_ERR_DROP == ERR_DROP ) ? 1 : -1];
 typedef char cl_ui_cvar_archive_matches[( UILIB_CVAR_ARCHIVE == CVAR_ARCHIVE ) ? 1 : -1];
+typedef char cl_ui_cvar_latch_matches[( UILIB_CVAR_LATCH == CVAR_LATCH ) ? 1 : -1];
 
 static cvar_t     *cl_nativeui;
 static uiexport_t *uie; /* non-NULL while the native UI is running */
@@ -94,6 +95,26 @@ static void CL_NUI_SetKeyCatcher( int wantsInput )
 	}
 }
 
+/* GLW_GetValidModes' deduplicated resolutions, indexed by r_mode (renderer/win_glimp_mode.c) */
+extern int g_NumValidRes;
+extern int g_ValidResolutions[1024][2];
+
+static int CL_NUI_Vid_GetModeInfo( int mode, int *width, int *height )
+{
+	if( mode < 0 || mode >= g_NumValidRes )
+	{
+		return 0;
+	}
+	*width = g_ValidResolutions[mode][0];
+	*height = g_ValidResolutions[mode][1];
+	return 1;
+}
+
+static int CL_NUI_Cvar_GetPending( const char *name, char *buffer, int bufsize, int *flags )
+{
+	return Cvar_PendingValue( name, buffer, bufsize, flags );
+}
+
 static int CL_NUI_Client_IsActive( void )
 {
 	return cls.state == CA_ACTIVE;
@@ -149,7 +170,7 @@ static void CL_NUI_Init( void )
 	imp.Cvar_Create = CL_NUI_Cvar_Create;
 	imp.Cvar_GetString = Cvar_VariableStringBuffer;
 	imp.Cvar_GetValue = Cvar_VariableValue;
-	imp.Cvar_Set = Cvar_Set;
+	imp.Cvar_Set = Cvar_SetLatched; /* the settings menus' ui_setcvars restarts for latched cvars */
 
 	imp.Cmd_Argc = Cmd_Argc;
 	imp.Cmd_Argv = CL_NUI_Cmd_Argv;
@@ -190,6 +211,9 @@ static void CL_NUI_Init( void )
 
 	imp.Client_IsActive = CL_NUI_Client_IsActive;
 	imp.Client_GetHealth = CL_NUI_Client_GetHealth;
+	imp.Vid_GetModeInfo = CL_NUI_Vid_GetModeInfo;
+	imp.Cvar_Reset = Cvar_Reset;
+	imp.Cvar_GetPending = CL_NUI_Cvar_GetPending;
 
 	imp.Rend_LoadFont = re.LoadFont;
 	imp.Rend_DrawString = re.DrawString;

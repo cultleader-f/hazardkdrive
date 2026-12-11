@@ -140,6 +140,13 @@ fontheader_t *UI_DefaultFont( void )
 	return s_defaultFont;
 }
 
+void UI_SetCursorPosition( float x, float y )
+{
+	UI_UpdateScale();
+	ui.mouseX = (int)( s_offsetX + x * s_scale );
+	ui.mouseY = (int)( s_offsetY + y * s_scale );
+}
+
 void UI_CursorPosition( float *x, float *y )
 {
 	UI_UpdateScale();

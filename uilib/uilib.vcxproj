@@ -54,6 +54,7 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="ui_controls.cpp" />
     <ClCompile Include="ui_draw.cpp" />
     <ClCompile Include="ui_main.cpp" />
     <ClCompile Include="ui_menu.cpp" />

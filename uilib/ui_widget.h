@@ -77,7 +77,24 @@ public:
 	bool IsShown( void ) const;
 
 	void SetHovered( bool hovered, bool notify = true ); // notify: sound and mouseEnterCmd/mouseExitCmd
-	void Activate( void );        // a click or Enter
+	virtual void Activate( void ); // a click or Enter: clicksound and stuffcommand
+
+	// input, in the menu's virtual coordinates; the widget under the cursor
+	// when mouse1 went down gets the drag and the release
+	virtual void MousePressed( float x, float y ) { (void)x; (void)y; }
+	virtual void MouseDragged( float x, float y ) { (void)x; (void)y; }
+	virtual void MouseReleased( float x, float y, bool inside );
+	// the selected widget sees keys and characters before the menu
+	virtual bool KeyEvent( int key ) { (void)key; return false; }
+	virtual bool CharEvent( int ch ) { (void)ch; return false; }
+
+	// linkcvar: the value saved when the menu is shown or ui_setcvars runs
+	const std::string &LinkCvar( void ) const { return m_linkCvar; }
+	void SaveCvar( void );
+	void RestoreCvar( void );   // ui_restorecvars
+	void ResetCvar( void );     // ui_resetcvars: the cvar's default
+	void SetHighlighted( bool highlighted ) { m_highlighted = highlighted; }
+
 	bool KeyCommand( int key );   // runs a keycommand bound to key
 	void TriggerWait( void );     // starts the waitcommand timers
 	void RunWaitCommands( int now );
@@ -136,6 +153,7 @@ protected:
 	bool        m_noInput = false;
 	bool        m_showIfAlive = false;
 	bool        m_hovered = false;
+	bool        m_highlighted = false; // another widget's highlighttextwidget, while it is selected
 	bool        m_acceptAll = false; // a resource type uilib does not draw yet: keywords are kept quiet
 	float       m_alpha = 1.0f;
 	float       m_fadeIn = 0.0f;    // seconds
@@ -153,6 +171,8 @@ protected:
 
 	// linkcvar and linkstring
 	std::string m_linkCvar;
+	std::string m_savedValue;
+	bool        m_hasSavedValue = false;
 	std::vector<std::pair<std::string, std::string>> m_linkStrings; // value, text
 
 	int         m_orderNumber = 0;
@@ -201,9 +221,20 @@ public:
 	bool KeyDown( int key );
 	void KeyUp( int key );
 
+	void MouseButton( bool down );  // mouse1
+	bool CharEvent( int ch ) override;
+
 	// groups: groupid widgets
 	void EnableGroup( const std::string &group, bool enable );
 	void ActivateGroup( const std::string &group );
+	const std::string &ActiveGroup( void ) const { return m_activeGroup; }
+
+	// ui_setcvars, ui_restorecvars, ui_resetcvars: the linkcvar widgets of a
+	// group, or of the whole menu if group is empty
+	void SetCvars( const std::string &group );
+	void RestoreCvars( const std::string &group );
+	void ResetCvars( const std::string &group );
+	bool HasPendingRestart( void );
 
 	bool IsFullscreen( void ) const { return m_fullscreen; }
 	const UIColor &BgFill( void ) const { return m_bgFill; }
@@ -225,8 +256,112 @@ private:
 	UIWidget   *m_selected = nullptr; // hovered or chosen with the keyboard
 	UIWidget   *m_pressed = nullptr;  // under the cursor when mouse1 went down
 	bool        m_keyboardSelect = false; // m_selected was chosen with the keys, not the cursor
+	bool        m_mouseDown = false;
+	std::string m_activeGroup;        // the last activategroup
 	float       m_posX = 0.0f;        // align: the menu's corner in the virtual screen
 	float       m_posY = 0.0f;
+};
+
+// CheckBox: linkcvar 0 or 1, checked_shader / unchecked_shader, checked_command / unchecked_command
+class UICheckBox : public UIWidget
+{
+public:
+	UICheckBox() : UIWidget( "CheckBox" ) {}
+	bool Command( const std::string &keyword, const UIArgs &args ) override;
+	bool IsInteractive( void ) const override { return !m_noInput; }
+	void Activate( void ) override;
+
+protected:
+	void Draw( float alpha ) override;
+
+private:
+	bool IsChecked( void ) const;
+
+	bool        m_checked = false; // without a linkcvar
+	int         m_checkedShader = 0;
+	int         m_uncheckedShader = 0;
+	std::string m_checkedCommand;
+	std::string m_uncheckedCommand;
+};
+
+// Slider: arrows at both ends, a bar and a thumb, Alice's layout (ref: 00c3e50d)
+class UISlider : public UIWidget
+{
+public:
+	UISlider();
+	bool Command( const std::string &keyword, const UIArgs &args ) override;
+	bool IsInteractive( void ) const override { return !m_noInput; }
+	void Activate( void ) override {}
+	void MousePressed( float x, float y ) override;
+	void MouseDragged( float x, float y ) override;
+	void MouseReleased( float x, float y, bool inside ) override;
+	bool KeyEvent( int key ) override;
+
+protected:
+	void Draw( float alpha ) override;
+
+private:
+	enum part_t { PART_NONE, PART_LEFT, PART_RIGHT, PART_THUMB };
+
+	float Value( void ) const;
+	void SetValue( float value );
+	void SetValueAt( float x );
+
+	float  m_min = 0.0f;
+	float  m_max = 100.0f;
+	float  m_step = 1.0f;
+	bool   m_integer = false;
+	float  m_value = 0.0f; // without a linkcvar
+	part_t m_part = PART_NONE;
+
+	int m_leftShader, m_leftPressedShader;
+	int m_rightShader, m_rightPressedShader;
+	int m_thumbShader, m_thumbPressedShader;
+	int m_barShader;
+};
+
+// List (Alice's UIListBox): one row showing the linkcvar's item; the
+// arrows, a click on either half or Enter step through the items. r_mode
+// lists the display's resolutions when the menu gives no items.
+class UIListBox : public UIWidget
+{
+public:
+	UIListBox();
+	bool Command( const std::string &keyword, const UIArgs &args ) override;
+	bool IsInteractive( void ) const override { return !m_noInput; }
+	void Activate( void ) override;
+	void MouseReleased( float x, float y, bool inside ) override;
+	bool KeyEvent( int key ) override;
+
+protected:
+	void Draw( float alpha ) override;
+
+private:
+	const std::vector<std::pair<std::string, std::string>> &Items( void );
+	int CurrentItem( void );
+	void Step( int direction );
+
+	std::vector<std::pair<std::string, std::string>> m_items; // value, text
+	std::vector<std::pair<std::string, std::string>> m_modes; // r_mode's resolutions
+	int m_prevShader, m_nextShader;
+};
+
+// Field: a line of text for its linkcvar; Enter starts and ends editing
+class UIField : public UIWidget
+{
+public:
+	UIField() : UIWidget( "Field" ) {}
+	bool IsInteractive( void ) const override { return !m_noInput; }
+	void Activate( void ) override;
+	bool KeyEvent( int key ) override;
+	bool CharEvent( int ch ) override;
+
+protected:
+	void Draw( float alpha ) override;
+
+private:
+	bool        m_editing = false;
+	std::string m_buffer;
 };
 
 // makes the widget for a resource type; unknown types get a plain UIWidget

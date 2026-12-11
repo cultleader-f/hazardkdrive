@@ -441,6 +441,16 @@ Cvar_SetLatched
 */
 void Cvar_SetLatched( const char *var_name, const char *value )
 {
+	cvar_t *var = Cvar_FindVar( var_name );
+
+	// setting a latched cvar back to its current value drops the pending
+	// change (Cvar_Set2 would latch it, or keep the old latched value)
+	if( var && var->latchedString && value && !strcmp( value, var->string ))
+	{
+		Z_Free( var->latchedString );
+		var->latchedString = NULL;
+		return;
+	}
 	Cvar_Set2( var_name, value, qfalse );
 }
 
@@ -462,6 +472,37 @@ void Cvar_SetValue( const char *var_name, float value )
 		Com_sprintf( val, sizeof( val ), "%f", value );
 	}
 	Cvar_Set( var_name, val );
+}
+
+/*
+============
+Cvar_PendingValue
+
+Copies the value a cvar will have after the next restart: its latched value
+if a change is waiting, else its value. Returns qtrue if a latched change is
+waiting. flags gets the cvar's flags, 0 if it does not exist. For the native
+UI (uilib), which shows pending settings and restarts when they are applied.
+============
+*/
+qboolean Cvar_PendingValue( const char *var_name, char *buffer, int bufsize, int *flags )
+{
+	cvar_t *var = Cvar_FindVar( var_name );
+
+	if( !var )
+	{
+		*buffer = 0;
+		*flags = 0;
+		return qfalse;
+	}
+
+	*flags = var->flags;
+	if( var->latchedString && strcmp( var->latchedString, var->string ))
+	{
+		Q_strncpyz( buffer, var->latchedString, bufsize );
+		return qtrue;
+	}
+	Q_strncpyz( buffer, var->string, bufsize );
+	return qfalse;
 }
 
 /*

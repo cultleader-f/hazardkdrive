@@ -32,6 +32,10 @@ void UI_SetKeyCatcher( bool wantsInput );
 void UI_Execute( const std::string &command ); // appends to the command buffer, with a newline
 void UI_Warning( const char *fmt, ... );       // developer messages
 
+// a cvar's value after the next restart: its latched value if a change waits
+std::string UI_CvarValue( const std::string &name, bool *pending = nullptr, int *flags = nullptr );
+void UI_SetCvar( const std::string &name, const std::string &value );
+
 /* ui_draw.cpp: the 640x480 virtual screen, pillarboxed and centered */
 struct UIColor;
 struct UIRect;
@@ -48,6 +52,7 @@ float UI_TextWidth( fontheader_t *font, const char *text );  // virtual pixels a
 float UI_FontHeight( fontheader_t *font );                   // virtual pixels at scale 1
 fontheader_t *UI_DefaultFont( void );
 void  UI_CursorPosition( float *x, float *y );               // the cursor in virtual coordinates
+void  UI_SetCursorPosition( float x, float y );               // virtual coordinates (ui_click)
 void  UI_DrawCursor( void );
 void  UI_ClearDrawCache( void );                             // forgets shader, sound and font handles
 
@@ -72,6 +77,9 @@ void  UI_ClearMenus( void );
 void  UI_DrawMenus( void );
 void  UI_MenuKeyEvent( int key, bool down );
 void  UI_MenuMouseMoved( void );
+void  UI_MenuCharEvent( int ch );
+void  UI_SaveMenuStack( void );    // remembers the open menus across a UI restart (vid_restart)
+void  UI_RestoreMenuStack( void );
 bool  UI_MenuIsFullscreen( void );
 int   UI_NumMenus( void );
 void  UI_ListMenus( void );

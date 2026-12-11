@@ -100,7 +100,7 @@ static int JustifyValue( const std::string &word )
 static const char *const s_ignoredKeywords[] =
 {
 	"borderstyle", "bordercolor", "inversealpha", "forcescissor", "fadeoverlay", "stopsound",
-	"stretch", "initdata", "direction", "align", "noparentclip", "noparentadjust", "resetmotion",
+	"stretch", "direction", "align", "noparentclip", "noparentadjust", "resetmotion",
 	"motiondelay", "aliascache", "norescale", "size_changed", "allowactivate", "vidmode",
 	// FAKK2 HUD labels (healthhud, weaphud, ...): later
 	"playerstat", "maxplayerstat", "statbar", "statbar_shader", "statbar_tileshader",
@@ -308,6 +308,14 @@ bool UIWidget::Command( const std::string &keyword, const UIArgs &args )
 	{
 		m_linkCvar = ArgString( args, 0 );
 	}
+	else if ( !_stricmp( k, "initdata" ) )
+	{
+		// as OpenMOHAA: sets the linkcvar when the menu loads (only Alice's tool menus use it)
+		if ( !m_linkCvar.empty() )
+		{
+			UI_SetCvar( m_linkCvar, ArgString( args, 0 ) );
+		}
+	}
 	else if ( !_stricmp( k, "linkstring" ) )
 	{
 		m_linkStrings.push_back( { ArgString( args, 0 ), ArgsFrom( args, 1 ) } );
@@ -379,6 +387,14 @@ void UIWidget::SetHovered( bool hovered, bool notify )
 	}
 	m_hovered = hovered;
 
+	if ( !m_highlightTextWidget.empty() && m_menu )
+	{
+		if ( UIWidget *text = m_menu->FindWidget( m_highlightTextWidget ) )
+		{
+			text->SetHighlighted( hovered );
+		}
+	}
+
 	if ( !notify )
 	{
 		return;
@@ -413,6 +429,41 @@ void UIWidget::Activate( void )
 	if ( !m_stuffCommand.empty() )
 	{
 		UI_Execute( m_stuffCommand );
+	}
+}
+
+void UIWidget::MouseReleased( float x, float y, bool inside )
+{
+	(void)x;
+	(void)y;
+	if ( inside )
+	{
+		Activate();
+	}
+}
+
+void UIWidget::SaveCvar( void )
+{
+	if ( !m_linkCvar.empty() )
+	{
+		m_savedValue = UI_CvarValue( m_linkCvar );
+		m_hasSavedValue = true;
+	}
+}
+
+void UIWidget::RestoreCvar( void )
+{
+	if ( !m_linkCvar.empty() && m_hasSavedValue && UI_CvarValue( m_linkCvar ) != m_savedValue )
+	{
+		UI_SetCvar( m_linkCvar, m_savedValue );
+	}
+}
+
+void UIWidget::ResetCvar( void )
+{
+	if ( !m_linkCvar.empty() )
+	{
+		uii.Cvar_Reset( m_linkCvar.c_str() );
 	}
 }
 
@@ -462,12 +513,11 @@ std::string UIWidget::DisplayText( void ) const
 		return m_title;
 	}
 
-	char value[256];
-	uii.Cvar_GetString( m_linkCvar.c_str(), value, sizeof( value ) );
+	std::string value = UI_CvarValue( m_linkCvar );
 
 	for ( const auto &link : m_linkStrings )
 	{
-		if ( !_stricmp( link.first.c_str(), value ) || ( atof( link.first.c_str() ) == atof( value ) && value[0] ) )
+		if ( !_stricmp( link.first.c_str(), value.c_str() ) || ( !value.empty() && atof( link.first.c_str() ) == atof( value.c_str() ) ) )
 		{
 			return link.second;
 		}
@@ -580,7 +630,17 @@ bool UILabel::Command( const std::string &keyword, const UIArgs &args )
 
 void UILabel::Draw( float alpha )
 {
-	DrawText( DisplayText(), m_fgColor, m_fgColor.a * alpha, 0.0f, 0.0f );
+	UIColor color = m_fgColor;
+
+	// the label named by a selected control's highlighttextwidget: Alice keeps
+	// the name (ref: 32fac6c7) but its look is not known; uilib lightens the text
+	if ( m_highlighted )
+	{
+		color.r += ( 1.0f - color.r ) * 0.5f;
+		color.g += ( 1.0f - color.g ) * 0.5f;
+		color.b += ( 1.0f - color.b ) * 0.5f;
+	}
+	DrawText( DisplayText(), color, color.a * alpha, 0.0f, 0.0f );
 }
 
 bool UIButton::IsInteractive( void ) const
@@ -688,10 +748,13 @@ void UIMenu::Show( void )
 	for ( auto &widget : m_widgets )
 	{
 		widget->OnMenuShown( ui.realtime );
+		widget->SaveCvar();
+		widget->SetHighlighted( false );
 	}
 	m_selected = nullptr;
 	m_pressed = nullptr;
 	m_keyboardSelect = false;
+	m_mouseDown = false;
 
 	if ( !m_showCommand.empty() )
 	{
@@ -707,6 +770,7 @@ void UIMenu::Hide( void )
 	}
 	m_selected = nullptr;
 	m_pressed = nullptr;
+	m_mouseDown = false;
 
 	if ( !m_hideCommand.empty() )
 	{
@@ -773,6 +837,11 @@ void UIMenu::Select( UIWidget *widget )
 
 void UIMenu::MouseMoved( float x, float y )
 {
+	if ( m_mouseDown && m_pressed )
+	{
+		m_pressed->MouseDragged( x, y );
+	}
+
 	UIWidget *widget = WidgetAt( x, y );
 
 	if ( widget )
@@ -853,15 +922,20 @@ void UIMenu::StepSelection( int direction )
 
 bool UIMenu::KeyDown( int key )
 {
-	float x, y;
+	if ( key == K_MOUSE1 )
+	{
+		MouseButton( true );
+		return true;
+	}
+
+	// sliders, lists and fields take the arrows and Enter first
+	if ( m_selected && m_selected->IsShown() && m_selected->KeyEvent( key ) )
+	{
+		return true;
+	}
 
 	switch ( key )
 	{
-	case K_MOUSE1:
-		LocalCursor( &x, &y );
-		m_pressed = WidgetAt( x, y );
-		return true;
-
 	case K_UPARROW:
 	case K_KP_UPARROW:
 	case K_LEFTARROW:
@@ -898,20 +972,47 @@ bool UIMenu::KeyDown( int key )
 
 void UIMenu::KeyUp( int key )
 {
-	if ( key != K_MOUSE1 )
+	if ( key == K_MOUSE1 )
 	{
-		return;
+		MouseButton( false );
 	}
+}
 
+void UIMenu::MouseButton( bool down )
+{
 	float x, y;
 	LocalCursor( &x, &y );
 
-	UIWidget *widget = WidgetAt( x, y );
-	if ( widget && widget == m_pressed )
+	if ( down )
 	{
-		widget->Activate();
+		m_mouseDown = true;
+		m_pressed = WidgetAt( x, y );
+		if ( m_pressed )
+		{
+			Select( m_pressed );
+			m_keyboardSelect = false;
+			m_pressed->MousePressed( x, y );
+		}
+		return;
 	}
+
+	if ( !m_mouseDown )
+	{
+		return;
+	}
+	m_mouseDown = false;
+
+	UIWidget *pressed = m_pressed;
 	m_pressed = nullptr;
+	if ( pressed )
+	{
+		pressed->MouseReleased( x, y, WidgetAt( x, y ) == pressed );
+	}
+}
+
+bool UIMenu::CharEvent( int ch )
+{
+	return m_selected && m_selected->IsShown() && m_selected->CharEvent( ch );
 }
 
 void UIMenu::EnableGroup( const std::string &group, bool enable )
@@ -928,6 +1029,7 @@ void UIMenu::EnableGroup( const std::string &group, bool enable )
 // shows one group and hides the menu's other groups
 void UIMenu::ActivateGroup( const std::string &group )
 {
+	m_activeGroup = group;
 	for ( auto &widget : m_widgets )
 	{
 		if ( !widget->GroupId().empty() )
@@ -935,6 +1037,97 @@ void UIMenu::ActivateGroup( const std::string &group )
 			widget->SetEnabled( !_stricmp( widget->GroupId().c_str(), group.c_str() ) );
 		}
 	}
+}
+
+static bool InGroup( UIWidget *widget, const std::string &group )
+{
+	return !widget->LinkCvar().empty() && ( group.empty() || !_stricmp( widget->GroupId().c_str(), group.c_str() ) );
+}
+
+// as Alice's MenuManager (ref: 63f46b88): latched changes anywhere in the menu
+// restart the video or sound system; then the group's values are the saved ones
+void UIMenu::SetCvars( const std::string &group )
+{
+	bool vidRestart = false;
+	bool sndRestart = false;
+
+	for ( auto &widget : m_widgets )
+	{
+		if ( widget->LinkCvar().empty() )
+		{
+			continue;
+		}
+
+		bool pending;
+		int flags;
+		UI_CvarValue( widget->LinkCvar(), &pending, &flags );
+		if ( pending && ( flags & UILIB_CVAR_LATCH ) )
+		{
+			// Alice tells them apart by a sound flag we do not
+			// have; Q3's latched sound cvars are the s_ ones
+			if ( !_strnicmp( widget->LinkCvar().c_str(), "s_", 2 ) )
+			{
+				sndRestart = true;
+			}
+			else
+			{
+				vidRestart = true;
+			}
+		}
+	}
+
+	for ( auto &widget : m_widgets )
+	{
+		if ( InGroup( widget.get(), group ) )
+		{
+			widget->SaveCvar();
+		}
+	}
+
+	// snd_restart restarts the video as well
+	if ( sndRestart )
+	{
+		UI_Execute( "snd_restart; in_restart" );
+	}
+	else if ( vidRestart )
+	{
+		UI_Execute( "vid_restart; in_restart" );
+	}
+}
+
+void UIMenu::RestoreCvars( const std::string &group )
+{
+	for ( auto &widget : m_widgets )
+	{
+		if ( InGroup( widget.get(), group ) )
+		{
+			widget->RestoreCvar();
+		}
+	}
+}
+
+void UIMenu::ResetCvars( const std::string &group )
+{
+	for ( auto &widget : m_widgets )
+	{
+		if ( InGroup( widget.get(), group ) )
+		{
+			widget->ResetCvar();
+		}
+	}
+}
+
+bool UIMenu::HasPendingRestart( void )
+{
+	for ( auto &widget : m_widgets )
+	{
+		bool pending;
+		if ( !widget->LinkCvar().empty() && ( UI_CvarValue( widget->LinkCvar(), &pending ), pending ) )
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 /*
@@ -952,6 +1145,22 @@ std::unique_ptr<UIWidget> UI_CreateWidget( const std::string &type )
 	if ( !_stricmp( type.c_str(), "Button" ) )
 	{
 		return std::make_unique<UIButton>();
+	}
+	if ( !_stricmp( type.c_str(), "CheckBox" ) )
+	{
+		return std::make_unique<UICheckBox>();
+	}
+	if ( !_stricmp( type.c_str(), "Slider" ) )
+	{
+		return std::make_unique<UISlider>();
+	}
+	if ( !_stricmp( type.c_str(), "List" ) )
+	{
+		return std::make_unique<UIListBox>();
+	}
+	if ( !_stricmp( type.c_str(), "Field" ) )
+	{
+		return std::make_unique<UIField>();
 	}
 
 	// Slider, CheckBox, Field, List, ...: drawn as their colors and shaders

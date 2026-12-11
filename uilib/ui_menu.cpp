@@ -23,6 +23,8 @@ static std::vector<std::unique_ptr<UIMenu>> s_menus;
 static std::vector<UIMenu *> s_stack;   // the last is the current menu
 static std::vector<UIMenu *> s_overlays; // showmenu
 
+static std::vector<std::string> s_savedStack; // UI_SaveMenuStack
+
 static const int MAX_INCLUDE_DEPTH = 8;
 
 /*
@@ -470,6 +472,15 @@ void UI_MenuKeyEvent( int key, bool down )
 
 	if ( key == K_ESCAPE )
 	{
+		// UI_MenuEscape (ref: 30dc87b2): on a settings page, Escape cancels the page
+		// and goes back to the settings' main page instead of closing the menu
+		if ( ui.game == UILIB_GAME_ALICE && !_stricmp( current->Name().c_str(), "controls" ) &&
+		     !current->ActiveGroup().empty() && _stricmp( current->ActiveGroup().c_str(), "group_main" ) )
+		{
+			UI_Execute( "ui_restorecvars " + current->ActiveGroup() + "; widgetcommand TitleBar activategroup group_main" );
+			return;
+		}
+
 		// while disconnected the last menu stays: there is no game to go back to
 		if ( s_stack.size() == 1 && !uii.Client_IsActive() )
 		{
@@ -480,4 +491,40 @@ void UI_MenuKeyEvent( int key, bool down )
 	}
 
 	current->KeyDown( key );
+}
+
+void UI_MenuCharEvent( int ch )
+{
+	if ( UIMenu *current = UI_CurrentMenu() )
+	{
+		current->CharEvent( ch );
+	}
+}
+
+/*
+==============================================================================
+Restarts
+==============================================================================
+*/
+
+// vid_restart and snd_restart restart the UI with the renderer. Alice's UI
+// outlives them; uilib keeps the names of the open menus and reopens them
+void UI_SaveMenuStack( void )
+{
+	s_savedStack.clear();
+	for ( UIMenu *menu : s_stack )
+	{
+		s_savedStack.push_back( menu->Name() );
+	}
+}
+
+void UI_RestoreMenuStack( void )
+{
+	std::vector<std::string> names;
+	names.swap( s_savedStack );
+
+	for ( const std::string &name : names )
+	{
+		UI_PushMenu( name );
+	}
 }

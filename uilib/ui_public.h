@@ -39,6 +39,7 @@ typedef enum
 
 /* Flags for Cvar_Create: same values as the engine's CVAR_ARCHIVE etc. */
 #define UILIB_CVAR_ARCHIVE  0x0001
+#define UILIB_CVAR_LATCH    0x0020
 
 struct fontheader_t;
 
@@ -55,6 +56,10 @@ typedef struct uiimport_s
 	void        ( *Cvar_GetString )( const char *name, char *buffer, int bufsize );
 	float       ( *Cvar_GetValue )( const char *name );
 	void        ( *Cvar_Set )( const char *name, const char *value );
+	void        ( *Cvar_Reset )( const char *name ); /* back to its default */
+	/* the value after the next restart (a latched change if one waits, else the
+	   value); returns nonzero if a latched change waits; flags: UILIB_CVAR_* */
+	int         ( *Cvar_GetPending )( const char *name, char *buffer, int bufsize, int *flags );
 
 	/* commands: the arguments of the command being run by ConsoleCommand */
 	int         ( *Cmd_Argc )( void );
@@ -80,6 +85,9 @@ typedef struct uiimport_s
 	/* client state */
 	int         ( *Client_IsActive )( void );  /* nonzero when connected and in the game */
 	int         ( *Client_GetHealth )( void ); /* the player's STAT_HEALTH, 0 when not in the game */
+
+	/* video: r_mode's resolutions; 0 if mode is not one */
+	int         ( *Vid_GetModeInfo )( int mode, int *width, int *height );
 
 	/* sound */
 	int         ( *Snd_RegisterSound )( const char *name );

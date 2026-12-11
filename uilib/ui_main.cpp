@@ -4,9 +4,11 @@
  */
 #include "ui_local.h"
 #include "ui_widget.h"
+#include "../ui/keycodes.h"
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 uiimport_t uii;
@@ -29,8 +31,30 @@ void UI_SetKeyCatcher( bool wantsInput )
 	uii.SetKeyCatcher( wantsInput ? 1 : 0 );
 }
 
-void UI_Execute( const std::string &command )
+// whole-word occurrences of one command name in a command line
+static std::string UI_RenameCommand( const std::string &text, const char *from, const char *to )
 {
+	std::string result;
+	size_t length = strlen( from );
+	size_t start = 0;
+
+	for ( size_t pos; ( pos = text.find( from, start ) ) != std::string::npos; start = pos + length )
+	{
+		bool wordStart = pos == 0 || strchr( "; \t\n", text[pos - 1] );
+		bool wordEnd = pos + length == text.size() || strchr( "; \t\n", text[pos + length] );
+		result.append( text, start, pos - start );
+		result += wordStart && wordEnd ? to : from;
+	}
+	result.append( text, start, std::string::npos );
+	return result;
+}
+
+void UI_Execute( const std::string &rawCommand )
+{
+	// Alice's menus mean its own toggleconsole (UI_ToggleConsole_f)
+	std::string command = ui.game == UILIB_GAME_ALICE
+	                    ? UI_RenameCommand( rawCommand, "toggleconsole", "ui_toggleconsole" ) : rawCommand;
+
 	if ( command.empty() )
 	{
 		return;
@@ -55,6 +79,28 @@ void UI_Warning( const char *fmt, ... )
 	va_end( args );
 
 	uii.DPrintf( "uilib: %s", text );
+}
+
+std::string UI_CvarValue( const std::string &name, bool *pending, int *flags )
+{
+	char value[256];
+	int cvarFlags = 0;
+	int isPending = uii.Cvar_GetPending( name.c_str(), value, sizeof( value ), &cvarFlags );
+
+	if ( pending )
+	{
+		*pending = isPending != 0;
+	}
+	if ( flags )
+	{
+		*flags = cvarFlags;
+	}
+	return value;
+}
+
+void UI_SetCvar( const std::string &name, const std::string &value )
+{
+	uii.Cvar_Set( name.c_str(), value.c_str() );
 }
 
 /*
@@ -160,6 +206,70 @@ static void UI_WidgetCommand_f( void )
 	}
 }
 
+// ui_setcvars, ui_restorecvars, ui_resetcvars [group]: the current menu's
+// linkcvar widgets, as Alice's commands and MenuManager (ref: 574ca82b)
+static std::string UI_GroupArg( void )
+{
+	return uii.Cmd_Argc() > 1 ? uii.Cmd_Argv( 1 ) : "";
+}
+
+static void UI_SetCvars_f( void )
+{
+	if ( UIMenu *menu = UI_CurrentMenu() )
+	{
+		menu->SetCvars( UI_GroupArg() );
+	}
+}
+
+static void UI_RestoreCvars_f( void )
+{
+	if ( UIMenu *menu = UI_CurrentMenu() )
+	{
+		menu->RestoreCvars( UI_GroupArg() );
+	}
+}
+
+static void UI_ResetCvars_f( void )
+{
+	if ( UIMenu *menu = UI_CurrentMenu() )
+	{
+		menu->ResetCvars( UI_GroupArg() );
+	}
+}
+
+// Alice opens a "restart needed" dialog; uilib prints the notice
+static void UI_CheckRestart_f( void )
+{
+	UIMenu *menu = UI_CurrentMenu();
+
+	if ( menu && menu->HasPendingRestart() )
+	{
+		uii.Printf( "Some changed settings need a video or sound restart.\n" );
+	}
+}
+
+// Alice's toggleconsole (ref: 10140821) is not Q3's: it creates its hidden
+// console window while ui_console is set and destroys it when cleared, so the
+// console key works or not. The Console checkbox and the game page's Cancel
+// run it. our console is always there, so it does nothing here
+static void UI_ToggleConsole_f( void )
+{
+}
+
+// ui_click <x> <y>: a developer test, a mouse1 click at virtual coordinates
+static void UI_Click_f( void )
+{
+	if ( uii.Cmd_Argc() < 3 )
+	{
+		uii.Printf( "usage: ui_click <x> <y>\n" );
+		return;
+	}
+	UI_SetCursorPosition( (float)atof( uii.Cmd_Argv( 1 ) ), (float)atof( uii.Cmd_Argv( 2 ) ) );
+	UI_MenuMouseMoved();
+	UI_MenuKeyEvent( K_MOUSE1, true );
+	UI_MenuKeyEvent( K_MOUSE1, false );
+}
+
 static void UI_ShowMouse_f( void )
 {
 	ui.showMouse = true;
@@ -186,6 +296,12 @@ static const uiCommand_t s_commands[] =
 	{ "showmenu",      UI_ShowMenu_f },
 	{ "hidemenu",      UI_HideMenu_f },
 	{ "widgetcommand", UI_WidgetCommand_f },
+	{ "ui_setcvars",     UI_SetCvars_f },
+	{ "ui_restorecvars", UI_RestoreCvars_f },
+	{ "ui_resetcvars",   UI_ResetCvars_f },
+	{ "ui_checkrestart", UI_CheckRestart_f },
+	{ "ui_toggleconsole", UI_ToggleConsole_f },
+	{ "ui_click",        UI_Click_f },
 	{ "ui_showmouse",  UI_ShowMouse_f },
 	{ "ui_hidemouse",  UI_HideMouse_f },
 };
@@ -230,11 +346,13 @@ static void UIE_Init( int game, int vidWidth, int vidHeight )
 
 	UI_ClearDrawCache();
 	UI_LoadMenus();
+	UI_RestoreMenuStack();
 }
 
 static void UIE_Shutdown( void )
 {
-	UI_FreeMenus(); // no hidecommands: the engine is going down
+	UI_SaveMenuStack(); // a vid_restart from the settings menu comes back to it
+	UI_FreeMenus();     // no hidecommands: the engine is going down
 	UI_ClearDrawCache();
 	UI_SetKeyCatcher( false );
 }
@@ -291,7 +409,7 @@ static void UIE_KeyEvent( int key, int down )
 
 static void UIE_CharEvent( int ch )
 {
-	(void)ch; // text fields: not yet
+	UI_MenuCharEvent( ch );
 }
 
 static void UIE_MouseEvent( int dx, int dy )

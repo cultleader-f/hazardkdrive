@@ -469,6 +469,7 @@ void Cvar_CommandCompletion( void ( *callback )( const char *s ));
 // callback with each valid string
 
 void Cvar_Reset( const char *var_name );
+qboolean Cvar_PendingValue( const char *var_name, char *buffer, int bufsize, int *flags );
 
 void Cvar_SetCheatState( void );
 // reset all testing vars to a safe value
