@@ -1896,6 +1896,7 @@ void S_UpdateBackgroundTrack( void )
 	if( !s_backgroundFile )
 	{
 		S_Music_Update();
+		S_CinematicSound_Update();
 		return;
 	}
 

@@ -8,8 +8,9 @@
  * it selecttab, nextpage, prevpage, loadgame, savegame and removegame.
  *
  * engine keeps a save in a folder, save/<name>/ (meta.txt: map, server
- * time, date; level.sav; shot.tga), where the originals have
- * save/<name>.ssv, .sav, .spv and .tga. quicksave is not listed (Alice skips it too).
+ * time, date, difficulty; level.sav; portals.dat; shot.tga), where the originals
+ * have save/<name>.ssv, .sav, .spv and .tga. quicksave is not listed (Alice
+ * skips it too).
  */
 #include "ui_local.h"
 #include "ui_widget.h"

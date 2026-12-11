@@ -1597,6 +1597,7 @@ static void RoQShutdown( void )
 
 	if( cinTable[currentHandle].alterGameState )
 	{
+		S_CinematicSound_Stop();
 		cls.state = CA_DISCONNECTED;
 		// we can't just do a vstr nextmap, because
 		// if we are aborting the intro cinematic with
@@ -2005,6 +2006,20 @@ void CL_PlayCinematic_f( void )
 			SCR_RunCinematic();
 		}
 		while( cinTable[currentHandle].buf == NULL && cinTable[currentHandle].status == FMV_PLAY );             // wait for first frame (load codebook and sound)
+
+		// the movie's sound, video/<name>.mp3, from its first frame (ref: 7c2e94b1)
+		if( cinTable[currentHandle].status == FMV_PLAY )
+		{
+			char base[MAX_OSPATH];
+			char mp3[MAX_OSPATH];
+
+			COM_StripExtension( cinTable[currentHandle].fileName, base );
+			Com_sprintf( mp3, sizeof( mp3 ), "%s.mp3", base );
+			if( FS_ReadFile( mp3, NULL ) > 0 && !S_CinematicSound_Start( mp3 ))
+			{
+				Com_Printf( "Could not play the cinematic's sound %s\n", mp3 );
+			}
+		}
 	}
 }
 

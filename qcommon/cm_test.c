@@ -452,6 +452,38 @@ void CM_AdjustAreaPortalState( int area1, int area2, qboolean open )
 
 /*
 ====================
+CM_PortalStateSize, CM_GetPortalState, CM_SetPortalState
+
+The area portals' reference counts for a save: the number of areas, then
+numAreas * numAreas counts. The game's level archive does not hold them,
+so the engine saves and restores them itself, as Alice does
+(ref: 01dbe6fd, f13b411a).
+====================
+*/
+int CM_PortalStateSize( void )
+{
+	return ( 1 + cm.numAreas * cm.numAreas ) * (int)sizeof( int );
+}
+
+void CM_GetPortalState( int *state )
+{
+	state[0] = cm.numAreas;
+	Com_Memcpy( state + 1, cm.areaPortals, cm.numAreas * cm.numAreas * sizeof( int ));
+}
+
+qboolean CM_SetPortalState( const int *state, int size )
+{
+	if( size != CM_PortalStateSize() || state[0] != cm.numAreas )
+	{
+		return qfalse;
+	}
+	Com_Memcpy( cm.areaPortals, state + 1, cm.numAreas * cm.numAreas * sizeof( int ));
+	CM_FloodAreaConnections();
+	return qtrue;
+}
+
+/*
+====================
 CM_AreasConnected
 
 ====================

@@ -1113,3 +1113,116 @@ void S_Music_Update( void )
 		}
 	}
 }
+
+/*
+===============================================================================
+
+Cinematic sound
+
+Alice's movies carry no sound of their own: video/<name>.roq comes with
+video/<name>.mp3, played once at s_volume from the movie's first frame and
+stopped with it (ref: 7c2e94b1). It streams through the raw samples, as the
+music does, which is stopped first.
+
+===============================================================================
+*/
+
+static struct
+{
+	qboolean active;
+	drmp3    mp3;
+	byte     *fileBuf;
+} s_cinSound;
+
+void S_CinematicSound_Stop( void )
+{
+	if ( s_cinSound.active )
+	{
+		drmp3_uninit( &s_cinSound.mp3 );
+		s_cinSound.active = qfalse;
+	}
+	if ( s_cinSound.fileBuf )
+	{
+		Z_Free( s_cinSound.fileBuf );
+		s_cinSound.fileBuf = NULL;
+	}
+}
+
+qboolean S_CinematicSound_Start( const char *name )
+{
+	byte *fsBuf = NULL;
+	int fsLen;
+
+	S_CinematicSound_Stop();
+	S_Music_Stop();
+
+	fsLen = FS_ReadFile( name, (void **)&fsBuf );
+	if ( !fsBuf || fsLen <= 0 )
+	{
+		return qfalse;
+	}
+	s_cinSound.fileBuf = (byte *)Z_Malloc( fsLen );
+	Com_Memcpy( s_cinSound.fileBuf, fsBuf, fsLen );
+	FS_FreeFile( fsBuf );
+
+	if ( !drmp3_init_memory( &s_cinSound.mp3, s_cinSound.fileBuf, (size_t)fsLen, NULL ))
+	{
+		Com_Printf( "S_CinematicSound_Start: could not decode '%s'\n", name );
+		S_CinematicSound_Stop();
+		return qfalse;
+	}
+	s_cinSound.active = qtrue;
+	if ( s_cinSound.mp3.channels < 1 || s_cinSound.mp3.channels > 2 || s_cinSound.mp3.sampleRate == 0 )
+	{
+		Com_Printf( "S_CinematicSound_Start: '%s' has %u channels at %u Hz\n", name,
+		            s_cinSound.mp3.channels, s_cinSound.mp3.sampleRate );
+		S_CinematicSound_Stop();
+		return qfalse;
+	}
+	Com_DPrintf( "S_CinematicSound_Start: %s, %u Hz, %u channels\n", name,
+	             s_cinSound.mp3.sampleRate, s_cinSound.mp3.channels );
+	s_rawend = s_paintedtime;
+	return qtrue;
+}
+
+void S_CinematicSound_Update( void )
+{
+	drmp3_int16 pcmBuf[2048 * 2];
+	float volume;
+	int channels, rate;
+
+	if ( !s_cinSound.active )
+	{
+		return;
+	}
+	volume = s_volume->value;
+	if ( volume < 0.0f ) volume = 0.0f;
+	if ( volume > 1.0f ) volume = 1.0f;
+
+	channels = (int)s_cinSound.mp3.channels;
+	rate = (int)s_cinSound.mp3.sampleRate;
+
+	if ( s_rawend < s_paintedtime )
+	{
+		s_rawend = s_paintedtime;
+	}
+	while ( s_rawend < s_paintedtime + ( MAX_RAW_SAMPLES / 4 ) )
+	{
+		int bufferSamples = ( MAX_RAW_SAMPLES / 4 ) - ( s_rawend - s_paintedtime );
+		drmp3_uint64 framesToRead = (drmp3_uint64)( ( bufferSamples * rate ) / dma.speed );
+		drmp3_uint64 framesRead;
+
+		if ( framesToRead < 256 ) framesToRead = 256;
+		if ( framesToRead > 2048 ) framesToRead = 2048;
+
+		framesRead = drmp3_read_pcm_frames_s16( &s_cinSound.mp3, framesToRead, pcmBuf );
+		if ( framesRead == 0 )
+		{
+			// played to its end; the movie may still run
+			S_CinematicSound_Stop();
+			return;
+		}
+		// at volume 0 too, so the sound keeps its place against the picture
+		S_RawSamples( (int)framesRead, rate, 2, channels, (const byte *)pcmBuf, volume );
+	}
+}

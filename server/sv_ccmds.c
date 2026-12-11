@@ -892,17 +892,32 @@ static void SV_SaveGame_f( void )
 	}
 
 	{
-		// the third line, the date and time of the save, is for the load menu
+		// the third line, the date and time of the save, is for the load menu;
+		// the fourth is the difficulty, which loadgame sets back (Alice does
+		// not save it, so a loaded game goes on at the difficulty chosen last)
 		qtime_t now;
 		Com_RealTime( &now );
-		Com_sprintf( metaText, sizeof( metaText ), "%s\n%d\n%04d-%02d-%02d %02d:%02d\n", mapname, svs.time,
-					 now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min );
+		Com_sprintf( metaText, sizeof( metaText ), "%s\n%d\n%04d-%02d-%02d %02d:%02d\n%d\n", mapname, svs.time,
+					 now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min,
+					 Cvar_VariableIntegerValue( "skill" ));
 	}
 	Com_sprintf( metaPath, sizeof( metaPath ), "save/%s/meta.txt", slot );
 	Com_sprintf( levelPath, sizeof( levelPath ), "save/%s/level.sav", slot );
 
 	FS_WriteFile( metaPath, metaText, (int)strlen( metaText ) );
 	SV_FGame_WriteLevel( levelPath, qfalse );
+
+	{
+		// the area portals, which doors have opened (ref: 01dbe6fd)
+		char portalPath[MAX_QPATH];
+		int size = CM_PortalStateSize();
+		int *state = Z_Malloc( size );
+
+		CM_GetPortalState( state );
+		Com_sprintf( portalPath, sizeof( portalPath ), "save/%s/portals.dat", slot );
+		FS_WriteFile( portalPath, state, size );
+		Z_Free( state );
+	}
 
 	{
 		// the thumbnail the client took when the menu opened (Alice copies
@@ -924,7 +939,7 @@ static void SV_SaveGame_f( void )
 // deletegame <slot>: removes a save's files and folder (the load menu's Delete)
 static void SV_DeleteGame_f( void )
 {
-	static const char *const files[] = { "meta.txt", "level.sav", "shot.tga" };
+	static const char *const files[] = { "meta.txt", "level.sav", "portals.dat", "shot.tga" };
 	char path[MAX_QPATH];
 	const char *slot;
 	int i;
@@ -956,10 +971,13 @@ static void SV_LoadGame_f( void )
 	char slot[MAX_QPATH];
 	char metaPath[MAX_QPATH];
 	char levelPath[MAX_QPATH];
+	char portalPath[MAX_QPATH];
 	char mapname[MAX_QPATH];
+	char skill[16];
 	char *metaBuf = NULL;
 	char *p;
 	int savedTime = 0;
+	int line;
 
 	if ( !SV_FGame_Enabled() )
 	{
@@ -986,6 +1004,20 @@ static void SV_LoadGame_f( void )
 	p = metaBuf;
 	Q_strncpyz( mapname, COM_ParseExt( &p, qtrue ), sizeof( mapname ) );
 	savedTime = atoi( COM_ParseExt( &p, qtrue ) );
+
+	// the fourth line, the difficulty; older saves end at the date
+	skill[0] = '\0';
+	for ( p = metaBuf, line = 0; *p && line < 3; p++ )
+	{
+		if ( *p == '\n' )
+		{
+			line++;
+		}
+	}
+	if ( line == 3 && *p >= '0' && *p <= '9' )
+	{
+		Com_sprintf( skill, sizeof( skill ), "%d", atoi( p ));
+	}
 	FS_FreeFile( metaBuf );
 
 	if ( !mapname[0] || FS_ReadFile( levelPath, NULL ) == -1 )
@@ -994,8 +1026,14 @@ static void SV_LoadGame_f( void )
 		return;
 	}
 
+	if ( skill[0] )
+	{
+		Cvar_Set( "skill", skill );
+	}
+	Com_sprintf( portalPath, sizeof( portalPath ), "save/%s/portals.dat", slot );
+
 	SV_FGame_SetPendingPersistant( NULL );
-	SV_FGame_SetPendingLoadLevel( levelPath, savedTime );
+	SV_FGame_SetPendingLoadLevel( levelPath, savedTime, portalPath );
 	SV_SpawnServer( mapname, qtrue );
 }
 

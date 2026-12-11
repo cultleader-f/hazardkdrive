@@ -64,6 +64,10 @@ void S_Music_UpdateVolume( float volume, float fade_time );
 void S_Music_Update( void );
 void S_Music_Stop( void );
 
+qboolean S_CinematicSound_Start( const char *name );
+void S_CinematicSound_Stop( void );
+void S_CinematicSound_Update( void );
+
 void S_BeginRegistration( void );
 
 // RegisterSound will allways return a valid sample, even if it

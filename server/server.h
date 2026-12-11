@@ -356,7 +356,7 @@ int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNu
 void SV_FGame_WritePersistant( const char *filename );
 void SV_FGame_SetPendingPersistant( const char *filename );
 void SV_FGame_WriteLevel( const char *filename, qboolean autosave );
-void SV_FGame_SetPendingLoadLevel( const char *filename, int savedTime );
+void SV_FGame_SetPendingLoadLevel( const char *filename, int savedTime, const char *portalFile );
 qboolean SV_FGame_HasPendingLoadLevel( void );
 qboolean SV_FGame_ReadPendingLevel( void );
 

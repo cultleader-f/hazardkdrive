@@ -34,6 +34,7 @@ static int s_lastGatheredCount = 0;
 static byte s_isSkyEntity[MAX_GENTITIES];
 static char s_pendingPersistant[MAX_QPATH];
 static char s_pendingLoadLevel[MAX_QPATH];
+static char s_pendingLoadPortals[MAX_QPATH];
 static int  s_pendingLoadTime = 0;
 
 #define FGAME_PS_HIST_CLIENTS 8
@@ -1712,18 +1713,44 @@ void SV_FGame_WriteLevel( const char *filename, qboolean autosave )
 	}
 }
 
-void SV_FGame_SetPendingLoadLevel( const char *filename, int savedTime )
+void SV_FGame_SetPendingLoadLevel( const char *filename, int savedTime, const char *portalFile )
 {
 	if ( filename && filename[0] )
 	{
 		Q_strncpyz( s_pendingLoadLevel, filename, sizeof( s_pendingLoadLevel ) );
+		Q_strncpyz( s_pendingLoadPortals, portalFile ? portalFile : "", sizeof( s_pendingLoadPortals ) );
 		s_pendingLoadTime = savedTime;
 	}
 	else
 	{
 		s_pendingLoadLevel[0] = '\0';
+		s_pendingLoadPortals[0] = '\0';
 		s_pendingLoadTime = 0;
 	}
+}
+
+// the area portals of a save, once the game has read its level (ref: f13b411a);
+// saves from before portals.dat keep the portals the map spawned with
+static void SV_FGame_ReadPortals( const char *path )
+{
+	void *state;
+	int size;
+
+	if ( !path[0] )
+	{
+		return;
+	}
+	size = FS_ReadFile( path, &state );
+	if ( size <= 0 || !state )
+	{
+		return;
+	}
+	if ( !CM_SetPortalState( (const int *)state, size ))
+	{
+		// Alice drops the game here; the level itself has loaded
+		Com_Printf( "SV_FGame: '%s' is for another version of the map, portals not restored\n", path );
+	}
+	FS_FreeFile( state );
 }
 
 qboolean SV_FGame_HasPendingLoadLevel( void )
@@ -1734,6 +1761,7 @@ qboolean SV_FGame_HasPendingLoadLevel( void )
 qboolean SV_FGame_ReadPendingLevel( void )
 {
 	char path[MAX_QPATH];
+	char portals[MAX_QPATH];
 	int savedTime;
 
 	if ( !s_pendingLoadLevel[0] )
@@ -1741,8 +1769,10 @@ qboolean SV_FGame_ReadPendingLevel( void )
 		return qfalse;
 	}
 	Q_strncpyz( path, s_pendingLoadLevel, sizeof( path ) );
+	Q_strncpyz( portals, s_pendingLoadPortals, sizeof( portals ) );
 	savedTime = s_pendingLoadTime;
 	s_pendingLoadLevel[0] = '\0';
+	s_pendingLoadPortals[0] = '\0';
 	s_pendingLoadTime = 0;
 
 	if ( !s_fge || !s_fge->ReadLevel )
@@ -1758,6 +1788,7 @@ qboolean SV_FGame_ReadPendingLevel( void )
 		Com_Printf( "SV_FGame_ReadPendingLevel: ReadLevel('%s') failed\n", path );
 		return qfalse;
 	}
+	SV_FGame_ReadPortals( portals );
 	Com_Printf( "SV_FGame: loaded level state from '%s'\n", path );
 	return qtrue;
 }
