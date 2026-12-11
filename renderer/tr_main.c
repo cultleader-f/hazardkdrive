@@ -19,6 +19,7 @@ version 2 or later (see COPYING.txt).
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <math.h>
 #include "tr_local.h"
 
@@ -878,6 +879,41 @@ int __cdecl R_SpriteFogNum(const float *origin, float radius)
     return 0;
 }
 
+#define STABLE_QSORTFAST 1
+
+#if STABLE_QSORTFAST
+/* Makes the qsort draw-surface order stable. The original qsortFast
+ * compared only the sort key, so surfaces with equal keys came out
+ * in an order that changed from frame to frame. The surface address
+ * is a deterministic second key: it is fixed for a loaded map. */
+static int __cdecl compare_draw_surfs(const void *left, const void *right)
+{
+    const drawSurf_t *s1 = (const drawSurf_t *)left;
+    const drawSurf_t *s2 = (const drawSurf_t *)right;
+
+    if (s1->sort < s2->sort)
+        return -1;
+    if (s1->sort > s2->sort)
+        return 1;
+    if (s1->surface < s2->surface)
+        return -1;
+    if (s1->surface > s2->surface)
+        return 1;
+    return 0;
+}
+
+/* Sorts num 8-byte draw surfaces by sort key, then surface address. width
+ * is kept from the original signature; every caller passes
+ * sizeof(drawSurf_t). */
+void __cdecl qsortFast(void *base, unsigned num, unsigned width)
+{
+    if (!base || num < 2 || width != sizeof(drawSurf_t))
+        return;
+    qsort(base, num, sizeof(drawSurf_t), compare_draw_surfs);
+}
+
+#else
+
 /* Selection sort for short runs; the original passes lo/hi in registers. */
 static void shortsort(drawSurf_t *lo, drawSurf_t *hi)
 {
@@ -969,6 +1005,8 @@ recurse:
 #undef SWAP_DRAWSURF
 #undef SORT_KEY
 }
+
+#endif
 
 /* sort = sortedIndex << 22 | entityNum << 12 | fogIndex << 3 | dlightMap */
 __declspec(noinline) void __cdecl R_AddDrawSurf(void *surface, const shader_t *shader, int fogIndex, int dlightMap)
