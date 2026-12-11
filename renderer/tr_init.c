@@ -369,7 +369,11 @@ void __cdecl R_SepiaScreenShot(char *fileName, int width, int height)
     source = (unsigned char *)ri.Hunk_AllocateTempMemory(glConfig.vidWidth * glConfig.vidHeight * 3);
     size = (width * height + 6) * 3;
     buffer = TgaHeader(width, height, size);
+    /* the frame on screen: the client takes the save thumbnail as a menu
+     * opens, before the menu is drawn (realice: client/cl_fakk_ui.c) */
+    qglReadBuffer(0x0404 /* GL_FRONT */);
     ReadScreenPixels(0, 0, glConfig.vidWidth, glConfig.vidHeight, source);
+    qglReadBuffer(0x0405 /* GL_BACK */);
     SampleScreen(source, buffer + 18, width, height, 1);
 
     for (y = 0; y < height; y++) {

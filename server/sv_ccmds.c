@@ -843,15 +843,6 @@ static void SV_SaveGame_f( void )
 		Com_Printf( "savegame: not running an active sv_fgame server\n" );
 		return;
 	}
-	if ( Cmd_Argc() >= 2 && Cmd_Argv( 1 )[0] )
-	{
-		Q_strncpyz( slot, Cmd_Argv( 1 ), sizeof( slot ) );
-	}
-	else
-	{
-		Q_strncpyz( slot, "quicksave", sizeof( slot ) );
-	}
-
 	mapname = Cvar_VariableString( "mapname" );
 	if ( !mapname || !mapname[0] )
 	{
@@ -859,13 +850,105 @@ static void SV_SaveGame_f( void )
 		return;
 	}
 
+	if ( Cmd_Argc() >= 2 && Cmd_Argv( 1 )[0] )
+	{
+		Q_strncpyz( slot, Cmd_Argv( 1 ), sizeof( slot ) );
+	}
+	else if ( !Q_stricmp( Cmd_Argv( 0 ), "savegame" ) )
+	{
+		// as in Alice (ref: 906bca8a): a new save named after the map and
+		// the first free number, gvillage0000; the menus' Save button runs it
+		char base[MAX_QPATH];
+		char *s;
+		int number;
+
+		Q_strncpyz( base, mapname, sizeof( base ) - 4 );
+		for ( s = base; *s; s++ )
+		{
+			if ( *s == '/' || *s == '\\' )
+			{
+				*s = '_';
+			}
+		}
+		for ( number = 0; number < 10000; number++ )
+		{
+			Com_sprintf( slot, sizeof( slot ), "%s%04d", base, number );
+			Com_sprintf( metaPath, sizeof( metaPath ), "save/%s/meta.txt", slot );
+			if ( !FS_FileExists( metaPath ) )
+			{
+				break;
+			}
+		}
+	}
+	else
+	{
+		Q_strncpyz( slot, "quicksave", sizeof( slot ) );
+	}
+
+	if ( strstr( slot, ".." ) || strchr( slot, '/' ) || strchr( slot, '\\' ) || strchr( slot, ':' ) )
+	{
+		Com_Printf( "savegame: bad save name '%s'\n", slot );
+		return;
+	}
+
+	{
+		// the third line, the date and time of the save, is for the load menu
+		qtime_t now;
+		Com_RealTime( &now );
+		Com_sprintf( metaText, sizeof( metaText ), "%s\n%d\n%04d-%02d-%02d %02d:%02d\n", mapname, svs.time,
+					 now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min );
+	}
 	Com_sprintf( metaPath, sizeof( metaPath ), "save/%s/meta.txt", slot );
 	Com_sprintf( levelPath, sizeof( levelPath ), "save/%s/level.sav", slot );
-	Com_sprintf( metaText, sizeof( metaText ), "%s\n%d\n", mapname, svs.time );
 
 	FS_WriteFile( metaPath, metaText, (int)strlen( metaText ) );
 	SV_FGame_WriteLevel( levelPath, qfalse );
+
+	{
+		// the thumbnail the client took when the menu opened (Alice copies
+		// save/current.tga the same way; ref: 2ae0c19a)
+		void *shot;
+		char shotPath[MAX_QPATH];
+		int length = FS_ReadFile( "save/current.tga", &shot );
+
+		if ( length > 0 && shot )
+		{
+			Com_sprintf( shotPath, sizeof( shotPath ), "save/%s/shot.tga", slot );
+			FS_WriteFile( shotPath, shot, length );
+			FS_FreeFile( shot );
+		}
+	}
 	Com_Printf( "Saved game '%s' (map: %s)\n", slot, mapname );
+}
+
+// deletegame <slot>: removes a save's files and folder (the load menu's Delete)
+static void SV_DeleteGame_f( void )
+{
+	static const char *const files[] = { "meta.txt", "level.sav", "shot.tga" };
+	char path[MAX_QPATH];
+	const char *slot;
+	int i;
+
+	if ( Cmd_Argc() < 2 || !Cmd_Argv( 1 )[0] )
+	{
+		Com_Printf( "usage: deletegame <save>\n" );
+		return;
+	}
+	slot = Cmd_Argv( 1 );
+	if ( strstr( slot, ".." ) || strchr( slot, '/' ) || strchr( slot, '\\' ) || strchr( slot, ':' ) )
+	{
+		Com_Printf( "deletegame: bad save name '%s'\n", slot );
+		return;
+	}
+
+	for ( i = 0; i < (int)( sizeof( files ) / sizeof( files[0] )); i++ )
+	{
+		Com_sprintf( path, sizeof( path ), "save/%s/%s", slot, files[i] );
+		FS_HomeRemove( path );
+	}
+	Com_sprintf( path, sizeof( path ), "save/%s", slot );
+	FS_HomeRemoveDir( path );
+	Com_Printf( "Deleted game '%s'\n", slot );
 }
 
 static void SV_LoadGame_f( void )
@@ -948,6 +1031,7 @@ void SV_AddOperatorCommands( void )
 	Cmd_AddCommand( "gamemap", SV_Map_f );
 	Cmd_AddCommand( "savegame", SV_SaveGame_f );
 	Cmd_AddCommand( "loadgame", SV_LoadGame_f );
+	Cmd_AddCommand( "deletegame", SV_DeleteGame_f );
 	Cmd_AddCommand( "quicksave", SV_SaveGame_f );
 	Cmd_AddCommand( "quickload", SV_LoadGame_f );
 #ifndef PRE_RELEASE_DEMO

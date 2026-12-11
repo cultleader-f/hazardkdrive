@@ -12,6 +12,7 @@
 #include "../ui/keycodes.h"
 
 #include <ctype.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -99,8 +100,8 @@ static int JustifyValue( const std::string &word )
 // UIWidget keywords that are read but not used yet
 static const char *const s_ignoredKeywords[] =
 {
-	"borderstyle", "bordercolor", "inversealpha", "forcescissor", "fadeoverlay", "stopsound",
-	"stretch", "direction", "align", "noparentclip", "noparentadjust", "resetmotion",
+	"borderstyle", "bordercolor", "forcescissor", "fadeoverlay", "stopsound",
+	"stretch", "align", "noparentclip", "noparentadjust",
 	"motiondelay", "aliascache", "norescale", "size_changed", "allowactivate", "vidmode",
 	// FAKK2 HUD labels (healthhud, weaphud, ...): later
 	"playerstat", "maxplayerstat", "statbar", "statbar_shader", "statbar_tileshader",
@@ -225,6 +226,7 @@ bool UIWidget::Command( const std::string &keyword, const UIArgs &args )
 		// Alice swaps the image into one of 20 shared <staticN> shaders
 		// (UI_GetStaticMap) to bound memory; an ordinary shader draws the same
 		m_staticShader = UI_RegisterShader( ArgString( args, 1 ) );
+		m_staticSlot = atoi( ArgString( args, 0 ).c_str() );
 	}
 	else if ( !_stricmp( k, "hide" ) )
 	{
@@ -253,6 +255,25 @@ bool UIWidget::Command( const std::string &keyword, const UIArgs &args )
 	else if ( !_stricmp( k, "disable" ) )
 	{
 		m_enabled = false;
+	}
+	else if ( !_stricmp( k, "inversealpha" ) )
+	{
+		m_inverseAlpha = true;
+	}
+	else if ( !_stricmp( k, "direction" ) )
+	{
+		// the slide itself is phase 5; until then the widget is there or not
+		m_hasMotion = true;
+	}
+	else if ( !_stricmp( k, "resetmotion" ) )
+	{
+		// restarts the fade; a sliding widget is in view after "in" and out
+		// of view after "out" (the load menu's lens caps)
+		m_shownTime = ui.realtime;
+		if ( m_hasMotion )
+		{
+			m_motionOut = !_stricmp( ArgString( args, 0 ).c_str(), "out" );
+		}
 	}
 	else if ( !_stricmp( k, "fadein" ) )
 	{
@@ -413,6 +434,20 @@ void UIWidget::SetHovered( bool hovered, bool notify )
 	else if ( !m_mouseExitCmd.empty() )
 	{
 		UI_Execute( m_mouseExitCmd );
+	}
+}
+
+void UIWidget::SetStaticImage( const std::string &image )
+{
+	if ( m_staticSlot >= 0 && m_staticSlot < 20 )
+	{
+		char name[16];
+		snprintf( name, sizeof( name ), "<static%d>", m_staticSlot );
+		m_staticShader = uii.Rend_RefreshStaticShaderNoMip( name, image.c_str() );
+	}
+	else
+	{
+		m_staticShader = UI_RegisterShader( image );
 	}
 }
 
@@ -585,12 +620,24 @@ void UIWidget::Draw( float alpha )
 
 void UIWidget::Display( float parentAlpha )
 {
-	if ( !IsShown() || m_neverDraw )
+	if ( !IsShown() || m_neverDraw || ( m_hasMotion && m_motionOut ) )
 	{
 		return;
 	}
 
 	float alpha = parentAlpha * m_alpha;
+	float fade = m_fadeIn > 0.0f ? ( ui.realtime - m_shownTime ) / 1000.0f / m_fadeIn : 1.0f;
+
+	// inversealpha: the widget fades out over its fadein time (the black
+	// cover over the load menu's big picture)
+	if ( m_inverseAlpha && m_fadeIn > 0.0f )
+	{
+		alpha *= fade < 0.0f ? 1.0f : fade > 1.0f ? 0.0f : 1.0f - fade;
+		if ( alpha <= 0.0f )
+		{
+			return;
+		}
+	}
 	float picAlpha = m_fgColor.a * alpha;
 
 	if ( m_bgColor.a * alpha > 0.0f )
@@ -607,13 +654,9 @@ void UIWidget::Display( float parentAlpha )
 	Draw( alpha );
 	DrawChildren( alpha );
 
-	if ( m_fadeIn > 0.0f )
+	if ( m_fadeIn > 0.0f && !m_inverseAlpha && fade < 1.0f )
 	{
-		float t = ( ui.realtime - m_shownTime ) / 1000.0f / m_fadeIn;
-		if ( t < 1.0f )
-		{
-			UI_FillRect( m_rect, m_bgColor, t < 0.0f ? 1.0f : 1.0f - t );
-		}
+		UI_FillRect( m_rect, m_bgColor, fade < 0.0f ? 1.0f : 1.0f - fade );
 	}
 }
 
@@ -842,6 +885,11 @@ void UIMenu::MouseMoved( float x, float y )
 		m_pressed->MouseDragged( x, y );
 	}
 
+	if ( SelectedCapturesKeys() )
+	{
+		return; // the selection stays while it waits for a key
+	}
+
 	UIWidget *widget = WidgetAt( x, y );
 
 	if ( widget )
@@ -922,6 +970,13 @@ void UIMenu::StepSelection( int direction )
 
 bool UIMenu::KeyDown( int key )
 {
+	// a bind list waiting for a key takes any key, mouse buttons included
+	if ( SelectedCapturesKeys() && m_selected->IsShown() )
+	{
+		m_selected->KeyEvent( key );
+		return true;
+	}
+
 	if ( key == K_MOUSE1 )
 	{
 		MouseButton( true );
@@ -1157,6 +1212,14 @@ std::unique_ptr<UIWidget> UI_CreateWidget( const std::string &type )
 	if ( !_stricmp( type.c_str(), "List" ) )
 	{
 		return std::make_unique<UIListBox>();
+	}
+	if ( !_stricmp( type.c_str(), "FakkBindList" ) )
+	{
+		return std::make_unique<UIBindList>();
+	}
+	if ( !_stricmp( type.c_str(), "FakkLoadGameClass" ) )
+	{
+		return std::make_unique<UILoadGame>();
 	}
 	if ( !_stricmp( type.c_str(), "Field" ) )
 	{

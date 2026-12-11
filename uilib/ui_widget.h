@@ -87,6 +87,9 @@ public:
 	// the selected widget sees keys and characters before the menu
 	virtual bool KeyEvent( int key ) { (void)key; return false; }
 	virtual bool CharEvent( int ch ) { (void)ch; return false; }
+	// while true, the selected widget gets every key first, Escape and the
+	// mouse buttons included (the bind list waiting for a key)
+	virtual bool CapturesKeys( void ) const { return false; }
 
 	// linkcvar: the value saved when the menu is shown or ui_setcvars runs
 	const std::string &LinkCvar( void ) const { return m_linkCvar; }
@@ -94,6 +97,9 @@ public:
 	void RestoreCvar( void );   // ui_restorecvars
 	void ResetCvar( void );     // ui_resetcvars: the cvar's default
 	void SetHighlighted( bool highlighted ) { m_highlighted = highlighted; }
+	// a new image for a staticshader widget, put into its <staticN> slot as
+	// Alice does, so a changed file is read again (the load menu's shots)
+	void SetStaticImage( const std::string &image );
 
 	bool KeyCommand( int key );   // runs a keycommand bound to key
 	void TriggerWait( void );     // starts the waitcommand timers
@@ -133,6 +139,7 @@ protected:
 	bool        m_tileShader = false;
 	int         m_hoverShader = 0;
 	int         m_staticShader = 0; // staticshader: drawn as an ordinary shader for now
+	int         m_staticSlot = -1;  // its slot number, for SetStaticImage
 
 	// font
 	fontheader_t *m_font = nullptr;
@@ -157,6 +164,9 @@ protected:
 	bool        m_acceptAll = false; // a resource type uilib does not draw yet: keywords are kept quiet
 	float       m_alpha = 1.0f;
 	float       m_fadeIn = 0.0f;    // seconds
+	bool        m_inverseAlpha = false; // fades out instead of in
+	bool        m_hasMotion = false;    // has a direction (a slide, phase 5)
+	bool        m_motionOut = false;    // after resetmotion out: out of view
 	int         m_shownTime = 0;    // realtime when the menu was shown
 	std::string m_showCvar;
 
@@ -240,12 +250,13 @@ public:
 	const UIColor &BgFill( void ) const { return m_bgFill; }
 	bool HasBgFill( void ) const { return m_hasBgFill; }
 	UIWidget *Selected( void ) const { return m_selected; }
+	bool SelectedCapturesKeys( void ) const { return m_selected && m_selected->CapturesKeys(); }
+	void LocalCursor( float *x, float *y ); // the cursor in the menu's coordinates
 
 private:
 	void Select( UIWidget *widget );
 	void StepSelection( int direction );
 	UIWidget *WidgetAt( float x, float y );
-	void LocalCursor( float *x, float *y );
 
 	std::vector<std::unique_ptr<UIWidget>> m_widgets;
 	bool        m_fullscreen = false;
@@ -362,6 +373,92 @@ protected:
 private:
 	bool        m_editing = false;
 	std::string m_buffer;
+};
+
+// FakkLoadGameClass (Alice's UIFAKKLoadGameClass; ref: 2346a78c): an
+// invisible controller for ui/loadsave.urc. It lists the saves six to a page
+// and fills the menu's LoadSaveShotN, LoadButtonN, BigSaveShot, MapName,
+// DateTime and PageNum widgets; loadgame, savegame and removegame act on the
+// selected one (ui_loadsave.cpp)
+class UILoadGame : public UIWidget
+{
+public:
+	UILoadGame() : UIWidget( "FakkLoadGameClass" ) {}
+	bool Command( const std::string &keyword, const UIArgs &args ) override;
+	bool IsInteractive( void ) const override { return false; }
+
+protected:
+	void Draw( float alpha ) override { (void)alpha; }
+
+private:
+	struct Save
+	{
+		std::string name; // the save/ folder
+		std::string map;
+		std::string date; // meta.txt's third line, empty for older saves
+		std::string shot; // save/<name>/shot.tga, or empty
+	};
+
+	void Refresh( void );     // reads the save folder (ref: 10ab8880)
+	void SelectNewest( void ); // the last page and item (ref: a66dee75)
+	void Update( void );      // fills the menu's widgets (ref: b5df32a8)
+	int  Selected( void ) const; // index into m_saves, or -1
+	void SetWidget( const char *name, const char *keyword, const UIArgs &args );
+
+	std::vector<Save> m_saves;
+	int m_page = 0;
+	int m_tab = 0; // 0..5 on the page
+};
+
+// FakkBindList (Alice's UIFakkBindList; ref: 8fa05144): the
+// key bindings from the "filename" script (bind_pc.scr): binditem rows of a
+// name and a command with the keys bound to it. A click or Enter waits for a
+// key; Escape cancels, Backspace or Delete clears the row's keys
+// (ui_bindlist.cpp)
+class UIBindList : public UIWidget
+{
+public:
+	UIBindList() : UIWidget( "FakkBindList" ) {}
+	bool Command( const std::string &keyword, const UIArgs &args ) override;
+	bool IsInteractive( void ) const override { return !m_noInput; }
+	void MouseReleased( float x, float y, bool inside ) override;
+	bool KeyEvent( int key ) override;
+	bool CapturesKeys( void ) const override { return m_waiting; }
+
+protected:
+	void Draw( float alpha ) override;
+
+private:
+	struct Item
+	{
+		std::string name;
+		std::string command;
+	};
+
+	void LoadFile( const std::string &filename );
+	int  RowAt( float x, float y ) const; // item index under a point, or -1
+	int  VisibleRows( void ) const;
+	void Scroll( int rows );
+	void MoveHighlight( int direction );
+	void KeysFor( const std::string &command, int keys[2] ) const;
+	void Bind( int key );
+	void PlaySound( const std::string &name );
+
+	std::vector<Item> m_items;
+	int   m_highlight = -1; // the row under the cursor or chosen with the keys
+	int   m_top = 0;        // the first visible row
+	bool  m_waiting = false; // the highlighted row waits for a key
+
+	float m_commandWidth = 145.0f;
+	float m_rowHeight = 22.0f;
+	float m_fillWidth = 16.0f;
+	float m_keyWidth = 68.0f;
+
+	UIColor m_inactiveFg = { 0.0f, 0.0f, 0.0f, 1.0f }, m_inactiveBg = { 0.0f, 0.0f, 0.0f, 0.0f };
+	UIColor m_highlightFg = { 1.0f, 1.0f, 1.0f, 1.0f }, m_highlightBg = { 0.0f, 0.0f, 0.0f, 0.0f };
+	UIColor m_activeFg = { 1.0f, 1.0f, 1.0f, 1.0f }, m_activeBg = { 0.0f, 0.0f, 0.0f, 0.0f };
+	UIColor m_activeBorder = { 0.0f, 0.0f, 0.0f, 1.0f };
+	std::string m_changeSound, m_activeSound, m_enterSound;
 };
 
 // makes the widget for a resource type; unknown types get a plain UIWidget

@@ -470,7 +470,7 @@ void UI_MenuKeyEvent( int key, bool down )
 		return;
 	}
 
-	if ( key == K_ESCAPE )
+	if ( key == K_ESCAPE && !current->SelectedCapturesKeys() )
 	{
 		// UI_MenuEscape (ref: 30dc87b2): on a settings page, Escape cancels the page
 		// and goes back to the settings' main page instead of closing the menu

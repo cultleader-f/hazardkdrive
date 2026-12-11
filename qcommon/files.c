@@ -32,6 +32,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "../game/q_shared.h"
 #include "qcommon.h"
 #include "unzip.h"
+#ifdef _WIN32
+#include <direct.h> /* _rmdir */
+#else
+#include <unistd.h> /* rmdir */
+#endif
 
 /*
 =============================================================================
@@ -606,6 +611,28 @@ FS_Remove
 static void FS_Remove( const char *osPath )
 {
 	remove( osPath );
+}
+
+/*
+===========
+FS_HomeRemove / FS_HomeRemoveDir
+
+A file or empty directory of the current gamedir in the home path: the
+deletegame command removes a save's files and its folder.
+===========
+*/
+void FS_HomeRemove( const char *qpath )
+{
+	FS_Remove( FS_BuildOSPath( fs_homepath->string, fs_gamedir, qpath ));
+}
+
+void FS_HomeRemoveDir( const char *qpath )
+{
+#ifdef _WIN32
+	_rmdir( FS_BuildOSPath( fs_homepath->string, fs_gamedir, qpath ));
+#else
+	rmdir( FS_BuildOSPath( fs_homepath->string, fs_gamedir, qpath ));
+#endif
 }
 
 /*

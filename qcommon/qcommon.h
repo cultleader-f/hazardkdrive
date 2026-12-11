@@ -541,6 +541,11 @@ void FS_FreeFileList( char **list );
 
 qboolean FS_FileExists( const char *file );
 
+void FS_HomeRemove( const char *qpath );
+// deletes a file of the current gamedir in the home path (a save's files)
+void FS_HomeRemoveDir( const char *qpath );
+// deletes an empty directory of the current gamedir in the home path
+
 int FS_LoadStack();
 
 int FS_GetFileList( const char *path, const char *extension, char *listbuf, int bufsize );

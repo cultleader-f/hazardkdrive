@@ -310,6 +310,12 @@ void CL_UI_SetActiveMenu( uiMenuCommand_t menu )
 		/* the CD-key, team and postgame menus are Q3A-only */
 		if( menu == UIMENU_NONE || menu == UIMENU_MAIN || menu == UIMENU_INGAME )
 		{
+			/* the save thumbnail: the frame on screen is the game's, before the
+			   menu draws (savegame copies save/current.tga into the save) */
+			if( menu == UIMENU_INGAME && cls.state == CA_ACTIVE && !( cls.keyCatchers & KEYCATCH_UI ) )
+			{
+				Cmd_ExecuteString( "screenshot save/current.tga 256 256" );
+			}
 			uie->SetActiveMenu( menu );
 		}
 		return;
