@@ -13,6 +13,7 @@ engine todo:
 - [x] (huge) add tiki model support (`qcommon/tiki.c`: `.tik`, `.skb`, `.ska`, `.tan`, anims, tags, aliases)
 - [x] (tedious) direct native DLL ABI (`GetGameAPI` / `GetCGameAPI` via `sv_fgame 1` / `cl_fgame 1`, coexisting with Q3A VM fallback)
 - [x] (huge) integrate fakk2-sdk DLLs (`fgamex86.dll` + `cgamex86.dll` running live with cutscenes, doors/triggers, `gamemap` transitions, MP3/ADPCM audio)
+- [ ] drop the Q3A harness: Q3A game/cgame/UI, the VM, Q3A assets
 - [ ] get rid of legacy unix/win32/macos code, port to SDL3
 
 renderer todo:
@@ -24,7 +25,7 @@ renderer todo:
 
 UI todo:
 - [x] 2D rendering fixed with `renderer/` `Draw_SetColor`, `Draw_StretchPic`, `DrawBox`, `SetFull2DWindow`
-	- [ ] port UI lib from openmohaa?
+- [x] native `.urc` UI (`uilib/`, modeled on OpenMOHAA's uilib): Alice and FAKK2 menus, HUDs, FAKK2 inventory
 
 ## How to run:
 What I basically do at this point is copy selected files from FAKK2 or Alice game data into Q3A folder,

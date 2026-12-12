@@ -237,6 +237,343 @@ int CM_BoxBrushes( const vec3_t mins, const vec3_t maxs, cbrush_t **list, int li
 	return ll.count;
 }
 
+/*
+==================
+CM_BrushMarkFragments
+
+FAKK2's engine gives its cgame these mark fragments, built from the world's
+collision brushes rather than the renderer's surfaces (ref: 19207677): the
+mark polygon is moved along the projection onto each brush side that faces
+against it, to 1 unit in front of the side, and clipped to the brush's other
+sides. The polygon keeps the caller's winding, so the cgame's mirrored marks
+on walls work, and models (trees) take no marks.
+==================
+*/
+#define BRUSHMARK_MAX_BRUSHES 32
+#define BRUSHMARK_MAX_POINTS  13
+#define BRUSHMARK_BUFFER      16
+
+enum { BRUSHMARK_FRONT, BRUSHMARK_BACK, BRUSHMARK_ON };
+
+static void CM_ChopBrushMark( int numIn, vec3_t *in, int *numOut, vec3_t *out, const vec3_t normal, float dist, float epsilon )
+{
+	float dists[BRUSHMARK_MAX_POINTS + 1];
+	int   sides[BRUSHMARK_MAX_POINTS + 1];
+	int   counts[3];
+	float d, frac;
+	int   i, j;
+
+	*numOut = 0;
+	if( numIn > BRUSHMARK_MAX_POINTS )
+	{
+		return;
+	}
+
+	counts[0] = counts[1] = counts[2] = 0;
+	for( i = 0; i < numIn; i++ )
+	{
+		d = DotProduct( in[i], normal ) - dist;
+		dists[i] = d;
+		if( d > epsilon )
+		{
+			sides[i] = BRUSHMARK_FRONT;
+		}
+		else if( d < -epsilon )
+		{
+			sides[i] = BRUSHMARK_BACK;
+		}
+		else
+		{
+			sides[i] = BRUSHMARK_ON;
+		}
+		counts[sides[i]]++;
+	}
+	sides[i] = sides[0];
+	dists[i] = dists[0];
+
+	if( !counts[BRUSHMARK_FRONT] )
+	{
+		return;
+	}
+	if( !counts[BRUSHMARK_BACK] )
+	{
+		*numOut = numIn;
+		Com_Memcpy( out, in, numIn * sizeof( vec3_t ));
+		return;
+	}
+
+	for( i = 0; i < numIn; i++ )
+	{
+		if( sides[i] == BRUSHMARK_ON )
+		{
+			VectorCopy( in[i], out[*numOut] );
+			( *numOut )++;
+			continue;
+		}
+		if( sides[i] == BRUSHMARK_FRONT )
+		{
+			VectorCopy( in[i], out[*numOut] );
+			( *numOut )++;
+		}
+		if( sides[i + 1] == BRUSHMARK_ON || sides[i + 1] == sides[i] )
+		{
+			continue;
+		}
+		d = dists[i] - dists[i + 1];
+		frac = ( d == 0.0f ) ? 0.0f : dists[i] / d;
+		for( j = 0; j < 3; j++ )
+		{
+			out[*numOut][j] = in[i][j] + frac * ( in[( i + 1 ) % numIn][j] - in[i][j] );
+		}
+		( *numOut )++;
+	}
+}
+
+typedef struct
+{
+	int firstPoint;
+	int numPoints;
+} fakk_markFragment_t;
+
+typedef char cm_fakk_markfragment_is_8[( sizeof( fakk_markFragment_t ) == 8 ) ? 1 : -1];
+
+int CM_BrushMarkFragments( int numPoints, const vec3_t *points, const vec3_t projection, int maxPoints,
+                           vec3_t pointBuffer, int maxFragments, markFragment_t *fragmentBuffer )
+{
+	fakk_markFragment_t *out = (fakk_markFragment_t *)fragmentBuffer;
+	cbrush_t     *brushes[BRUSHMARK_MAX_BRUSHES];
+	vec3_t       clip[2][BRUSHMARK_BUFFER];
+	vec3_t       mins, maxs, end, projDir, normal;
+	cbrushside_t *side;
+	cplane_t     *plane;
+	float        projLength, facing, t;
+	int          numBrushes, numFragments, numUsed, numClip, cur;
+	int          b, i, j, k;
+
+	if( numPoints > BRUSHMARK_MAX_POINTS )
+	{
+		return 0;
+	}
+
+	projLength = VectorNormalize2( projection, projDir );
+
+	ClearBounds( mins, maxs );
+	for( i = 0; i < numPoints; i++ )
+	{
+		AddPointToBounds( points[i], mins, maxs );
+		VectorAdd( points[i], projection, end );
+		AddPointToBounds( end, mins, maxs );
+	}
+
+	numBrushes = CM_BoxBrushes( mins, maxs, brushes, BRUSHMARK_MAX_BRUSHES );
+	numFragments = 0;
+	numUsed = 0;
+
+	for( b = 0; b < numBrushes; b++ )
+	{
+		for( i = 0; i < brushes[b]->numsides; i++ )
+		{
+			side = &brushes[b]->sides[i];
+			if( side->surfaceFlags & ( SURF_NOIMPACT | SURF_NOMARKS ))
+			{
+				continue;
+			}
+			plane = side->plane;
+			facing = DotProduct( projDir, plane->normal );
+			if( facing > -0.9f )
+			{
+				continue;
+			}
+
+			/* each point along the projection to 1 unit in front of the side */
+			for( j = 0; j < numPoints; j++ )
+			{
+				t = -( DotProduct( points[j], plane->normal ) - plane->dist ) / facing - 1.0f;
+				if( t > projLength || t < -projLength )
+				{
+					break;
+				}
+				VectorMA( points[j], t, projDir, clip[0][j] );
+			}
+			if( j != numPoints )
+			{
+				continue;
+			}
+
+			/* keep the part inside the brush's other sides */
+			numClip = numPoints;
+			cur = 0;
+			for( k = 0; k < brushes[b]->numsides && numClip; k++ )
+			{
+				if( k == i )
+				{
+					continue;
+				}
+				plane = brushes[b]->sides[k].plane;
+				VectorNegate( plane->normal, normal );
+				CM_ChopBrushMark( numClip, clip[cur], &numClip, clip[cur ^ 1], normal, -plane->dist, 0.5f );
+				cur ^= 1;
+			}
+			if( !numClip )
+			{
+				continue;
+			}
+
+			if( numUsed + numClip > maxPoints )
+			{
+				return numFragments;
+			}
+			out[numFragments].firstPoint = numUsed;
+			out[numFragments].numPoints = numClip;
+			/* pointBuffer is a float pointer: a point is 3 floats */
+			Com_Memcpy( pointBuffer + numUsed * 3, clip[cur], numClip * sizeof( vec3_t ));
+			numUsed += numClip;
+			numFragments++;
+			if( numFragments == maxFragments )
+			{
+				return numFragments;
+			}
+		}
+	}
+
+	return numFragments;
+}
+
+/*
+==================
+CM_ModelPlaneMarkFragments
+
+Alice's engine adds marks on brush models (doors, platforms) to the
+renderer's world marks (ref: 3a314051). Each brush side of the model is
+moved to the model's place, the mark polygon is moved along the projection
+to 1 unit in front of every side that faces against it, by at most the
+projection length plus 16, and clipped to the brush's other sides. The
+fragments are the renderer's: they carry the side's plane.
+Returns the new fragment count; *full is set when the buffers are full.
+==================
+*/
+#define PLANEMARK_MAX_SIDES 31
+
+int CM_ModelPlaneMarkFragments( clipHandle_t model, const vec3_t origin, const vec3_t angles,
+                                int numPoints, const vec3_t *points, const vec3_t projection,
+                                int maxPoints, vec3_t pointBuffer, int *numUsed,
+                                int maxFragments, int numFragments, cmPlaneFragment_t *fragmentBuffer,
+                                qboolean *full )
+{
+	cmodel_t     *cmod;
+	cbrush_t     *brush;
+	vec3_t       axis[3];
+	vec3_t       normals[PLANEMARK_MAX_SIDES];
+	float        dists[PLANEMARK_MAX_SIDES];
+	vec3_t       clip[2][BRUSHMARK_BUFFER];
+	vec3_t       projDir, scaled, moved, negNormal;
+	float        reach, facing, t;
+	int          b, i, j, k, numClip, cur;
+
+	*full = qfalse;
+	/* the original keeps 16 points per clip buffer and chops at most 13 */
+	if( numPoints <= 0 || numPoints > BRUSHMARK_MAX_POINTS )
+	{
+		return numFragments;
+	}
+
+	reach = VectorNormalize2( projection, projDir ) + 16.0f;
+	AnglesToAxis( angles, axis );
+	cmod = CM_ClipHandleToModel( model );
+
+	for( b = 0; b < cmod->leaf.numLeafBrushes; b++ )
+	{
+		brush = &cm.brushes[cm.leafbrushes[cmod->leaf.firstLeafBrush + b]];
+		if( brush->numsides >= PLANEMARK_MAX_SIDES )
+		{
+			continue;
+		}
+
+		/* the sides' planes, moved to the model's place */
+		for( i = 0; i < brush->numsides; i++ )
+		{
+			const cplane_t *plane = brush->sides[i].plane;
+			for( k = 0; k < 3; k++ )
+			{
+				normals[i][k] = plane->normal[0] * axis[0][k] + plane->normal[1] * axis[1][k] + plane->normal[2] * axis[2][k];
+			}
+			VectorScale( plane->normal, plane->dist, scaled );
+			for( k = 0; k < 3; k++ )
+			{
+				moved[k] = scaled[0] * axis[0][k] + scaled[1] * axis[1][k] + scaled[2] * axis[2][k] + origin[k];
+			}
+			dists[i] = DotProduct( normals[i], moved );
+		}
+
+		for( i = 0; i < brush->numsides; i++ )
+		{
+			if( brush->sides[i].surfaceFlags & ( SURF_NOIMPACT | SURF_NOMARKS | SURF_NONSOLID ))
+			{
+				continue;
+			}
+			facing = DotProduct( projDir, normals[i] );
+			if( facing > -0.3f )
+			{
+				continue;
+			}
+
+			/* each point along the projection to 1 unit in front of the side */
+			for( j = 0; j < numPoints; j++ )
+			{
+				t = -( DotProduct( points[j], normals[i] ) - dists[i] ) / facing - 1.0f;
+				if( t > reach || t < -reach )
+				{
+					break;
+				}
+				VectorMA( points[j], t, projDir, clip[0][j] );
+			}
+			if( j != numPoints )
+			{
+				continue;
+			}
+
+			/* keep the part inside the brush's other sides */
+			numClip = numPoints;
+			cur = 0;
+			for( k = 0; k < brush->numsides && numClip; k++ )
+			{
+				if( k == i )
+				{
+					continue;
+				}
+				VectorNegate( normals[k], negNormal );
+				CM_ChopBrushMark( numClip, clip[cur], &numClip, clip[cur ^ 1], negNormal, -dists[k], 1.3f );
+				cur ^= 1;
+			}
+			if( !numClip )
+			{
+				continue;
+			}
+
+			if( *numUsed + numClip > maxPoints )
+			{
+				*full = qtrue;
+				return numFragments;
+			}
+			fragmentBuffer[numFragments].firstPoint = *numUsed;
+			fragmentBuffer[numFragments].numPoints = numClip;
+			VectorCopy( normals[i], fragmentBuffer[numFragments].normal );
+			fragmentBuffer[numFragments].dist = dists[i];
+			/* pointBuffer is a float pointer: a point is 3 floats */
+			Com_Memcpy( pointBuffer + *numUsed * 3, clip[cur], numClip * sizeof( vec3_t ));
+			*numUsed += numClip;
+			numFragments++;
+			if( numFragments == maxFragments )
+			{
+				*full = qtrue;
+				return numFragments;
+			}
+		}
+	}
+
+	return numFragments;
+}
+
 // ====================================================================
 
 

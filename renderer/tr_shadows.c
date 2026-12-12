@@ -443,13 +443,6 @@ int __cdecl PointInPoly(int numVerts, const float (*verts)[3], const float *poin
     return inside;
 }
 
-typedef struct {
-    int    firstPoint;
-    int    numPoints;
-    vec3_t normal;
-    float  dist;
-} cmPlaneFragment_t;
-
 /* Builds a size x size square around `point` on the surface with normal
  * `dir`, turned by `rotation` degrees, and collects the world polygons it
  * marks (projected 32 units into the surface) as psPlanes. */
@@ -492,7 +485,7 @@ static void RB_CalcShadowImpactPolys(const float *dir, const float *point, float
         projection[k] = (float)(dir[k] * -32.0);
 
     numFragments = CM_MarkFragments(4, (const float (*)[3])corners, projection, MAX_SHADOW_PLANE_POINTS,
-                                    pointBuffer[0], MAX_SHADOW_PLANES, (markFragment_t *)fragments);
+                                    pointBuffer[0], MAX_SHADOW_PLANES, fragments);
     for (f = 0; f < numFragments; f++) {
         shadowPlane_t *plane = &psPlanes[f];
         int n = fragments[f].numPoints, p;

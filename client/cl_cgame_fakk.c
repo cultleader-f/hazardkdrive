@@ -42,6 +42,7 @@ extern qboolean SV_FGame_CopyRawPlayerStateForTime( int clientNum, int serverTim
 extern qboolean SV_FGame_CopyRawEntityState( int entNum, fgame_entityState_t *out );
 extern qboolean SV_FGame_CopyRawEntityStateEx( int entNum, void *out, int outSize );
 extern qboolean SV_FGame_GetSkyOrigin( vec3_t origin, vec3_t axis[3] );
+extern int SV_FGame_MarkBrushEntities( vec3_t mins, vec3_t maxs, int *numbers, clipHandle_t *models, int max );
 
 cvar_t *cl_fgame = NULL;
 
@@ -189,39 +190,55 @@ static clipHandle_t FCG_CM_TempBoxModel( const vec3_t mins, const vec3_t maxs, i
 	return CM_TempBoxModel( mins, maxs, qfalse );
 }
 
-/* Alice's renderer fills 24-byte markFragment_t fragments (two ints + plane);
-   FAKK2's cgame passes an array of Q3's 8-byte { firstPoint, numPoints } ones.
-   Passed straight through, the renderer wrote past the cgame's array and the
-   cgame read plane floats as point counts: a blood splat crashed in
-   CG_ImpactMark (ref: 65cd3c82). Alice's cgame has the renderer's 24-byte
-   layout and calls re.MarkFragments directly. */
-typedef struct
+/* FAKK2's cgame gets the engine's brush mark fragments (CM_BrushMarkFragments,
+   ref: 19207677), as in the original, not the renderer's: Alice's renderer
+   fills 24-byte fragments (Q3's two ints, then the fragment's plane), the
+   cgame Q3's 8-byte ones (ref: 65cd3c82), and its surface clipping drops
+   the cgame's mirrored marks on walls. */
+
+/* Alice's engine mark fragments (ref: 3a314051), for Alice's cgame and the
+   renderer's projected shadows: the renderer's marks on the world surfaces,
+   then marks on the solid brush model entities (doors, platforms) where
+   Alice's cgame draws them. Fragments are the renderer's 24-byte records. */
+int CM_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projection, int maxPoints,
+                      vec3_t pointBuffer, int maxFragments, cmPlaneFragment_t *fragmentBuffer )
 {
-	int firstPoint;
-	int numPoints;
-} fcg_q3MarkFragment_t;
+	void ( *entityLerp )( int entnum, vec3_t origin, vec3_t angles );
+	int numbers[30];
+	clipHandle_t models[30];
+	vec3_t mins, maxs, end, origin, angles;
+	int count, used = 0, num, i;
+	qboolean full = qfalse;
 
-typedef char fcg_q3_markfragment_is_8[( sizeof( fcg_q3MarkFragment_t ) == 8 ) ? 1 : -1];
-typedef char fcg_markfragment_is_0x18[( sizeof( markFragment_t ) == 0x18 ) ? 1 : -1];
-
-#define FCG_MAX_MARK_FRAGMENTS 256
-
-static int FCG_CM_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projection, int maxPoints,
-                                 vec3_t pointBuffer, int maxFragments, markFragment_t *fragmentBuffer )
-{
-	markFragment_t        fragments[FCG_MAX_MARK_FRAGMENTS];
-	fcg_q3MarkFragment_t *out = (fcg_q3MarkFragment_t *)fragmentBuffer;
-	int                   count, i;
-
-	if( maxFragments > FCG_MAX_MARK_FRAGMENTS )
+	count = re.MarkFragments( numPoints, points, projection, maxPoints, pointBuffer, maxFragments,
+	                          (markFragment_t *)fragmentBuffer );
+	if ( count > 0 )
 	{
-		maxFragments = FCG_MAX_MARK_FRAGMENTS;
+		used = fragmentBuffer[count - 1].firstPoint + fragmentBuffer[count - 1].numPoints;
 	}
-	count = re.MarkFragments( numPoints, points, projection, maxPoints, pointBuffer, maxFragments, fragments );
-	for( i = 0; i < count; i++ )
+	/* The original goes on with a full fragment buffer and writes past it. */
+	if ( count >= maxFragments || !s_fcge || !CL_FCGame_IsAlice() )
 	{
-		out[i].firstPoint = fragments[i].firstPoint;
-		out[i].numPoints = fragments[i].numPoints;
+		return count;
+	}
+
+	ClearBounds( mins, maxs );
+	for ( i = 0; i < numPoints; i++ )
+	{
+		AddPointToBounds( points[i], mins, maxs );
+		VectorAdd( points[i], projection, end );
+		AddPointToBounds( end, mins, maxs );
+	}
+
+	/* Alice's cgame export 6 gives an entity's drawn origin and angles;
+	   FAKK2's slot 6 is CG_EyePosition. */
+	entityLerp = (void ( * )( int, vec3_t, vec3_t ))s_fcge->CG_EyePosition;
+	num = SV_FGame_MarkBrushEntities( mins, maxs, numbers, models, 30 );
+	for ( i = 0; i < num && !full; i++ )
+	{
+		entityLerp( numbers[i], origin, angles );		count = CM_ModelPlaneMarkFragments( models[i], origin, angles, numPoints, points, projection,
+		                                    maxPoints, pointBuffer, &used, maxFragments, count,
+		                                    fragmentBuffer, &full );
 	}
 	return count;
 }
@@ -1173,7 +1190,7 @@ static void CL_FCGame_InitImports( void )
 	s_fcgi.CM_BoxTrace = FCG_CM_BoxTrace;
 	s_fcgi.CM_TransformedBoxTrace = FCG_CM_TransformedBoxTrace;
 	s_fcgi.CM_TempBoxModel = FCG_CM_TempBoxModel;
-	s_fcgi.CM_MarkFragments = FCG_CM_MarkFragments;
+	s_fcgi.CM_MarkFragments = CM_BrushMarkFragments;
 
 	s_fcgi.S_StartSound = FCG_S_StartSound;
 	s_fcgi.S_StartLocalSound = FCG_S_StartLocalSound;
@@ -1287,9 +1304,9 @@ static void CL_FCGame_InitImports( void )
 	s_acgi.base.Tag_Orientation = (orientation_t (*)( int, int, int, int, float, int *, vec4_t * ))FCG_Tag_OrientationAlice;
 	s_acgi.base.Tag_OrientationEx = (orientation_t (*)( int, int, int, int, float, int *, vec4_t *, int, int, float, qboolean, qboolean, int, int, int, int, float ))FCG_Tag_OrientationExAlice;
 	s_acgi.base.Tag_NamedOrientation = (orientation_t (*)( int, int, int, float, const char *, int *, vec4_t * ))FCG_Tag_NamedOrientationAlice;
-	/* Alice's cgame uses the renderer's own mark fragments: no conversion
-	   (ref: 65cd3c82) */
-	s_acgi.base.CM_MarkFragments = re.MarkFragments;
+	/* Alice's cgame gets the engine's mark fragments, in the renderer's
+	   24-byte layout (ref: 3a314051) */
+	s_acgi.base.CM_MarkFragments = (int ( * )( int, const vec3_t *, const vec3_t, int, vec3_t, int, markFragment_t * ))CM_MarkFragments;
 	s_acgi.GetSharedData = SV_FGame_GetAliceSharedData;
 }
 

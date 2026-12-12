@@ -778,6 +778,35 @@ static int FG_AreaEntities( vec3_t mins, vec3_t maxs, int *list, int maxcount )
 	return count;
 }
 
+/* The solid brush model entities in a box, for Alice's mark fragments:
+ * up to 30 entities in the box are looked at, as in the original
+ * (ref: 3a314051). Gives each entity's number and collision model. */
+int SV_FGame_MarkBrushEntities( vec3_t mins, vec3_t maxs, int *numbers, clipHandle_t *models, int max )
+{
+	int touch[30];
+	int i, num, count = 0;
+
+	num = FG_AreaEntities( mins, maxs, touch, 30 );
+	for ( i = 0; i < num && count < max; i++ )
+	{
+		const fgame_gentity_t *ent = SV_FGame_GentityNum( touch[i] );
+		const fgame_gentity_tail_t *tail;
+		if ( !ent )
+		{
+			continue;
+		}
+		tail = FG_EntTailConst( ent );
+		if ( !tail->contents || !tail->bmodel )
+		{
+			continue;
+		}
+		numbers[count] = ent->s.number;
+		models[count] = FG_ClipHandleForEntity( ent );
+		count++;
+	}
+	return count;
+}
+
 static void FG_ClipToEntity( fgame_trace_t *trace, const vec3_t start, const vec3_t mins, const vec3_t maxs,
                              const vec3_t end, int entityNum, int contentmask )
 {

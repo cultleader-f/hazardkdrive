@@ -65,8 +65,29 @@ int CM_WriteAreaBits( byte *buffer, int area );
 int CM_LerpTag( orientation_t *tag, clipHandle_t model, int startFrame, int endFrame, float frac, const char *tagName );
 
 
-// cm_marks.c
-int CM_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projection, int maxPoints, vec3_t pointBuffer, int maxFragments, markFragment_t *fragmentBuffer );
+// cm_test.c: FAKK2's mark fragments, from the collision brushes
+int CM_BrushMarkFragments( int numPoints, const vec3_t *points, const vec3_t projection, int maxPoints, vec3_t pointBuffer, int maxFragments, markFragment_t *fragmentBuffer );
+
+// Alice's renderer mark fragment: the polygon's plane follows the points
+typedef struct
+{
+	int    firstPoint;
+	int    numPoints;
+	vec3_t normal;
+	float  dist;
+} cmPlaneFragment_t;
+
+// cm_test.c: Alice's mark fragments on a brush model at origin/angles
+int CM_ModelPlaneMarkFragments( clipHandle_t model, const vec3_t origin, const vec3_t angles,
+                                int numPoints, const vec3_t *points, const vec3_t projection,
+                                int maxPoints, vec3_t pointBuffer, int *numUsed,
+                                int maxFragments, int numFragments, cmPlaneFragment_t *fragmentBuffer,
+                                qboolean *full );
+
+// cl_cgame_fakk.c: Alice's engine mark fragments, world and brush models;
+// the renderer's projected shadows call it too
+int CM_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projection, int maxPoints,
+                      vec3_t pointBuffer, int maxFragments, cmPlaneFragment_t *fragmentBuffer );
 
 // cm_patch.c
 void CM_DrawDebugSurface( void ( *drawPoly )( int color, int numPoints, float *points ));
