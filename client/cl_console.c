@@ -60,7 +60,6 @@ console_t con;
 
 cvar_t    *con_conspeed;
 cvar_t    *con_notifytime;
-cvar_t    *con_simple;
 
 #define DEFAULT_CONSOLE_WIDTH 78
 
@@ -284,7 +283,6 @@ void Con_Init( void )
 
 	con_notifytime = Cvar_Get( "con_notifytime", "3", 0 );
 	con_conspeed = Cvar_Get( "scr_conspeed", "3", 0 );
-	con_simple = Cvar_Get( "con_simple", "1", CVAR_ARCHIVE );
 
 	Field_Clear( &g_consoleField );
 	g_consoleField.widthInChars = g_console_field_width;
@@ -591,18 +589,15 @@ void Con_DrawSolidConsole( float frac )
 	{
 		y = 0;
 	}
-	else if ( con_simple && con_simple->integer )
+	else
 	{
+		// a flat box: neither original has a console picture
 		vec4_t bgColor = { 0.05f, 0.05f, 0.08f, 0.85f };
 		float sx = 0.0f, sy = 0.0f, sw = SCREEN_WIDTH, sh = (float)y;
 		SCR_AdjustFrom640( &sx, &sy, &sw, &sh );
 		re.SetColor( bgColor );
 		re.DrawBox( sx, sy, sw, sh );
 		re.SetColor( NULL );
-	}
-	else
-	{
-		SCR_DrawPic( 0, 0, SCREEN_WIDTH, y, cls.consoleShader );
 	}
 
 	color[0] = 1;

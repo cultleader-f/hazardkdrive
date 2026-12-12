@@ -336,9 +336,10 @@ typedef struct
 
 	// rendering info
 	glconfig_t      glconfig;
-	qhandle_t       charSetShader;
+	qhandle_t       charSetShader;     // FAKK2's own gfx/2d/bigchars, see SCR_LoadConsoleFont
+	fontheader_t    *consoleFont;      // Alice's courier-14
+	float           consoleFontHeight; // in pixels
 	qhandle_t       whiteShader;
-	qhandle_t       consoleShader;
 } clientStatic_t;
 
 extern clientStatic_t cls;
@@ -510,6 +511,7 @@ void SCR_DrawBigString( int x, int y, const char *s, float alpha );       // dra
 void SCR_DrawBigStringColor( int x, int y, const char *s, vec4_t color ); // ignores embedded color control characters
 void SCR_DrawSmallStringExt( int x, int y, const char *string, float *setColor, qboolean forceColor );
 void SCR_DrawSmallChar( int x, int y, int ch );
+void SCR_LoadConsoleFont( void );
 
 
 //

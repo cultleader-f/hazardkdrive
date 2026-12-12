@@ -628,6 +628,20 @@ qboolean S_LoadSound( sfx_t *sfx )
 		pcmBytes = data + info.dataofs;
 	}
 
+	// a wav with an empty data chunk is a deliberate silence: FAKK2's
+	// sound/misc/null.wav is the "no sound" pick in random alias sets. Load
+	// it as one silent sample instead of failing over to the default sound.
+	if( info.samples == 0 && info.rate > 0 && decodedKind == 0 )
+	{
+		sfx->soundCompressionMethod = 0;
+		sfx->soundData = SND_malloc();
+		Com_Memset( sfx->soundData->sndChunk, 0, sizeof( sfx->soundData->sndChunk ));
+		sfx->soundLength = 1;
+		sfx->lastTimeUsed = Com_Milliseconds() + 1;
+		FS_FreeFile( data );
+		return qtrue;
+	}
+
 	if( info.samples <= 0 || info.rate <= 0 )
 	{
 		if ( decodedKind == 1 ) drmp3_free( decodedPcm, NULL );

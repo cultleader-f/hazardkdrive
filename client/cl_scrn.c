@@ -121,21 +121,102 @@ void SCR_DrawPic( float x, float y, float width, float height, qhandle_t hShader
 }
 
 /*
+** SCR_LoadConsoleFont
+** The console and the chat line draw on a grid of fixed cells, with the
+** game's own characters: FAKK2 ships a grid charset, gfx/2d/bigchars (pak0,
+** with its shader in gfx.shader); Alice has none, and its own console draws
+** with the courier-14 Ritual font, which is monospaced (ref: b590aed6).
+** FAKK2's monospaced font (courier) has no image.
+*/
+void SCR_LoadConsoleFont( void )
+{
+	const char *name = "courier-14";
+	float      h = 0.0f;
+
+	cls.charSetShader = 0;
+	cls.consoleFont = NULL;
+	if( Cvar_VariableIntegerValue( "sv_fgame" ) != 2 && Cvar_VariableIntegerValue( "cl_fgame" ) != 2 )
+	{
+		cls.charSetShader = re.RegisterShader( "gfx/2d/bigchars" );
+		return;
+	}
+
+	cls.consoleFont = re.LoadFont( name );
+	if( cls.consoleFont )
+	{
+		h = re.GetFontHeight( cls.consoleFont );
+	}
+	if( h <= 0.0f )
+	{
+		Com_Printf( S_COLOR_YELLOW "WARNING: no console font %s, the console shows no text\n", name );
+		cls.consoleFont = NULL;
+		return;
+	}
+	cls.consoleFontHeight = h;
+}
+
+/*
+** SCR_DrawFontChar
+** One character in a w x h cell at screen pixel (x, y). From the charset:
+** its cell (16 x 16 grid, cell = code). From the font: scaled to the cell's
+** height, centred, squeezed if wider than the cell; 10 and 11 are the input
+** cursor (insert, overstrike), which the font has no glyph for.
+*/
+static void SCR_DrawFontChar( float x, float y, float w, float h, int ch )
+{
+	char  text[2];
+	float glyphWidth, heightScale, widthScale;
+	float frow, fcol;
+
+	ch &= 255;
+	if( ch == ' ' )
+	{
+		return;
+	}
+	if( cls.charSetShader )
+	{
+		frow = ( ch >> 4 ) * 0.0625f;
+		fcol = ( ch & 15 ) * 0.0625f;
+		re.DrawStretchPic( x, y, w, h, fcol, frow, fcol + 0.0625f, frow + 0.0625f, cls.charSetShader );
+		return;
+	}
+	if( !cls.consoleFont )
+	{
+		return;
+	}
+	if( ch == 11 )
+	{
+		re.DrawStretchPic( x, y, w, h, 0, 0, 1, 1, cls.whiteShader );
+		return;
+	}
+	if( ch == 10 )
+	{
+		ch = '_';
+	}
+	text[0] = (char)ch;
+	text[1] = 0;
+	glyphWidth = re.GetFontStringWidth( cls.consoleFont, text );
+	if( glyphWidth <= 0.0f )
+	{
+		return;
+	}
+	heightScale = h / cls.consoleFontHeight;
+	widthScale = heightScale;
+	if( glyphWidth * widthScale > w )
+	{
+		widthScale = w / glyphWidth;
+	}
+	x += 0.5f * ( w - glyphWidth * widthScale );
+	re.DrawString( cls.consoleFont, text, x, y, 0.0f, 0.0f, 0.0f, widthScale, heightScale, 1 );
+}
+
+/*
 ** SCR_DrawChar
 ** chars are drawn at 640*480 virtual screen size
 */
 static void SCR_DrawChar( int x, int y, float size, int ch )
 {
-	int   row, col;
-	float frow, fcol;
 	float ax, ay, aw, ah;
-
-	ch &= 255;
-
-	if( ch == ' ' )
-	{
-		return;
-	}
 
 	if( y < -size )
 	{
@@ -147,18 +228,7 @@ static void SCR_DrawChar( int x, int y, float size, int ch )
 	aw = size;
 	ah = size;
 	SCR_AdjustFrom640( &ax, &ay, &aw, &ah );
-
-	row = ch >> 4;
-	col = ch & 15;
-
-	frow = row * 0.0625;
-	fcol = col * 0.0625;
-	size = 0.0625;
-
-	re.DrawStretchPic( ax, ay, aw, ah,
-			   fcol, frow,
-			   fcol + size, frow + size,
-			   cls.charSetShader );
+	SCR_DrawFontChar( ax, ay, aw, ah, ch );
 }
 
 /*
@@ -167,33 +237,12 @@ static void SCR_DrawChar( int x, int y, float size, int ch )
 */
 void SCR_DrawSmallChar( int x, int y, int ch )
 {
-	int   row, col;
-	float frow, fcol;
-	float size;
-
-	ch &= 255;
-
-	if( ch == ' ' )
-	{
-		return;
-	}
-
 	if( y < -SMALLCHAR_HEIGHT )
 	{
 		return;
 	}
 
-	row = ch >> 4;
-	col = ch & 15;
-
-	frow = row * 0.0625;
-	fcol = col * 0.0625;
-	size = 0.0625;
-
-	re.DrawStretchPic( x, y, SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT,
-			   fcol, frow,
-			   fcol + size, frow + size,
-			   cls.charSetShader );
+	SCR_DrawFontChar( x, y, SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT, ch );
 }
 
 /*

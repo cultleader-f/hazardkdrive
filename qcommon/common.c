@@ -254,7 +254,8 @@ void QDECL Com_Error( int code, const char *fmt, ... )
 #if defined( _WIN32 ) && defined( _DEBUG )
 	if( code != ERR_DISCONNECT && code != ERR_NEED_CD )
 	{
-		if( !com_noErrorInterrupt->integer )
+		// an error before Com_Init registers the cvar (no default.cfg) breaks too
+		if( !com_noErrorInterrupt || !com_noErrorInterrupt->integer )
 		{
 			__asm {
 				int 0x03
