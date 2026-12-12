@@ -464,63 +464,62 @@ static void CL_NUI_EulerToQuat( const vec3_t angles, float q[4] )
 	q[k] = (float)( ( m[k][i] + m[i][k] ) * scale );
 }
 
-/* as Alice draws its UI models (ref: 10f3a281): an Alice-layout refEntity_t
-   (renderer/alice_renderer_api.h, 0x1cc bytes) alone in a scene without a world */
+/* as Alice draws its UI models (ref: 10f3a281): a refEntity_t
+   alone in a scene without a world */
 static void CL_NUI_Model_Draw( const uiModelDraw_t *draw )
 {
-	byte      ent[0x1cc];
-	refdef_t  rd;
-	vec3_t    axis[3];
-	int       tiki;
-	int       anim;
-	int       i;
+	refEntity_t ent;
+	refdef_t    rd;
+	int         tiki;
+	int         anim;
+	int         i;
 
 	if( !draw || !draw->model )
 	{
 		return;
 	}
 
-	Com_Memset( ent, 0, sizeof( ent ));
-	*(int *)( ent + 0x000 ) = RT_MODEL;
-	*(int *)( ent + 0x00c ) = draw->model;
-	AnglesToAxis( draw->angles, axis );
-	Com_Memcpy( ent + 0x020, axis, sizeof( axis ));
-	Com_Memcpy( ent + 0x048, draw->origin, sizeof( vec3_t ));
+	Com_Memset( &ent, 0, sizeof( ent ));
+	ent.reType = RT_MODEL;
+	ent.hModel = draw->model;
+	AnglesToAxis( draw->angles, ent.axis );
+	VectorCopy( draw->origin, ent.origin );
 	anim = CL_NUI_Model_Anim( draw->model, draw->anim, &tiki );
-	*(int *)( ent + 0x054 ) = anim;            /* animation */
-	*(int *)( ent + 0x058 ) = anim;            /* oldAnimation */
-	*(unsigned short *)( ent + 0x05c ) = (unsigned short)( draw->backlerp != 0.0f ? draw->oldFrame : draw->frame );
-	*(unsigned short *)( ent + 0x05e ) = (unsigned short)draw->frame;
-	*(float *)( ent + 0x060 ) = draw->scale;
-	*(int *)( ent + 0x064 ) = 1;              /* useAngles, as Alice sets it */
-	*(float *)( ent + 0x074 ) = -1.0f;         /* as Alice sets it */
-	Com_Memcpy( ent + 0x09c, draw->origin, sizeof( vec3_t )); /* oldorigin */
-	*(float *)( ent + 0x0c8 ) = draw->time / 1000.0f;          /* shaderTime */
-	*(int *)( ent + 0x084 ) = 1;
-	*(float *)( ent + 0x0a8 ) = draw->backlerp;
+	ent.animation = anim;
+	ent.oldAnimation = anim;
+	ent.oldframe = (unsigned short)( draw->backlerp != 0.0f ? draw->oldFrame : draw->frame );
+	ent.frame = (unsigned short)draw->frame;
+	ent.scale = draw->scale;
+	ent.useAngles = 1;
+	ent.crossblend_lerp = -1.0f; /* as Alice sets it */
+	VectorCopy( draw->origin, ent.oldorigin );
+	/* shaderTime stays 0, as Alice leaves it: the renderer subtracts it
+	   from the scene's time, so the scene time would stop the shaders' scrolling */
+	ent.uselegs = 1;
+	ent.backlerp = draw->backlerp;
 	if( draw->ambient > 0 )
 	{
 		int ambient = draw->ambient > 255 ? 255 : draw->ambient;
-		*(int *)( ent + 0x004 ) |= 1 << 15;      /* renderfx RF_LIGHTOFFSET: shaderRGBA adds to the ambient light */
-		ent[0x0bc] = ent[0x0bd] = ent[0x0be] = (byte)ambient;
-		ent[0x0bf] = 255;
+		ent.renderfx |= RF_LIGHTOFFSET; /* shaderRGBA adds to the ambient light */
+		ent.shaderRGBA[0] = ent.shaderRGBA[1] = ent.shaderRGBA[2] = (byte)ambient;
+		ent.shaderRGBA[3] = 255;
 	}
 	if( tiki >= 0 && draw->hiddenSurface )
 	{
 		int surface = TIKI_Surface_NameToNum( tiki, draw->hiddenSurface );
 		if( surface >= 0 && surface < 32 )
 		{
-			ent[0x0d0 + surface] |= 1;           /* surfaces[]: not drawn */
+			ent.surfaces[surface] |= 1; /* not drawn */
 		}
 	}
 	if( tiki >= 0 && draw->boneName )
 	{
 		/* the first bone controller: tag, angles, quaternion, weight */
-		byte *ctrl = ent + 0x0f4;
-		*(int *)( ctrl + 0x00 ) = TIKI_Tag_NumForName( tiki, draw->boneName );
-		Com_Memcpy( ctrl + 0x04, draw->boneAngles, sizeof( vec3_t ));
-		CL_NUI_EulerToQuat( draw->boneAngles, (float *)( ctrl + 0x10 ));
-		*(float *)( ctrl + 0x20 ) = 1.0f;
+		refEntityController_t *ctrl = &ent.controllers[0];
+		ctrl->tag = TIKI_Tag_NumForName( tiki, draw->boneName );
+		VectorCopy( draw->boneAngles, ctrl->angles );
+		CL_NUI_EulerToQuat( draw->boneAngles, ctrl->quat );
+		ctrl->weight = 1.0f;
 	}
 
 	Com_Memset( &rd, 0, sizeof( rd ));
@@ -540,7 +539,7 @@ static void CL_NUI_Model_Draw( const uiModelDraw_t *draw )
 		const uiLight_t *light = &draw->lights[i];
 		re.AddLightToScene( light->origin, light->intensity, light->color[0], light->color[1], light->color[2], 0 );
 	}
-	re.AddRefEntityToScene( (const refEntity_t *)ent );
+	re.AddRefEntityToScene( &ent );
 	re.RenderScene( &rd );
 	re.SetFull2DWindow(); /* the UI goes on drawing in 2D */
 }
