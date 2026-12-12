@@ -21,7 +21,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 // common.c -- misc functions used in client and server
 
-#include "../game/q_shared.h"
+#include "../qcommon/q_shared.h"
 #include "qcommon.h"
 #include <setjmp.h>
 #ifdef __linux__
@@ -1796,7 +1796,7 @@ qboolean Hunk_CheckMark( void )
 }
 
 void CL_ShutdownCGame( void );
-void CL_ShutdownUI( void );
+void CL_UI_HunkCleared( void );
 void SV_ShutdownGameProgs( void );
 
 /*
@@ -1811,7 +1811,7 @@ void Hunk_Clear( void )
 
 #ifndef DEDICATED
 	CL_ShutdownCGame();
-	CL_ShutdownUI();
+	CL_UI_HunkCleared();
 #endif
 	SV_ShutdownGameProgs();
 #ifndef DEDICATED
@@ -1831,7 +1831,6 @@ void Hunk_Clear( void )
 	hunk_temp = &hunk_high;
 
 	Com_Printf( "Hunk_Clear: reset the hunk ok\n" );
-	VM_Clear();
 #ifdef HUNK_DEBUG
 	hunkblocks = NULL;
 #endif
@@ -2782,7 +2781,6 @@ void Com_Init( char *commandLine )
 
 	Sys_Init();
 	Netchan_Init( Com_Milliseconds() & 0xffff ); // pick a port value that should be nice and random
-	VM_Init();
 	SV_Init();
 
 	com_dedicated->modified = qfalse;
@@ -2849,9 +2847,6 @@ Writes key bindings and archived cvars to config file if modified
 */
 void Com_WriteConfiguration( void )
 {
-#ifndef DEDICATED // bk001204
-	cvar_t *fs;
-#endif
 	// if we are quiting without fully initializing, make sure
 	// we don't write out anything
 	if( !com_fullyInitialized )
@@ -2869,15 +2864,7 @@ void Com_WriteConfiguration( void )
 
 	// bk001119 - tentative "not needed for dedicated"
 #ifndef DEDICATED
-	fs = Cvar_Get( "fs_game", "", CVAR_INIT | CVAR_SYSTEMINFO );
-	if( UI_usesUniqueCDKey() && fs && fs->string[0] != 0 )
-	{
-		Com_WriteCDKey( fs->string, &cl_cdkey[16] );
-	}
-	else
-	{
-		Com_WriteCDKey( "baseq3", cl_cdkey );
-	}
+	Com_WriteCDKey( "baseq3", cl_cdkey );
 #endif
 }
 

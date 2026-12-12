@@ -8,9 +8,6 @@
  * This header is plain C and does not include any engine header, so uilib
  * stays engine-agnostic: handles are ints, booleans are ints, colors are
  * float[4], and fonts are the renderer's opaque `struct fontheader_t`.
- *
- * Not to be confused with ../ui/ui_public.h, the Q3A `uivm` interface that is
- * still used when sv_fgame is 0.
  */
 #ifndef UILIB_UI_PUBLIC_H
 #define UILIB_UI_PUBLIC_H
@@ -28,7 +25,7 @@ typedef enum
 	UILIB_GAME_ALICE = 2
 } uilibGame_t;
 
-/* Menus for SetActiveMenu: same values as Q3A's UIMENU_*; the engine checks this. */
+/* Menus for SetActiveMenu: same values as the engine's UIMENU_*; it checks this. */
 #define UILIB_MENU_NONE   0
 #define UILIB_MENU_MAIN   1
 #define UILIB_MENU_INGAME 2

@@ -1288,10 +1288,6 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 		if( cls.keyCatchers & KEYCATCH_CGAME )
 		{
 			cls.keyCatchers &= ~KEYCATCH_CGAME;
-			if ( cgvm )
-			{
-				VM_Call( cgvm, CG_EVENT_HANDLING, CGAME_EVENT_NONE );
-			}
 			return;
 		}
 
@@ -1366,10 +1362,6 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 		{
 			CL_UI_KeyEvent( key, down );
 		}
-		else if( cls.keyCatchers & KEYCATCH_CGAME && cgvm )
-		{
-			VM_Call( cgvm, CG_KEY_EVENT, key, down );
-		}
 
 		return;
 	}
@@ -1391,10 +1383,7 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 	}
 	else if( cls.keyCatchers & KEYCATCH_CGAME )
 	{
-		if( cgvm )
-		{
-			VM_Call( cgvm, CG_KEY_EVENT, key, down );
-		}
+		// the tiki cgames take no key events
 	}
 	else if( cls.keyCatchers & KEYCATCH_MESSAGE )
 	{

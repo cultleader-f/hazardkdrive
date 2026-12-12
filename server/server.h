@@ -21,23 +21,20 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 // server.h
 
-#include "../game/q_shared.h"
+#include "../qcommon/q_shared.h"
 #include "../qcommon/qcommon.h"
-#include "../game/g_public.h"
-#include "../game/bg_public.h"
+#include "sv_fgame_public.h"
 
 // =============================================================================
 
-#define PERS_SCORE 0                                            // !!! MUST NOT CHANGE, SERVER AND
-// GAME BOTH REFERENCE !!!
+// g_gametype values, numbered alike in Q3 and the tiki games
+#define GT_FFA           0
+#define GT_SINGLE_PLAYER 2
 
 #define MAX_ENT_CLUSTERS 16
 
 typedef struct svEntity_s
 {
-	struct worldSector_s *worldSector;
-	struct svEntity_s    *nextEntityInWorldSector;
-
 	entityState_t baseline; // for delta compression of initial sighting
 	int numClusters;        // if -1, use headnode instead
 	int clusternums[MAX_ENT_CLUSTERS];
@@ -70,15 +67,13 @@ typedef struct
 	char *configstrings[MAX_CONFIGSTRINGS];
 	svEntity_t svEntities[MAX_GENTITIES];
 
-	char *entityParsePoint; // used during game VM init
-
-	// the game virtual machine will update these on init and changes
-	sharedEntity_t *gentities;
+	// the game dll will update these on init and changes (LocateGameData)
+	fgame_gentity_t *gentities;
 	int gentitySize;
 	int num_entities; // current number, <= MAX_GENTITIES
 
-	playerState_t *gameClients;
-	int gameClientSize; // will be > sizeof(playerState_t) due to game private data
+	fgame_playerState_t *gameClients;
+	int gameClientSize; // will be > sizeof(fgame_playerState_t) due to game private data
 
 	int restartTime;
 } server_t;
@@ -136,7 +131,7 @@ typedef struct client_s
 	int              lastMessageNum;                        // for delta compression
 	int              lastClientCommand;                     // reliable client message sequence
 	char             lastClientCommandString[MAX_STRING_CHARS];
-	sharedEntity_t   *gentity;                      // SV_GentityNum(clientnum)
+	fgame_gentity_t  *gentity;                      // SV_FGame_GentityNum(clientnum)
 	char             name[MAX_NAME_LENGTH];         // extracted from userinfo, high bits masked
 
 	// downloading
@@ -222,7 +217,6 @@ typedef struct
 
 extern serverStatic_t svs; // persistant server info across maps
 extern server_t sv;        // cleared each map
-extern vm_t     *gvm;      // game virtual machine
 
 #define MAX_MASTER_SERVERS 5
 
@@ -324,11 +318,6 @@ void SV_SendClientSnapshot( client_t *client );
 //
 // sv_game.c
 //
-int SV_NumForGentity( sharedEntity_t *ent );
-sharedEntity_t *SV_GentityNum( int num );
-playerState_t *SV_GameClientNum( int num );
-svEntity_t *SV_SvEntityForGentity( sharedEntity_t *gEnt );
-sharedEntity_t *SV_GEntityForSvEntity( svEntity_t *svEnt );
 void SV_InitGameProgs( void );
 void SV_ShutdownGameProgs( void );
 void SV_RestartGameProgs( void );
@@ -336,9 +325,10 @@ void SV_GameSendServerCommand( int clientNum, const char *text );
 qboolean SV_inPVS( const vec3_t p1, const vec3_t p2 );
 qboolean SV_inPVSIgnorePortals( const vec3_t p1, const vec3_t p2 );
 
-// sv_fgame.c (native GetGameApi bridge, enabled via sv_fgame 1)
+// sv_fgame.c (native GetGameApi bridge; sv_fgame 1 = FAKK2, 2 = Alice)
 qboolean SV_FGame_Active( void );
 qboolean SV_FGame_Enabled( void );
+fgame_gentity_t *SV_FGame_GentityNum( int num );
 void SV_FGame_InitProgs( void );
 void SV_FGame_ShutdownProgs( void );
 void SV_FGame_SpawnEntities( const char *mapname );
@@ -351,6 +341,8 @@ void SV_FGame_ClientThink( int clientNum, usercmd_t *cmd );
 void SV_FGame_RunFrame( int levelTime, int frameTime );
 qboolean SV_FGame_ConsoleCommand( void );
 void SV_FGame_GetPlayerState( int clientNum, playerState_t *out );
+void SV_FGame_SetClientPing( int clientNum, int ping );
+void SV_FGame_GetSnapshotOrigin( int clientNum, vec3_t out );
 void SV_FGame_GetEntityState( int entNum, entityState_t *out );
 int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNum, const vec3_t viewOrg );
 void SV_FGame_WritePersistant( const char *filename );
@@ -359,60 +351,6 @@ void SV_FGame_WriteLevel( const char *filename, qboolean autosave );
 void SV_FGame_SetPendingLoadLevel( const char *filename, int savedTime, const char *portalFile );
 qboolean SV_FGame_HasPendingLoadLevel( void );
 qboolean SV_FGame_ReadPendingLevel( void );
-
-// ============================================================
-//
-// high level object sorting to reduce interaction tests
-//
-
-void SV_ClearWorld( void );
-// called after the world model has been loaded, before linking any entities
-
-void SV_UnlinkEntity( sharedEntity_t *ent );
-// call before removing an entity, and before trying to move one,
-// so it doesn't clip against itself
-
-void SV_LinkEntity( sharedEntity_t *ent );
-// Needs to be called any time an entity changes origin, mins, maxs,
-// or solid.  Automatically unlinks if needed.
-// sets ent->v.absmin and ent->v.absmax
-// sets ent->leafnums[] for pvs determination even if the entity
-// is not solid
-
-
-clipHandle_t SV_ClipHandleForEntity( const sharedEntity_t *ent );
-
-
-void SV_SectorList_f( void );
-
-
-int SV_AreaEntities( const vec3_t mins, const vec3_t maxs, int *entityList, int maxcount );
-// fills in a table of entity numbers with entities that have bounding boxes
-// that intersect the given area.  It is possible for a non-axial bmodel
-// to be returned that doesn't actually intersect the area on an exact
-// test.
-// returns the number of pointers filled in
-// The world entity is never returned in this list.
-
-
-int SV_PointContents( const vec3_t p, int passEntityNum );
-// returns the CONTENTS_* value from the world and all entities at the given point.
-
-
-void SV_Trace( trace_t *results, const vec3_t start, vec3_t mins, vec3_t maxs, const vec3_t end, int passEntityNum, int contentmask, int capsule );
-// mins and maxs are relative
-
-// if the entire move stays in a solid volume, trace.allsolid will be set,
-// trace.startsolid will be set, and trace.fraction will be 0
-
-// if the starting point is in a solid, it will be allowed to move out
-// to an open area
-
-// passEntityNum is explicitly excluded from clipping checks (normally ENTITYNUM_NONE)
-
-
-void SV_ClipToEntity( trace_t *trace, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int entityNum, int contentmask, int capsule );
-// clip to a specific entity
 
 //
 // sv_net_chan.c

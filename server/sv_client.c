@@ -260,7 +260,7 @@ void SV_DirectConnect( netadr_t from )
 	int      i;
 	client_t *cl, *newcl;
 	client_t temp;
-	sharedEntity_t *ent;
+	fgame_gentity_t *ent;
 	int      clientNum;
 	int      version;
 	int      qport;
@@ -377,12 +377,6 @@ void SV_DirectConnect( netadr_t from )
 			Com_Printf( "%s:reconnect\n", NET_AdrToString( from ));
 			newcl = cl;
 
-			// this doesn't work because it nukes the players userinfo
-
-//			// disconnect the client from the game first so any flags the
-//			// player might have are dropped
-//			VM_Call( gvm, GAME_CLIENT_DISCONNECT, newcl - svs.clients );
-			//
 			goto gotnewcl;
 		}
 	}
@@ -463,7 +457,7 @@ gotnewcl:
 	// this is the only place a client_t is ever initialized
 	*newcl = temp;
 	clientNum = newcl - svs.clients;
-	ent = SV_GentityNum( clientNum );
+	ent = SV_FGame_GentityNum( clientNum );
 	newcl->gentity = ent;
 
 	// save the challenge
@@ -478,19 +472,7 @@ gotnewcl:
 	Q_strncpyz( newcl->userinfo, userinfo, sizeof( newcl->userinfo ));
 
 	// get the game a chance to reject this connection or modify the userinfo
-	if( SV_FGame_Active() )
-	{
-		denied = SV_FGame_ClientConnect( clientNum, qtrue );
-	}
-	else
-	{
-		denied = (char *)VM_Call( gvm, GAME_CLIENT_CONNECT, clientNum, qtrue, qfalse ); // firstTime = qtrue
-		if( denied )
-		{
-			// we can't just use VM_ArgPtr, because that is only valid inside a VM_Call
-			denied = VM_ExplicitArgPtr( gvm, (int)denied );
-		}
-	}
+	denied = SV_FGame_ClientConnect( clientNum, qtrue );
 	if( denied )
 	{
 		NET_OutOfBandPrint( NS_SERVER, from, "print\n%s\n", denied );
@@ -550,7 +532,7 @@ void SV_DropClient( client_t *drop, const char *reason )
 		return; // already dropped
 	}
 
-	if( !drop->gentity || !( drop->gentity->r.svFlags & SVF_BOT ))
+	if( drop->netchan.remoteAddress.type != NA_BOT )
 	{
 		// see if we already have a challenge for this ip
 		challenge = &svs.challenges[0];
@@ -582,10 +564,7 @@ void SV_DropClient( client_t *drop, const char *reason )
 
 	// call the prog function for removing a client
 	// this will remove the body, among other things
-	if( SV_FGame_Active() )
-		SV_FGame_ClientDisconnect( drop - svs.clients );
-	else
-		VM_Call( gvm, GAME_CLIENT_DISCONNECT, drop - svs.clients );
+	SV_FGame_ClientDisconnect( drop - svs.clients );
 
 	// add the disconnect command
 	SV_SendServerCommand( drop, "disconnect \"%s\"", reason );
@@ -698,15 +677,18 @@ SV_ClientEnterWorld
 void SV_ClientEnterWorld( client_t *client, usercmd_t *cmd )
 {
 	int clientNum;
-	sharedEntity_t *ent;
+	fgame_gentity_t *ent;
 
 	Com_DPrintf( "Going from CS_PRIMED to CS_ACTIVE for %s\n", client->name );
 	client->state = CS_ACTIVE;
 
 	// set up the entity for the client
 	clientNum = client - svs.clients;
-	ent = SV_GentityNum( clientNum );
-	ent->s.number = clientNum;
+	ent = SV_FGame_GentityNum( clientNum );
+	if( ent )
+	{
+		ent->s.number = clientNum;
+	}
 	client->gentity = ent;
 
 	client->deltaMessage = -1;
@@ -714,10 +696,7 @@ void SV_ClientEnterWorld( client_t *client, usercmd_t *cmd )
 	client->lastUsercmd = *cmd;
 
 	// call the game begin function
-	if( SV_FGame_Active() )
-		SV_FGame_ClientBegin( client - svs.clients );
-	else
-		VM_Call( gvm, GAME_CLIENT_BEGIN, client - svs.clients );
+	SV_FGame_ClientBegin( client - svs.clients );
 }
 
 /*
@@ -1349,10 +1328,7 @@ static void SV_UpdateUserinfo_f( client_t *cl )
 
 	SV_UserinfoChanged( cl );
 	// call prog code to allow overrides
-	if( SV_FGame_Active() )
-		SV_FGame_ClientUserinfoChanged( cl - svs.clients );
-	else
-		VM_Call( gvm, GAME_CLIENT_USERINFO_CHANGED, cl - svs.clients );
+	SV_FGame_ClientUserinfoChanged( cl - svs.clients );
 }
 
 typedef struct
@@ -1404,10 +1380,7 @@ void SV_ExecuteClientCommand( client_t *cl, const char *s, qboolean clientOK )
 		// pass unknown strings to the game
 		if( !u->name && sv.state == SS_GAME )
 		{
-			if( SV_FGame_Active() )
-				SV_FGame_ClientCommand( cl - svs.clients );
-			else
-				VM_Call( gvm, GAME_CLIENT_COMMAND, cl - svs.clients );
+			SV_FGame_ClientCommand( cl - svs.clients );
 		}
 	}
 	else if( !bProcessed )
@@ -1492,10 +1465,7 @@ void SV_ClientThink( client_t *cl, usercmd_t *cmd )
 		return; // may have been kicked during the last usercmd
 	}
 
-	if( SV_FGame_Active() )
-		SV_FGame_ClientThink( cl - svs.clients, cmd );
-	else
-		VM_Call( gvm, GAME_CLIENT_THINK, cl - svs.clients );
+	SV_FGame_ClientThink( cl - svs.clients, cmd );
 }
 
 /*

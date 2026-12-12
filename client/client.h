@@ -21,14 +21,47 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 // client.h -- primary header for client
 
-#include "../game/q_shared.h"
+#include "../qcommon/q_shared.h"
 #include "../qcommon/qcommon.h"
 #include "../renderer/tr_public.h"
-#include "../ui/ui_public.h"
 #include "keys.h"
 #include "snd_public.h"
-#include "../cgame/cg_public.h"
-#include "../game/bg_public.h"
+
+// allow a lot of command backups for very fast systems
+// multiple commands may be combined into a single packet, so this
+// needs to be larger than PACKET_BACKUP
+#define CMD_BACKUP 64
+#define CMD_MASK   ( CMD_BACKUP - 1 )
+
+#define MAX_ENTITIES_IN_SNAPSHOT 256
+
+// a snapshot as CL_GetSnapshot hands it to the cgame bridge
+typedef struct
+{
+	int  snapFlags;                    // SNAPFLAG_RATE_DELAYED, etc
+	int  ping;
+
+	int  serverTime;                   // server time the message is valid for (in msec)
+
+	byte areamask[MAX_MAP_AREA_BYTES]; // portalarea visibility bits
+
+	playerState_t ps;                  // complete information about the current player at this time
+
+	int numEntities;                                  // all of the entities that need to be presented
+	entityState_t entities[MAX_ENTITIES_IN_SNAPSHOT]; // at the time of this snapshot
+
+	int numServerCommands;             // text based server commands to execute when this
+	int serverCommandSequence;         // snapshot becomes current
+} snapshot_t;
+
+// the menus the client asks the UI for (CL_UI_SetActiveMenu)
+typedef enum
+{
+	UIMENU_NONE,
+	UIMENU_MAIN,
+	UIMENU_INGAME,
+	UIMENU_NEED_CD
+} uiMenuCommand_t;
 
 #define RETRANSMIT_TIMEOUT 3000         // time between connection packet retransmits
 
@@ -312,8 +345,6 @@ extern clientStatic_t cls;
 
 // =============================================================================
 
-extern vm_t *cgvm;     // interface to cgame dll or vm
-extern vm_t *uivm;     // interface to ui dll or vm
 extern refexport_t re; // interface to refresh .dll
 
 
@@ -522,20 +553,11 @@ void CL_FirstSnapshot( void );
 void CL_ShaderStateChanged( void );
 
 //
-// cl_ui.c
-//
-void CL_InitUI( void );
-void CL_ShutdownUI( void );
-int Key_GetCatcher( void );
-void Key_SetCatcher( int catcher );
-void LAN_LoadCachedServers();
-void LAN_SaveServersToCache();
-
-//
-// cl_fakk_ui.c (UI dispatcher: native uilib for Ritual games, else the uivm above)
+// cl_fakk_ui.c (UI dispatcher: the native uilib)
 //
 void CL_UI_Init( void );
 void CL_UI_Shutdown( void );
+void CL_UI_HunkCleared( void );
 qboolean CL_UI_Loaded( void );
 qboolean CL_UI_IsNative( void );
 qboolean CL_UI_IsFullscreen( void );

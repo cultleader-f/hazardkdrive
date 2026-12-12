@@ -24,7 +24,6 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 serverStatic_t svs;   // persistant server info
 server_t sv;          // local server
-vm_t     *gvm = NULL; // game virtual machine // bk001212 init
 
 cvar_t   *sv_fps;               // time rate for running non-clients
 cvar_t   *sv_timeout;           // seconds without any message
@@ -333,13 +332,12 @@ void SVC_Status( netadr_t from )
 	char     status[MAX_MSGLEN];
 	int      i;
 	client_t *cl;
-	playerState_t *ps;
 	int      statusLength;
 	int      playerLength;
 	char     infostring[MAX_INFO_STRING];
 
 	// ignore if we are in single player
-	if( Cvar_VariableValue( "g_gametype" ) == GT_SINGLE_PLAYER )
+	if( Cvar_VariableValue( "g_gametype" ) == 2 ) // Q3's GT_SINGLE_PLAYER
 	{
 		return;
 	}
@@ -368,9 +366,8 @@ void SVC_Status( netadr_t from )
 		cl = &svs.clients[i];
 		if( cl->state >= CS_CONNECTED )
 		{
-			ps = SV_GameClientNum( i );
 			Com_sprintf( player, sizeof( player ), "%i %i \"%s\"\n",
-				     ps->persistant[PERS_SCORE], cl->ping, cl->name );
+				     0, cl->ping, cl->name ); // the tiki games keep no score
 			playerLength = strlen( player );
 			if( statusLength + playerLength >= sizeof( status ))
 			{
@@ -688,7 +685,6 @@ void SV_CalcPings( void )
 	client_t *cl;
 	int total, count;
 	int delta;
-	playerState_t *ps;
 
 	for( i = 0; i < sv_maxclients->integer; i++ )
 	{
@@ -703,7 +699,7 @@ void SV_CalcPings( void )
 			cl->ping = 999;
 			continue;
 		}
-		if( cl->gentity->r.svFlags & SVF_BOT )
+		if( cl->netchan.remoteAddress.type == NA_BOT )
 		{
 			cl->ping = 0;
 			continue;
@@ -735,8 +731,7 @@ void SV_CalcPings( void )
 		}
 
 		// let the game dll know about the ping
-		ps = SV_GameClientNum( i );
-		ps->ping = cl->ping;
+		SV_FGame_SetClientPing( i, cl->ping );
 	}
 }
 
@@ -940,10 +935,7 @@ void SV_Frame( int msec )
 		svs.time += frameMsec;
 
 		// let everything in the world think and move
-		if( SV_FGame_Active() )
-			SV_FGame_RunFrame( svs.time, frameMsec );
-		else
-			VM_Call( gvm, GAME_RUN_FRAME, svs.time );
+		SV_FGame_RunFrame( svs.time, frameMsec );
 	}
 
 	if( com_speeds->integer )

@@ -23,7 +23,7 @@
 #include "ui_local.h"
 #include "ui_widget.h"
 #include "ui_script.h"
-#include "../ui/keycodes.h"
+#include "../qcommon/keycodes.h"
 
 #include <ctype.h>
 #include <stdlib.h>

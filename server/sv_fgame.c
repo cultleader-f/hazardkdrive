@@ -8,7 +8,7 @@ version 2 or later (see COPYING.txt).
 
 /*
  * sv_fgame.c -- Native GetGameApi (FAKK2 / Alice) server bridge.
- * Coexists with Q3A's VM_Create("qagame") path; enabled via `sv_fgame 1`.
+ * The only game the server runs: `sv_fgame 1` (FAKK2) or `sv_fgame 2` (Alice).
  */
 
 #ifdef _WIN32
@@ -134,6 +134,22 @@ static fgame_gentity_tail_t *FG_EntTail( fgame_gentity_t *ent )
 static const fgame_gentity_tail_t *FG_EntTailConst( const fgame_gentity_t *ent )
 {
 	return (const fgame_gentity_tail_t *)( (const byte *)ent + ( SV_FGame_IsAlice() ? ALICE_ENTITYSTATE_SIZE : FGAME_ENTITYSTATE_SIZE ) );
+}
+
+/* The client's player state: through its entity, else the LocateGameData array. */
+static fgame_playerState_t *FG_ClientPS( int clientNum )
+{
+	fgame_gentity_t *ent = SV_FGame_GentityNum( clientNum );
+
+	if ( ent && FG_EntTail( ent )->client )
+	{
+		return FG_EntTail( ent )->client;
+	}
+	if ( sv.gameClients && sv.gameClientSize > 0 && clientNum >= 0 && clientNum < sv_maxclients->integer )
+	{
+		return (fgame_playerState_t *)( (byte *)sv.gameClients + sv.gameClientSize * clientNum );
+	}
+	return NULL;
 }
 
 static int *FG_EntSolidPtr( fgame_gentity_t *ent )
@@ -894,11 +910,11 @@ static const char *FG_GameDir( void )
 static int FG_TikiHandle( int modelindex )
 {
 	const char *name;
-	if ( modelindex <= 0 || ( CS_MODELS + modelindex ) >= MAX_CONFIGSTRINGS )
+	if ( modelindex <= 0 || ( FGAME_CS_MODELS + modelindex ) >= MAX_CONFIGSTRINGS )
 	{
 		return -1;
 	}
-	name = sv.configstrings[CS_MODELS + modelindex];
+	name = sv.configstrings[FGAME_CS_MODELS + modelindex];
 	if ( !name || !name[0] || name[0] == '*' )
 	{
 		return -1;
@@ -1107,9 +1123,9 @@ static void FG_Alias_AddActorDialog( int m, const char *al, int a, int n, byte b
 
 static const char *FG_NameForNum( int modelindex )
 {
-	if ( modelindex > 0 && ( CS_MODELS + modelindex ) < MAX_CONFIGSTRINGS )
+	if ( modelindex > 0 && ( FGAME_CS_MODELS + modelindex ) < MAX_CONFIGSTRINGS )
 	{
-		return sv.configstrings[CS_MODELS + modelindex];
+		return sv.configstrings[FGAME_CS_MODELS + modelindex];
 	}
 	return "";
 }
@@ -1263,10 +1279,10 @@ static unsigned short FG_CalcCRC( const unsigned char *start, int count )
 static void FG_LocateGameData( fgame_gentity_t *gEnts, int numGEntities, int sizeofGEntity_t,
                                  fgame_playerState_t *clients, int sizeofGameClient )
 {
-	sv.gentities = (sharedEntity_t *)gEnts;
+	sv.gentities = gEnts;
 	sv.gentitySize = sizeofGEntity_t;
 	sv.num_entities = numGEntities;
-	sv.gameClients = (playerState_t *)clients;
+	sv.gameClients = clients;
 	sv.gameClientSize = sizeofGameClient;
 }
 
@@ -1604,7 +1620,7 @@ void SV_FGame_SpawnEntities( const char *mapname )
 	if ( s_fge && s_fge->SpawnEntities )
 	{
 		int i, numInline = CM_NumInlineModels();
-		/* Pre-register inline brush models "*1"..*(numInline-1) at CS_MODELS+1..N
+		/* Pre-register inline brush models "*1"..*(numInline-1) at FGAME_CS_MODELS+1..N
 		 * BEFORE SpawnEntities so that s->modelindex matches BOTH CM_InlineModel(i)
 		 * and cgs.model_draw[i], and .tik models start at index numInline. */
 		for ( i = 1; i < numInline && i < FGAME_MAX_MODELS; i++ )
@@ -1823,21 +1839,12 @@ qboolean SV_FGame_ReadPendingLevel( void )
 
 void SV_FGame_GetPlayerState( int clientNum, playerState_t *out )
 {
-	fgame_gentity_t *ent;
-	const fgame_playerState_t *fps = NULL;
+	const fgame_playerState_t *fps;
 	int i;
 
 	Com_Memset( out, 0, sizeof( *out ) );
 	out->clientNum = clientNum;
-	ent = SV_FGame_GentityNum( clientNum );
-	if ( ent && FG_EntTail( ent )->client )
-	{
-		fps = FG_EntTail( ent )->client;
-	}
-	else if ( sv.gameClients && sv.gameClientSize > 0 )
-	{
-		fps = (const fgame_playerState_t *)( (const byte *)sv.gameClients + sv.gameClientSize * clientNum );
-	}
+	fps = FG_ClientPS( clientNum );
 	if ( !fps )
 	{
 		return;
@@ -2111,6 +2118,18 @@ qboolean SV_FGame_GetSkyOrigin( vec3_t origin, vec3_t axis[3] )
 	return qfalse;
 }
 
+/* Tell the game the client's ping. The engine used to write it through
+ * the Q3 playerState_t layout, which lands on inventory_name_index[5]. */
+void SV_FGame_SetClientPing( int clientNum, int ping )
+{
+	fgame_playerState_t *fps = FG_ClientPS( clientNum );
+
+	if ( fps )
+	{
+		fps->ping = ping;
+	}
+}
+
 void SV_FGame_GetSnapshotOrigin( int clientNum, vec3_t out )
 {
 	fgame_gentity_t *ent = SV_FGame_GentityNum( clientNum );
@@ -2122,22 +2141,13 @@ void SV_FGame_GetSnapshotOrigin( int clientNum, vec3_t out )
 
 qboolean SV_FGame_CopyRawPlayerState( int clientNum, fgame_playerState_t *out )
 {
-	fgame_gentity_t *ent;
-	const fgame_playerState_t *fps = NULL;
+	const fgame_playerState_t *fps;
 
 	if ( !SV_FGame_Active() || !out )
 	{
 		return qfalse;
 	}
-	ent = SV_FGame_GentityNum( clientNum );
-	if ( ent && FG_EntTail( ent )->client )
-	{
-		fps = FG_EntTail( ent )->client;
-	}
-	else if ( sv.gameClients && sv.gameClientSize > 0 )
-	{
-		fps = (const fgame_playerState_t *)( (const byte *)sv.gameClients + sv.gameClientSize * clientNum );
-	}
+	fps = FG_ClientPS( clientNum );
 	if ( !fps )
 	{
 		return qfalse;

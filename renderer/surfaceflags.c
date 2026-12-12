@@ -8,8 +8,8 @@ version 2 or later (see COPYING.txt).
 
 #include <stdint.h>
 
-#include "../game/q_shared.h"
-#include "../game/surfaceflags.h"
+#include "../qcommon/q_shared.h"
+#include "../qcommon/surfaceflags.h"
 
 /* Same layout as the Quake 3 infoParm_t: 16 bytes per record. */
 typedef struct {

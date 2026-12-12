@@ -271,7 +271,6 @@ static void SV_MapRestart_f( void )
 	int      i;
 	client_t *client;
 	char     *denied;
-	qboolean isBot;
 	int      delay;
 
 	// make sure we aren't restarting twice in the same frame
@@ -303,7 +302,6 @@ static void SV_MapRestart_f( void )
 	if( delay && !Cvar_VariableValue( "g_doWarmup" ))
 	{
 		sv.restartTime = svs.time + delay * 1000;
-		SV_SetConfigstring( CS_WARMUP, va( "%i", sv.restartTime ));
 		return;
 	}
 
@@ -337,18 +335,12 @@ static void SV_MapRestart_f( void )
 	sv.restarting = qtrue;
 
 	SV_RestartGameProgs();
-	if( SV_FGame_Active() )
-	{
-		SV_FGame_SpawnEntities( sv_mapname->string );
-	}
+	SV_FGame_SpawnEntities( sv_mapname->string );
 
 	// run a few frames to allow everything to settle
 	for( i = 0; i < 3; i++ )
 	{
-		if( SV_FGame_Active() )
-			SV_FGame_RunFrame( svs.time, 100 );
-		else
-			VM_Call( gvm, GAME_RUN_FRAME, svs.time );
+		SV_FGame_RunFrame( svs.time, 100 );
 		svs.time += 100;
 	}
 
@@ -366,23 +358,11 @@ static void SV_MapRestart_f( void )
 			continue;
 		}
 
-		if( client->netchan.remoteAddress.type == NA_BOT )
-		{
-			isBot = qtrue;
-		}
-		else
-		{
-			isBot = qfalse;
-		}
-
 		// add the map_restart command
 		SV_AddServerCommand( client, "map_restart\n" );
 
 		// connect the client again, without the firstTime flag
-		if( SV_FGame_Active() )
-			denied = SV_FGame_ClientConnect( i, qfalse );
-		else
-			denied = VM_ExplicitArgPtr( gvm, VM_Call( gvm, GAME_CLIENT_CONNECT, i, qfalse, isBot ));
+		denied = SV_FGame_ClientConnect( i, qfalse );
 		if( denied )
 		{
 			// this generally shouldn't happen, because the client
@@ -398,10 +378,7 @@ static void SV_MapRestart_f( void )
 	}
 
 	// run another frame to allow things to look at all the players
-	if( SV_FGame_Active() )
-		SV_FGame_RunFrame( svs.time, 100 );
-	else
-		VM_Call( gvm, GAME_RUN_FRAME, svs.time );
+	SV_FGame_RunFrame( svs.time, 100 );
 	svs.time += 100;
 }
 
@@ -653,7 +630,6 @@ static void SV_Status_f( void )
 {
 	int i, j, l;
 	client_t      *cl;
-	playerState_t *ps;
 	const char    *s;
 	int ping;
 
@@ -673,8 +649,7 @@ static void SV_Status_f( void )
 		if( !cl->state )
 			continue;
 		Com_Printf( "%3i ", i );
-		ps = SV_GameClientNum( i );
-		Com_Printf( "%5i ", ps->persistant[PERS_SCORE] );
+		Com_Printf( "%5i ", 0 ); // the tiki games keep no score
 
 		if( cl->state == CS_CONNECTED )
 			Com_Printf( "CNCT " );
@@ -1064,7 +1039,6 @@ void SV_AddOperatorCommands( void )
 	Cmd_AddCommand( "systeminfo", SV_Systeminfo_f );
 	Cmd_AddCommand( "dumpuser", SV_DumpUser_f );
 	Cmd_AddCommand( "map_restart", SV_MapRestart_f );
-	Cmd_AddCommand( "sectorlist", SV_SectorList_f );
 	Cmd_AddCommand( "map", SV_Map_f );
 	Cmd_AddCommand( "gamemap", SV_Map_f );
 	Cmd_AddCommand( "savegame", SV_SaveGame_f );
@@ -1102,7 +1076,6 @@ void SV_RemoveOperatorCommands( void )
 	Cmd_RemoveCommand( "systeminfo" );
 	Cmd_RemoveCommand( "dumpuser" );
 	Cmd_RemoveCommand( "map_restart" );
-	Cmd_RemoveCommand( "sectorlist" );
 	Cmd_RemoveCommand( "say" );
 #endif
 }

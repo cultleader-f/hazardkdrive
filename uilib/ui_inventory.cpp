@@ -25,7 +25,7 @@
 #include "ui_widget.h"
 #include "ui_script.h"
 #include "ui_inventory.h"
-#include "../ui/keycodes.h"
+#include "../qcommon/keycodes.h"
 
 #include <math.h>
 #include <stdio.h>

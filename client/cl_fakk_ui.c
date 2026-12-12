@@ -1,15 +1,9 @@
 /*
  * cl_fakk_ui.c -- the client's UI dispatcher and the native uilib bridge
  *
- * Every place that used to call the Q3A `uivm` goes through the CL_UI_*
- * functions here. They pick one of two UIs when the UI starts:
- *
- *   - the native .urc UI (uilib, ../uilib/ui_public.h) when a Ritual game is
- *     running (sv_fgame or cl_fgame not 0) and cl_nativeui is 1;
- *   - otherwise the Q3A `uivm` loaded by cl_ui.c, unchanged.
- *
- * The choice is kept until the UI is shut down, so changing sv_fgame or
- * cl_nativeui takes effect at the next vid_restart.
+ * The client reaches the UI only through the CL_UI_* functions here. They
+ * run the native .urc UI (uilib, ../uilib/ui_public.h); a target game
+ * (sv_fgame or cl_fgame not 0) is required.
  */
 #include "client.h"
 #include "cl_cgame_fakk_public.h"
@@ -31,7 +25,6 @@ typedef char cl_ui_err_drop_matches[( UILIB_ERR_DROP == ERR_DROP ) ? 1 : -1];
 typedef char cl_ui_cvar_archive_matches[( UILIB_CVAR_ARCHIVE == CVAR_ARCHIVE ) ? 1 : -1];
 typedef char cl_ui_cvar_latch_matches[( UILIB_CVAR_LATCH == CVAR_LATCH ) ? 1 : -1];
 
-static cvar_t     *cl_nativeui;
 static uiexport_t *uie; /* non-NULL while the native UI is running */
 
 /*
@@ -680,33 +673,34 @@ Dispatcher
 
 void CL_UI_Init( void )
 {
-	if( !cl_nativeui )
+	if( !CL_FCGame_Enabled() )
 	{
-		cl_nativeui = Cvar_Get( "cl_nativeui", "1", 0 );
+		Com_Error( ERR_FATAL, "CL_UI_Init: no target game, set sv_fgame 1 (FAKK2) or 2 (Alice)" );
 	}
-
-	if( CL_FCGame_Enabled() && cl_nativeui->integer )
-	{
-		CL_NUI_Init();
-	}
-	else
-	{
-		CL_InitUI();
-	}
+	CL_NUI_Init();
 }
 
 void CL_UI_Shutdown( void )
 {
+	cls.keyCatchers &= ~KEYCATCH_UI;
+	cls.uiStarted = qfalse;
 	if( uie )
 	{
 		CL_NUI_Shutdown();
 	}
-	CL_ShutdownUI(); /* clears KEYCATCH_UI and uiStarted; frees uivm if loaded */
+}
+
+/* Hunk_Clear: the UI starts again at the next CL_StartHunkUsers. uilib keeps
+   nothing on the hunk, so it stays loaded. */
+void CL_UI_HunkCleared( void )
+{
+	cls.keyCatchers &= ~KEYCATCH_UI;
+	cls.uiStarted = qfalse;
 }
 
 qboolean CL_UI_Loaded( void )
 {
-	return ( uie || uivm ) ? qtrue : qfalse;
+	return uie ? qtrue : qfalse;
 }
 
 qboolean CL_UI_IsNative( void )
@@ -771,10 +765,6 @@ qboolean CL_UI_IsFullscreen( void )
 	{
 		return uie->IsFullscreen() ? qtrue : qfalse;
 	}
-	if( uivm )
-	{
-		return VM_Call( uivm, UI_IS_FULLSCREEN ) ? qtrue : qfalse;
-	}
 	return qfalse;
 }
 
@@ -782,7 +772,7 @@ void CL_UI_SetActiveMenu( uiMenuCommand_t menu )
 {
 	if( uie )
 	{
-		/* the CD-key, team and postgame menus are Q3A-only */
+		/* the CD-key menu is Q3A's */
 		if( menu == UIMENU_NONE || menu == UIMENU_MAIN || menu == UIMENU_INGAME )
 		{
 			/* the save thumbnail: the frame on screen is the game's, before the
@@ -793,11 +783,6 @@ void CL_UI_SetActiveMenu( uiMenuCommand_t menu )
 			}
 			uie->SetActiveMenu( menu );
 		}
-		return;
-	}
-	if( uivm )
-	{
-		VM_Call( uivm, UI_SET_ACTIVE_MENU, menu );
 	}
 }
 
@@ -806,15 +791,9 @@ void CL_UI_Refresh( int realtime )
 	if( uie )
 	{
 		uie->Refresh( realtime );
-		return;
-	}
-	if( uivm )
-	{
-		VM_Call( uivm, UI_REFRESH, realtime );
 	}
 }
 
-/* the native UI's in-game HUD (Alice's AliceHud); the uivm has none */
 /* the game's WidgetPrintf (Alice game import 106): to a named UI widget, or
    the console when uilib is not running */
 void CL_UI_WidgetPrint( const char *widget, const char *text )
@@ -827,6 +806,7 @@ void CL_UI_WidgetPrint( const char *widget, const char *text )
 	Com_Printf( "%s", text );
 }
 
+/* the native UI's in-game HUD (Alice's AliceHud) */
 void CL_UI_DrawHUD( int realtime )
 {
 	if( uie )
@@ -841,11 +821,6 @@ void CL_UI_DrawConnectScreen( qboolean overlay )
 	if( uie )
 	{
 		uie->DrawConnectScreen( overlay );
-		return;
-	}
-	if( uivm )
-	{
-		VM_Call( uivm, UI_DRAW_CONNECT_SCREEN, overlay );
 	}
 }
 
@@ -856,10 +831,6 @@ qboolean CL_UI_KeyEvent( int key, qboolean down )
 	if( uie )
 	{
 		return uie->KeyEvent( key, down ) ? qtrue : qfalse;
-	}
-	if( uivm )
-	{
-		VM_Call( uivm, UI_KEY_EVENT, key, down );
 	}
 	return qtrue;
 }
@@ -886,11 +857,6 @@ void CL_UI_CharEvent( int ch )
 	if( uie )
 	{
 		uie->CharEvent( ch );
-		return;
-	}
-	if( uivm )
-	{
-		VM_Call( uivm, UI_KEY_EVENT, ch | K_CHAR_FLAG, qtrue );
 	}
 }
 
@@ -899,10 +865,5 @@ void CL_UI_MouseEvent( int dx, int dy )
 	if( uie )
 	{
 		uie->MouseEvent( dx, dy );
-		return;
-	}
-	if( uivm )
-	{
-		VM_Call( uivm, UI_MOUSE_EVENT, dx, dy );
 	}
 }

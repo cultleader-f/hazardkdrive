@@ -7,7 +7,7 @@
  * server/sv_fgame.c (fgame_import_t), and client/cl_cgame_fakk.c (fcgame_import_t).
  */
 
-#include "../game/q_shared.h"
+#include "q_shared.h"
 #include "qfiles.h"
 
 #ifdef __cplusplus

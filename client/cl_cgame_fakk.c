@@ -8,7 +8,7 @@ version 2 or later (see COPYING.txt).
 
 /*
  * cl_cgame_fakk.c -- Native GetCGameAPI (FAKK2 / Alice) client bridge.
- * Coexists with Q3A's VM_Create("cgame") path; enabled when `sv_fgame 1` or `cl_fgame 1`.
+ * The only cgame the client runs: enabled when `sv_fgame` or `cl_fgame` is 1 (FAKK2) or 2 (Alice).
  */
 
 #ifdef _WIN32

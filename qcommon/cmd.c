@@ -21,7 +21,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 // cmd.c -- Quake script command processing module
 
-#include "../game/q_shared.h"
+#include "../qcommon/q_shared.h"
 #include "qcommon.h"
 
 #define MAX_CMD_BUFFER 16384
@@ -720,12 +720,6 @@ void Cmd_ExecuteString( const char *text )
 
 	// check server game commands
 	if( com_sv_running && com_sv_running->integer && SV_GameCommand())
-	{
-		return;
-	}
-
-	// check ui commands
-	if( com_cl_running && com_cl_running->integer && UI_GameCommand())
 	{
 		return;
 	}

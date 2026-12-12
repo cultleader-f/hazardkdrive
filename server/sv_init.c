@@ -66,12 +66,6 @@ void SV_SetConfigstring( int index, const char *val )
 			{
 				continue;
 			}
-			// do not always send server info to all clients
-			if( index == CS_SERVERINFO && client->gentity && ( client->gentity->r.svFlags & SVF_NOSERVERINFO ))
-			{
-				continue;
-			}
-
 			len = strlen( val );
 			if( len >= maxChunkSize )
 			{
@@ -175,41 +169,6 @@ void SV_GetUserinfo( int index, char *buffer, int bufferSize )
 		Com_Error( ERR_DROP, "SV_GetUserinfo: bad index %i\n", index );
 	}
 	Q_strncpyz( buffer, svs.clients[ index ].userinfo, bufferSize );
-}
-
-/*
-================
-SV_CreateBaseline
-
-Entity baselines are used to compress non-delta messages
-to the clients -- only the fields that differ from the
-baseline will be transmitted
-================
-*/
-void SV_CreateBaseline( void )
-{
-	sharedEntity_t *svent;
-	int entnum;
-
-	if( SV_FGame_Active() )
-	{
-		return;
-	}
-
-	for( entnum = 1; entnum < sv.num_entities; entnum++ )
-	{
-		svent = SV_GentityNum( entnum );
-		if( !svent->r.linked )
-		{
-			continue;
-		}
-		svent->s.number = entnum;
-
-		//
-		// take current state as baseline
-		//
-		sv.svEntities[entnum].baseline = svent->s;
-	}
 }
 
 /*
@@ -483,9 +442,6 @@ void SV_SpawnServer( char *server, qboolean killBots )
 	sv.checksumFeedServerId = sv.serverId;
 	Cvar_Set( "sv_serverid", va( "%i", sv.serverId ));
 
-	// clear physics interaction links
-	SV_ClearWorld();
-
 	// media configstring setting should be done during
 	// the loading stage, so connected clients don't have
 	// to load during actual gameplay
@@ -493,17 +449,13 @@ void SV_SpawnServer( char *server, qboolean killBots )
 
 	// load and spawn all other entities
 	SV_InitGameProgs();
-	if( SV_FGame_Active() )
-	{
-		SV_FGame_SpawnEntities( server );
-	}
+	SV_FGame_SpawnEntities( server );
 
 	// don't allow a map_restart if game is modified
 	sv_gametype->modified = qfalse;
 
-	if( SV_FGame_Active() && SV_FGame_HasPendingLoadLevel() )
+	if( SV_FGame_HasPendingLoadLevel() )
 	{
-		SV_ClearWorld();
 		SV_FGame_ReadPendingLevel();
 	}
 	else
@@ -511,16 +463,10 @@ void SV_SpawnServer( char *server, qboolean killBots )
 		// run a few frames to allow everything to settle
 		for( i = 0; i < 3; i++ )
 		{
-			if( SV_FGame_Active() )
-				SV_FGame_RunFrame( svs.time, 100 );
-			else
-				VM_Call( gvm, GAME_RUN_FRAME, svs.time );
+			SV_FGame_RunFrame( svs.time, 100 );
 			svs.time += 100;
 		}
 	}
-
-	// create a baseline for more efficient communications
-	SV_CreateBaseline();
 
 	for( i = 0; i < sv_maxclients->integer; i++ )
 	{
@@ -544,10 +490,7 @@ void SV_SpawnServer( char *server, qboolean killBots )
 			}
 
 			// connect the client again
-			if( SV_FGame_Active() )
-				denied = SV_FGame_ClientConnect( i, qfalse );
-			else
-				denied = VM_ExplicitArgPtr( gvm, VM_Call( gvm, GAME_CLIENT_CONNECT, i, qfalse, isBot )); // firstTime = qfalse
+			denied = SV_FGame_ClientConnect( i, qfalse );
 			if( denied )
 			{
 				// this generally shouldn't happen, because the client
@@ -565,31 +508,28 @@ void SV_SpawnServer( char *server, qboolean killBots )
 				else
 				{
 					client_t *client;
-					sharedEntity_t *ent;
+					fgame_gentity_t *ent;
 
 					client = &svs.clients[i];
 					client->state = CS_ACTIVE;
-					ent = SV_GentityNum( i );
-					ent->s.number = i;
+					ent = SV_FGame_GentityNum( i );
+					if( ent )
+					{
+						ent->s.number = i;
+					}
 					client->gentity = ent;
 
 					client->deltaMessage = -1;
 					client->nextSnapshotTime = svs.time; // generate a snapshot immediately
 
-					if( SV_FGame_Active() )
-						SV_FGame_ClientBegin( i );
-					else
-						VM_Call( gvm, GAME_CLIENT_BEGIN, i );
+					SV_FGame_ClientBegin( i );
 				}
 			}
 		}
 	}
 
 	// run another frame to allow things to look at all the players
-	if( SV_FGame_Active() )
-		SV_FGame_RunFrame( svs.time, 100 );
-	else
-		VM_Call( gvm, GAME_RUN_FRAME, svs.time );
+	SV_FGame_RunFrame( svs.time, 100 );
 	svs.time += 100;
 
 	if( sv_pure->integer )
@@ -652,8 +592,6 @@ SV_Init
 Only called at main exe startup, not for each game
 ===============
 */
-void SV_BotInitBotLib( void );
-
 void SV_Init( void )
 {
 	SV_AddOperatorCommands();

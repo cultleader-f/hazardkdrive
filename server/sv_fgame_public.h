@@ -11,11 +11,11 @@ version 2 or later (see COPYING.txt).
 
 /*
  * Standalone FAKK2 Game API (GAME_API_VERSION = 4) definitions.
- * Prefixed with fgame_ so they can coexist with Q3A's q_shared.h structs
- * until Q3A VM support is retired.
+ * Prefixed with fgame_ so they can coexist with q_shared.h's structs,
+ * which the network protocol still uses.
  */
 
-#include "../game/q_shared.h"
+#include "../qcommon/q_shared.h"
 
 #define FGAME_API_VERSION       4
 

@@ -11,11 +11,11 @@ version 2 or later (see COPYING.txt).
 
 /*
  * Standalone FAKK2 CGame API (CGAME_IMPORT_API_VERSION = 3) definitions.
- * Prefixed with fcgame_ so they can coexist with Q3A's cg_public.h / VM path.
+ * Prefixed with fcgame_ so they can coexist with the engine's q_shared.h structs.
  */
 
 #include "../server/sv_fgame_public.h"
-#include "../cgame/tr_types.h"
+#include "../qcommon/tr_types.h"
 
 #define FCGAME_IMPORT_API_VERSION  3
 #define FCGAME_MAX_SNAP_ENTITIES   256

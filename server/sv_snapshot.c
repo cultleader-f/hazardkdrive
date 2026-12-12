@@ -285,212 +285,12 @@ static int QDECL SV_QsortEntityNumbers( const void *a, const void *b )
 }
 
 /*
-===============
-SV_AddEntToSnapshot
-===============
-*/
-static void SV_AddEntToSnapshot( svEntity_t *svEnt, sharedEntity_t *gEnt, snapshotEntityNumbers_t *eNums )
-{
-	// if we have already added this entity to this snapshot, don't add again
-	if( svEnt->snapshotCounter == sv.snapshotCounter )
-	{
-		return;
-	}
-	svEnt->snapshotCounter = sv.snapshotCounter;
-
-	// if we are full, silently discard entities
-	if( eNums->numSnapshotEntities == MAX_SNAPSHOT_ENTITIES )
-	{
-		return;
-	}
-
-	eNums->snapshotEntities[ eNums->numSnapshotEntities ] = gEnt->s.number;
-	eNums->numSnapshotEntities++;
-}
-
-/*
-===============
-SV_AddEntitiesVisibleFromPoint
-===============
-*/
-static void SV_AddEntitiesVisibleFromPoint( vec3_t origin, clientSnapshot_t *frame, snapshotEntityNumbers_t *eNums, qboolean portal )
-{
-	int  e, i;
-	sharedEntity_t *ent;
-	svEntity_t *svEnt;
-	int  l;
-	int  clientarea, clientcluster;
-	int  leafnum;
-	int  c_fullsend;
-	byte *clientpvs;
-	byte *bitvector;
-
-	// during an error shutdown message we may need to transmit
-	// the shutdown message after the server has shutdown, so
-	// specfically check for it
-	if( !sv.state )
-	{
-		return;
-	}
-
-	leafnum = CM_PointLeafnum( origin );
-	clientarea = CM_LeafArea( leafnum );
-	clientcluster = CM_LeafCluster( leafnum );
-
-	// calculate the visible areas
-	frame->areabytes = CM_WriteAreaBits( frame->areabits, clientarea );
-
-	clientpvs = CM_ClusterPVS( clientcluster );
-
-	c_fullsend = 0;
-
-	for( e = 0; e < sv.num_entities; e++ )
-	{
-		ent = SV_GentityNum( e );
-
-		// never send entities that aren't linked in
-		if( !ent->r.linked )
-		{
-			continue;
-		}
-
-		if( ent->s.number != e )
-		{
-			Com_DPrintf( "FIXING ENT->S.NUMBER!!!\n" );
-			ent->s.number = e;
-		}
-
-		// entities can be flagged to explicitly not be sent to the client
-		if( ent->r.svFlags & SVF_NOCLIENT )
-		{
-			continue;
-		}
-
-		// entities can be flagged to be sent to only one client
-		if( ent->r.svFlags & SVF_SINGLECLIENT )
-		{
-			if( ent->r.singleClient != frame->ps.clientNum )
-			{
-				continue;
-			}
-		}
-		// entities can be flagged to be sent to everyone but one client
-		if( ent->r.svFlags & SVF_NOTSINGLECLIENT )
-		{
-			if( ent->r.singleClient == frame->ps.clientNum )
-			{
-				continue;
-			}
-		}
-		// entities can be flagged to be sent to a given mask of clients
-		if( ent->r.svFlags & SVF_CLIENTMASK )
-		{
-			if( frame->ps.clientNum >= 32 )
-				Com_Error( ERR_DROP, "SVF_CLIENTMASK: cientNum > 32\n" );
-			if( ~ent->r.singleClient & ( 1 << frame->ps.clientNum ))
-				continue;
-		}
-
-		svEnt = SV_SvEntityForGentity( ent );
-
-		// don't double add an entity through portals
-		if( svEnt->snapshotCounter == sv.snapshotCounter )
-		{
-			continue;
-		}
-
-		// broadcast entities are always sent
-		if( ent->r.svFlags & SVF_BROADCAST )
-		{
-			SV_AddEntToSnapshot( svEnt, ent, eNums );
-			continue;
-		}
-
-		// ignore if not touching a PV leaf
-		// check area
-		if( !CM_AreasConnected( clientarea, svEnt->areanum ))
-		{
-			// doors can legally straddle two areas, so
-			// we may need to check another one
-			if( !CM_AreasConnected( clientarea, svEnt->areanum2 ))
-			{
-				continue; // blocked by a door
-			}
-		}
-
-		bitvector = clientpvs;
-
-		// check individual leafs
-		if( !svEnt->numClusters )
-		{
-			continue;
-		}
-		l = 0;
-		for( i = 0; i < svEnt->numClusters; i++ )
-		{
-			l = svEnt->clusternums[i];
-			if( bitvector[l >> 3] & ( 1 << ( l & 7 )))
-			{
-				break;
-			}
-		}
-
-		// if we haven't found it to be visible,
-		// check overflow clusters that coudln't be stored
-		if( i == svEnt->numClusters )
-		{
-			if( svEnt->lastCluster )
-			{
-				for( ; l <= svEnt->lastCluster; l++ )
-				{
-					if( bitvector[l >> 3] & ( 1 << ( l & 7 )))
-					{
-						break;
-					}
-				}
-				if( l == svEnt->lastCluster )
-				{
-					continue; // not visible
-				}
-			}
-			else
-			{
-				continue;
-			}
-		}
-
-		// add it
-		SV_AddEntToSnapshot( svEnt, ent, eNums );
-
-		// if its a portal entity, add everything visible from its camera position
-		if( ent->r.svFlags & SVF_PORTAL )
-		{
-			if( ent->s.generic1 )
-			{
-				vec3_t dir;
-				VectorSubtract( ent->s.origin, origin, dir );
-				if( VectorLengthSquared( dir ) > (float) ent->s.generic1 * ent->s.generic1 )
-				{
-					continue;
-				}
-			}
-			SV_AddEntitiesVisibleFromPoint( ent->s.origin2, frame, eNums, qtrue );
-		}
-
-	}
-}
-
-/*
 =============
 SV_BuildClientSnapshot
 
 Decides which entities are going to be visible to the client, and
-copies off the playerstate and areabits.
-
-This properly handles multiple recursive portals, but the render
-currently doesn't.
-
-For viewing through other player's eyes, clent can be something other than client->gentity
+copies off the playerstate and areabits. The game dll picks the
+entities (SV_FGame_GatherSnapshotEntities).
 =============
 */
 static void SV_BuildClientSnapshot( client_t *client )
@@ -499,12 +299,10 @@ static void SV_BuildClientSnapshot( client_t *client )
 	clientSnapshot_t *frame;
 	snapshotEntityNumbers_t entityNumbers;
 	int              i;
-	sharedEntity_t   *ent;
-	entityState_t *state;
+	entityState_t    *state;
 	svEntity_t       *svEnt;
-	sharedEntity_t   *clent;
 	int              clientNum;
-	playerState_t    *ps;
+	int              leafnum, clientarea;
 
 	// bump the counter used to prevent double adding
 	sv.snapshotCounter++;
@@ -519,27 +317,13 @@ static void SV_BuildClientSnapshot( client_t *client )
 	// https://zerowing.idsoftware.com/bugzilla/show_bug.cgi?id=62
 	frame->num_entities = 0;
 
-	clent = client->gentity;
-	if( !clent || client->state == CS_ZOMBIE )
+	if( !client->gentity || client->state == CS_ZOMBIE )
 	{
 		return;
 	}
 
 	// grab the current playerState_t
-	if ( SV_FGame_Active() )
-	{
-		SV_FGame_GetPlayerState( client - svs.clients, &frame->ps );
-		ps = &frame->ps;
-	}
-	else if ( sv.gameClients )
-	{
-		ps = SV_GameClientNum( client - svs.clients );
-		frame->ps = *ps;
-	}
-	else
-	{
-		return;
-	}
+	SV_FGame_GetPlayerState( client - svs.clients, &frame->ps );
 
 	// never send client's own entity, because it can
 	// be regenerated from the playerstate
@@ -553,26 +337,16 @@ static void SV_BuildClientSnapshot( client_t *client )
 	svEnt->snapshotCounter = sv.snapshotCounter;
 
 	// find the client's viewpoint
-	VectorCopy( ps->origin, org );
-	org[2] += ps->viewheight;
+	VectorCopy( frame->ps.origin, org );
+	org[2] += frame->ps.viewheight;
+	SV_FGame_GetSnapshotOrigin( clientNum, org );
 
-	// add all the entities directly visible to the eye, which
-	// may include portal entities that merge other viewpoints
-	if ( SV_FGame_Active() )
-	{
-		extern void SV_FGame_GetSnapshotOrigin( int clientNum, vec3_t out );
-		int leafnum, clientarea;
-		SV_FGame_GetSnapshotOrigin( clientNum, org );
-		leafnum = CM_PointLeafnum( org );
-		clientarea = CM_LeafArea( leafnum );
-		frame->areabytes = CM_WriteAreaBits( frame->areabits, clientarea );
-		entityNumbers.numSnapshotEntities = SV_FGame_GatherSnapshotEntities(
-			entityNumbers.snapshotEntities, MAX_SNAPSHOT_ENTITIES, clientNum, org );
-	}
-	else
-	{
-		SV_AddEntitiesVisibleFromPoint( org, frame, &entityNumbers, qfalse );
-	}
+	// add all the entities visible from the viewpoint
+	leafnum = CM_PointLeafnum( org );
+	clientarea = CM_LeafArea( leafnum );
+	frame->areabytes = CM_WriteAreaBits( frame->areabits, clientarea );
+	entityNumbers.numSnapshotEntities = SV_FGame_GatherSnapshotEntities(
+		entityNumbers.snapshotEntities, MAX_SNAPSHOT_ENTITIES, clientNum, org );
 
 	// if there were portals visible, there may be out of order entities
 	// in the list which will need to be resorted for the delta compression
@@ -594,15 +368,7 @@ static void SV_BuildClientSnapshot( client_t *client )
 	for( i = 0; i < entityNumbers.numSnapshotEntities; i++ )
 	{
 		state = &svs.snapshotEntities[svs.nextSnapshotEntities % svs.numSnapshotEntities];
-		if ( SV_FGame_Active() )
-		{
-			SV_FGame_GetEntityState( entityNumbers.snapshotEntities[i], state );
-		}
-		else
-		{
-			ent = SV_GentityNum( entityNumbers.snapshotEntities[i] );
-			*state = ent->s;
-		}
+		SV_FGame_GetEntityState( entityNumbers.snapshotEntities[i], state );
 		svs.nextSnapshotEntities++;
 		// this should never hit, map should always be restarted first in SV_Frame
 		if( svs.nextSnapshotEntities >= 0x7FFFFFFE )
@@ -726,7 +492,7 @@ void SV_SendClientSnapshot( client_t *client )
 
 	// bots need to have their snapshots build, but
 	// the query them directly without needing to be sent
-	if( client->gentity && client->gentity->r.svFlags & SVF_BOT )
+	if( client->netchan.remoteAddress.type == NA_BOT )
 	{
 		return;
 	}

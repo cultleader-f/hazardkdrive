@@ -34,7 +34,7 @@
  */
 #include "ui_local.h"
 #include "ui_widget.h"
-#include "../ui/keycodes.h"
+#include "../qcommon/keycodes.h"
 
 #include <stdio.h>
 #include <stdlib.h>

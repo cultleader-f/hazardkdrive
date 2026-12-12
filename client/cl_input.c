@@ -625,10 +625,7 @@ void CL_MouseEvent( int dx, int dy, int time )
 	}
 	else if( cls.keyCatchers & KEYCATCH_CGAME )
 	{
-		if ( cgvm )
-		{
-			VM_Call( cgvm, CG_MOUSE_EVENT, dx, dy );
-		}
+		// the tiki cgames take no mouse events
 	}
 	else
 	{

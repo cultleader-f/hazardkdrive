@@ -43,7 +43,7 @@
       <Optimization>Disabled</Optimization>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <PreprocessorDefinitions>_WIN32;WIN32;_DEBUG;_WINDOWS;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(ProjectDir)qcommon;$(ProjectDir)client;$(ProjectDir)server;$(ProjectDir)game;$(ProjectDir)renderer;$(ProjectDir)win32;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)qcommon;$(ProjectDir)client;$(ProjectDir)server;$(ProjectDir)renderer;$(ProjectDir)win32;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DisableSpecificWarnings>4996;4244;4018;4101;4146;%(DisableSpecificWarnings)</DisableSpecificWarnings>
     </ClCompile>
     <Link>
@@ -58,7 +58,7 @@
       <Optimization>MaxSpeed</Optimization>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <PreprocessorDefinitions>_WIN32;WIN32;NDEBUG;_WINDOWS;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(ProjectDir)qcommon;$(ProjectDir)client;$(ProjectDir)server;$(ProjectDir)game;$(ProjectDir)renderer;$(ProjectDir)win32;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)qcommon;$(ProjectDir)client;$(ProjectDir)server;$(ProjectDir)renderer;$(ProjectDir)win32;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DisableSpecificWarnings>4996;4244;4018;4101;4146;%(DisableSpecificWarnings)</DisableSpecificWarnings>
     </ClCompile>
     <Link>
@@ -86,7 +86,6 @@
     <ClCompile Include="qcommon\msg.c" />
     <ClCompile Include="qcommon\net_chan.c" />
     <ClCompile Include="qcommon\unzip.c" />
-    <ClCompile Include="qcommon\vm.c" />
     <!-- client -->
     <ClCompile Include="client\cl_cgame.c" />
     <ClCompile Include="client\cl_cgame_fakk.c" />
@@ -98,7 +97,6 @@
     <ClCompile Include="client\cl_net_chan.c" />
     <ClCompile Include="client\cl_parse.c" />
     <ClCompile Include="client\cl_scrn.c" />
-    <ClCompile Include="client\cl_ui.c" />
     <ClCompile Include="client\cl_fakk_ui.c" />
     <ClCompile Include="client\snd_adpcm.c" />
     <ClCompile Include="client\snd_dma.c" />
@@ -114,10 +112,9 @@
     <ClCompile Include="server\sv_main.c" />
     <ClCompile Include="server\sv_net_chan.c" />
     <ClCompile Include="server\sv_snapshot.c" />
-    <ClCompile Include="server\sv_world.c" />
-    <!-- shared game math/utils -->
-    <ClCompile Include="game\q_math.c" />
-    <ClCompile Include="game\q_shared.c" />
+    <!-- shared math/utils -->
+    <ClCompile Include="qcommon\q_math.c" />
+    <ClCompile Include="qcommon\q_shared.c" />
     <!-- win32 (excluding win_gamma.c, win_glimp.c, win_qgl.c provided by RendererLib) -->
     <ClCompile Include="win32\win_input.c" />
     <ClCompile Include="win32\win_main.c" />
