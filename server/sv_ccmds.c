@@ -810,7 +810,7 @@ static void SV_SaveGame_f( void )
 	char slot[MAX_QPATH];
 	char metaPath[MAX_QPATH];
 	char levelPath[MAX_QPATH];
-	char metaText[256];
+	char metaText[MAX_STRING_CHARS + 256];
 	const char *mapname;
 
 	if ( !com_sv_running->integer || !SV_FGame_Active() )
@@ -869,12 +869,26 @@ static void SV_SaveGame_f( void )
 	{
 		// the third line, the date and time of the save, is for the load menu;
 		// the fourth is the difficulty, which loadgame sets back (Alice does
-		// not save it, so a loaded game goes on at the difficulty chosen last)
+		// not save it, so a loaded game goes on at the difficulty chosen last);
+		// the fifth and sixth are for FAKK2's load list, as the original's .ssv
+		// header has them (ref: 7c3e91a2): the level's name (configstring 2,
+		// worldspawn's message) and the time of the save in seconds
 		qtime_t now;
-		Com_RealTime( &now );
-		Com_sprintf( metaText, sizeof( metaText ), "%s\n%d\n%04d-%02d-%02d %02d:%02d\n%d\n", mapname, svs.time,
+		char levelName[MAX_STRING_CHARS];
+		int seconds = Com_RealTime( &now );
+		char *s;
+
+		SV_GetConfigstring( 2, levelName, sizeof( levelName ));
+		for ( s = levelName; *s; s++ )
+		{
+			if ( *s == '\n' || *s == '\r' )
+			{
+				*s = ' ';
+			}
+		}
+		Com_sprintf( metaText, sizeof( metaText ), "%s\n%d\n%04d-%02d-%02d %02d:%02d\n%d\n%s\n%d\n", mapname, svs.time,
 					 now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min,
-					 Cvar_VariableIntegerValue( "skill" ));
+					 Cvar_VariableIntegerValue( "skill" ), levelName, seconds );
 	}
 	Com_sprintf( metaPath, sizeof( metaPath ), "save/%s/meta.txt", slot );
 	Com_sprintf( levelPath, sizeof( levelPath ), "save/%s/level.sav", slot );

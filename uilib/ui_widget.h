@@ -69,6 +69,60 @@ struct UIKeyCommand
 struct fontheader_t;
 class UIMenu;
 
+// FAKK2's UIVertScroll (ref: 92262db6): the scrollbar down a box's right
+// edge, 16 wide, a 16-high arrow box at each end (marlett "5" and "6"), the
+// thumb grey with a black border, at least 6 high, sized to the visible part.
+// The arrows step an item, the track a page, the thumb drags; a held arrow or
+// track repeats. Not a widget: the box that owns it places it each frame and
+// passes it the mouse (MultiLineEdit, the FAKK2 load list)
+class UIVertScroll
+{
+public:
+	static constexpr float WIDTH = 16.0f;
+
+	// the bar's rect, the items and how many fit; the top is kept in range
+	void Place( const UIRect &rect, int numItems, int pageItems );
+	int  Top( void ) const { return m_top; }
+	void ScrollTo( int top );
+	int  PageItems( void ) const { return m_page; }
+	bool Scrolls( void ) const { return m_count > m_page; }
+	const UIRect &Rect( void ) const { return m_rect; }
+
+	void MousePressed( float x, float y ); // a press on the bar
+	void MouseDragged( float x, float y );
+	void MouseReleased( void ) { m_pressed = PRESS_NONE; }
+	bool Dragging( void ) const { return m_pressed == PRESS_THUMB; }
+
+	// the bar in the owner's colours; also repeats a held arrow or track
+	void Draw( const UIColor &bg, const UIColor &fg, float alpha );
+
+private:
+	enum
+	{
+		PRESS_NONE,
+		PRESS_UP,        // the arrows
+		PRESS_DOWN,
+		PRESS_PAGE_UP,   // the track above or below the thumb
+		PRESS_PAGE_DOWN,
+		PRESS_THUMB
+	};
+
+	void  Step( void );              // one step of the pressed arrow or track
+	float TrackHeight( void ) const; // between the arrows
+	UIRect ThumbRect( void ) const;
+	void  DrawArrow( float y, const char *glyph, bool pressed, const UIColor &bg, const UIColor &fg, float alpha );
+
+	UIRect m_rect;
+	int   m_count = 0;
+	int   m_page = 1;
+	int   m_top = 0;
+	int   m_pressed = PRESS_NONE;
+	int   m_nextRepeat = 0;        // realtime of the pressed part's next step
+	float m_dragOffset = 0.0f;     // the cursor below the thumb's top
+	fontheader_t *m_marlett = nullptr; // the arrows' symbol font
+	bool  m_marlettTried = false;
+};
+
 class UIWidget
 {
 public:
@@ -120,7 +174,7 @@ public:
 	bool KeyCommand( int key );   // runs a keycommand bound to key
 	void TriggerWait( void );     // starts the waitcommand timers
 	void RunWaitCommands( int now );
-	void OnMenuShown( int now );
+	virtual void OnMenuShown( int now );
 
 	const std::string &ClassName( void ) const { return m_className; }
 	const std::string &Name( void ) const { return m_name; }
@@ -581,78 +635,103 @@ public:
 	void MouseDragged( float x, float y ) override;
 	void MouseReleased( float x, float y, bool inside ) override;
 	bool KeyEvent( int key ) override;
-	bool CapturesMouse( void ) const override { return m_pressed == PRESS_THUMB; }
+	bool CapturesMouse( void ) const override { return m_scroll.Dragging(); }
 
 protected:
 	void Draw( float alpha ) override;
 
 private:
-	enum
-	{
-		PRESS_NONE,
-		PRESS_UP,        // the arrows
-		PRESS_DOWN,
-		PRESS_PAGE_UP,   // the track above or below the thumb
-		PRESS_PAGE_DOWN,
-		PRESS_THUMB
-	};
-
 	void  SetData( const std::string &data ); // the lines of a text
 	fontheader_t *Font( void ) const;
 	float LineHeight( void ) const;
 	int   PageLines( void ) const;   // the whole lines that fit
-	bool  Scrolls( void ) const;     // more lines than fit
-	void  ScrollTo( int top );
-	void  ScrollStep( void );        // one step of the pressed arrow or track
-	float TrackHeight( void ) const; // between the arrows
-	UIRect ThumbRect( void ) const;
-	void  DrawBox( const UIRect &rect, const UIColor &inside, float alpha );
-	void  DrawArrow( float y, const char *glyph, bool pressed, float alpha );
+	void  PlaceScroll( void );       // the bar on the right edge, for the lines
 
 	std::vector<std::string> m_lines;
 	std::string m_data;            // the text the lines came from
-	int   m_top = 0;               // the first line shown
-	int   m_pressed = PRESS_NONE;
-	int   m_nextRepeat = 0;        // realtime of the pressed part's next step
-	float m_dragOffset = 0.0f;     // the cursor below the thumb's top
+	UIVertScroll m_scroll;         // its top is the first line shown
 	bool  m_edit = true;           // "edit": we show text only either way
-	fontheader_t *m_marlett = nullptr; // the arrows' symbol font
-	bool  m_marlettTried = false;
 };
 
-// FakkLoadGameClass (Alice's UIFAKKLoadGameClass; ref: 2346a78c): an
-// invisible controller for ui/loadsave.urc. It lists the saves six to a page
-// and fills the menu's LoadSaveShotN, LoadButtonN, BigSaveShot, MapName,
-// DateTime and PageNum widgets; loadgame, savegame and removegame act on the
-// selected one (ui_loadsave.cpp)
+// FakkLoadGameClass, ui/loadsave.urc's save list (ui_loadsave.cpp). The two
+// games' classes share the name and nothing else:
+// - Alice's UIFAKKLoadGameClass (ref: 2346a78c) is an invisible controller.
+//   It lists the saves six to a page and fills the menu's LoadSaveShotN,
+//   LoadButtonN, BigSaveShot, MapName, DateTime and PageNum widgets.
+// - FAKK2's (ref: 7c3e91a2) is the list itself, a UIListCtrl: the columns
+//   Location, Elapsed Time and Date & Time, a row per save, the newest first,
+//   and the selected save's screenshot in the menu's LoadSaveShot.
+// loadgame, savegame and removegame act on the selected save in both.
 class UILoadGame : public UIWidget
 {
 public:
 	UILoadGame() : UIWidget( "FakkLoadGameClass" ) {}
 	bool Command( const std::string &keyword, const UIArgs &args ) override;
-	bool IsInteractive( void ) const override { return false; }
+	bool IsInteractive( void ) const override;
+	void OnMenuShown( int now ) override;
+	void MousePressed( float x, float y ) override;
+	void MouseDragged( float x, float y ) override;
+	void MouseReleased( float x, float y, bool inside ) override;
+	bool KeyEvent( int key ) override;
+	bool CapturesMouse( void ) const override { return m_scroll.Dragging() || m_sizeColumn >= 0; }
 
 protected:
-	void Draw( float alpha ) override { (void)alpha; }
+	void Draw( float alpha ) override;
 
 private:
 	struct Save
 	{
-		std::string name; // the save/ folder
+		std::string name;  // the save/ folder
 		std::string map;
-		std::string date; // meta.txt's third line, empty for older saves
-		std::string shot; // save/<name>/shot.tga, or empty
+		std::string date;  // meta.txt's third line, empty for older saves
+		std::string shot;  // save/<name>/shot.tga, or empty
+		std::string level; // the level's name, the fifth line; the map for older saves
+		int elapsed = 0;   // the server time of the save, in seconds
+		long long time = 0; // when it was saved: the sixth line, or the date
 	};
 
-	void Refresh( void );     // reads the save folder (ref: 10ab8880)
+	// Alice
+	void Refresh( bool quicksave = false ); // reads the save folder (ref: 10ab8880)
 	void SelectNewest( void ); // the last page and item (ref: a66dee75)
 	void Update( void );      // fills the menu's widgets (ref: b5df32a8)
 	int  Selected( void ) const; // index into m_saves, or -1
 	void SetWidget( const char *name, const char *keyword, const UIArgs &args );
 
+	// FAKK2's list
+	struct Column
+	{
+		const char *title;
+		float width;
+		bool numeric;
+		bool reverse;
+	};
+	bool IsList( void ) const;
+	bool ListCommand( const std::string &keyword, const UIArgs &args );
+	void RefreshList( void );        // reads the saves, newest first, the first selected
+	void SortList( int column );
+	void SelectRow( int row );       // 1-based, as in the original; shows its shot
+	void ShowRow( int row );         // scrolls it into view
+	void UpdateShot( void );         // the selected save's shot in LoadSaveShot
+	std::string CellText( const Save &save, int column ) const;
+	fontheader_t *ListFont( void ) const;
+	float RowHeight( void ) const;
+	float HeaderHeight( void ) const;
+	void PlaceScroll( void );
+	void InitColumns( void );
+
 	std::vector<Save> m_saves;
 	int m_page = 0;
 	int m_tab = 0; // 0..5 on the page
+
+	std::vector<Column> m_columns;
+	int   m_current = 0;       // the selected row, 1-based; 0 for none
+	int   m_sortColumn = 2;
+	int   m_sizeColumn = -1;   // the column whose right edge is dragged
+	float m_sizeLeft = 0.0f;   // that column's left edge
+	int   m_clickTime = 0;     // the last row click, for a double click
+	int   m_clickRow = 0;
+	float m_clickX = 0.0f, m_clickY = 0.0f;
+	UIVertScroll m_scroll;
 };
 
 // FakkBindList (Alice's UIFakkBindList; ref: 8fa05144): the

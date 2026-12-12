@@ -2687,7 +2687,10 @@ void CL_Init( void )
 
 
 	// userinfo
-	Cvar_Get( "name", "UnnamedPlayer", CVAR_USERINFO | CVAR_ARCHIVE );
+	// both originals had Q3's "UnnamedPlayer"; Alice's default.cfg sets
+	// "Player", FAKK2 names none: the heroine
+	Cvar_Get( "name", ( Cvar_VariableIntegerValue( "sv_fgame" ) == 2 || Cvar_VariableIntegerValue( "cl_fgame" ) == 2 )
+	          ? "Player" : "Julie", CVAR_USERINFO | CVAR_ARCHIVE );
 	Cvar_Get( "rate", "3000", CVAR_USERINFO | CVAR_ARCHIVE );
 	Cvar_Get( "snaps", "20", CVAR_USERINFO | CVAR_ARCHIVE );
 	Cvar_Get( "model", "sarge", CVAR_USERINFO | CVAR_ARCHIVE );

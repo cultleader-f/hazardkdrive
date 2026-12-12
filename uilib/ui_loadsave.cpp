@@ -1,27 +1,53 @@
 /*
- * ui_loadsave.cpp -- FakkLoadGameClass, the controller of ui/loadsave.urc
+ * ui_loadsave.cpp -- FakkLoadGameClass, ui/loadsave.urc's save list
  *
- * Alice's UIFAKKLoadGameClass (ref: 2346a78c) keeps a list of the
- * saves and shows them six to a page in widgets the menu file places:
- * LoadSaveShot1..6 (the thumbnails), LoadButton1..6 (lit for the selected
- * one), BigSaveShot, MapName, DateTime and PageNum. The menu's buttons send
- * it selecttab, nextpage, prevpage, loadgame, savegame and removegame.
+ * The two games' classes share the name and the commands loadgame, savegame
+ * and removegame, and nothing else.
+ *
+ * Alice's UIFAKKLoadGameClass (ref: 2346a78c) keeps a list of the saves and
+ * shows them six to a page in widgets the menu file places: LoadSaveShot1..6
+ * (the thumbnails), LoadButton1..6 (lit for the selected one), BigSaveShot,
+ * MapName, DateTime and PageNum. The menu's buttons send it selecttab,
+ * nextpage, prevpage, loadgame, savegame and removegame. quicksave is not
+ * listed (Alice skips it too).
+ *
+ * FAKK2's (ref: 7c3e91a2) is a UIListCtrl, the list itself: a header of the
+ * columns Location, Elapsed Time and Date & Time, a row per save, and the
+ * scrollbar (UIVertScroll). It reads the saves when the menu is shown, the
+ * newest first and selected; the selected save's screenshot goes to the
+ * menu's LoadSaveShot. A header click sorts by that column (Location A to Z,
+ * the others the largest first), a drag at a column's right edge sizes it, a
+ * double click loads. Every save is listed, quicksave too, as in FAKK2.
  *
  * engine keeps a save in a folder, save/<name>/ (meta.txt: map, server
- * time, date, difficulty; level.sav; portals.dat; shot.tga), where the originals
- * have save/<name>.ssv, .sav, .spv and .tga. quicksave is not listed (Alice
- * skips it too).
+ * time, date, difficulty, level name, the time of the save in seconds;
+ * level.sav; portals.dat; shot.tga), where the originals have
+ * save/<name>.ssv, .sav, .spv and .tga.
  */
 #include "ui_local.h"
 #include "ui_widget.h"
+#include "../qcommon/keycodes.h"
 
 #include <algorithm>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static const int SAVES_PER_PAGE = 6;
 static const char DEFAULT_SHOT[] = "ui/load/bigDefault.tga";
+
+// FAKK2's list
+static const char  NO_SAVES_SHOT[] = "textures/menu/no_saved_games.tga";
+static const int   DOUBLE_CLICK_TIME = 500;  // msec
+static const float DOUBLE_CLICK_MOVE = 2.0f; // how far the cursor may move between the clicks
+static const float SIZE_GRAB = 2.0f;         // a column's right edge, give or take
+static const float MAX_COLUMN_WIDTH = 600.0f;
+static const int   WHEEL_ROWS = 2;
+static const UIColor COLOR_HEADER = { 0.3f, 0.3f, 0.3f, 1.0f };
+static const UIColor COLOR_WHITE = { 1.0f, 1.0f, 1.0f, 1.0f };
+static const UIColor COLOR_BLACK = { 0.0f, 0.0f, 0.0f, 1.0f };
 
 // the lines of a meta.txt, without their line ends
 static std::vector<std::string> UI_ReadLines( const std::string &path )
@@ -56,8 +82,27 @@ static std::vector<std::string> UI_ReadLines( const std::string &path )
 	return lines;
 }
 
+// "YYYY-MM-DD HH:MM", meta.txt's date, in seconds; 0 if it is not one
+static long long UI_DateSeconds( const std::string &date )
+{
+	int year, month, day, hour, minute;
+	if ( sscanf( date.c_str(), "%d-%d-%d %d:%d", &year, &month, &day, &hour, &minute ) != 5 )
+	{
+		return 0;
+	}
+	struct tm t = {};
+	t.tm_year = year - 1900;
+	t.tm_mon = month - 1;
+	t.tm_mday = day;
+	t.tm_hour = hour;
+	t.tm_min = minute;
+	t.tm_isdst = -1;
+	time_t seconds = mktime( &t );
+	return seconds == (time_t)-1 ? 0 : (long long)seconds;
+}
+
 // every save folder with a meta.txt, oldest first (ref: 10ab8880)
-void UILoadGame::Refresh( void )
+void UILoadGame::Refresh( bool quicksave )
 {
 	m_saves.clear();
 
@@ -66,7 +111,7 @@ void UILoadGame::Refresh( void )
 	for ( int i = 0; i < count; i++ )
 	{
 		const char *name = folders[i];
-		if ( !name[0] || !strcmp( name, "." ) || !strcmp( name, ".." ) || !_stricmp( name, "quicksave" ) )
+		if ( !name[0] || !strcmp( name, "." ) || !strcmp( name, ".." ) || ( !quicksave && !_stricmp( name, "quicksave" ) ) )
 		{
 			continue;
 		}
@@ -82,6 +127,9 @@ void UILoadGame::Refresh( void )
 		save.name = name;
 		save.map = lines[0];
 		save.date = lines.size() > 2 ? lines[2] : "";
+		save.elapsed = lines.size() > 1 ? atoi( lines[1].c_str() ) / 1000 : 0;
+		save.level = lines.size() > 4 && !lines[4].empty() ? lines[4] : save.map;
+		save.time = lines.size() > 5 ? _atoi64( lines[5].c_str() ) : UI_DateSeconds( save.date );
 		if ( uii.FS_ReadFile( ( folder + "/shot.tga" ).c_str(), nullptr ) > 0 )
 		{
 			save.shot = folder + "/shot.tga";
@@ -180,6 +228,11 @@ bool UILoadGame::Command( const std::string &keyword, const UIArgs &args )
 {
 	const char *k = keyword.c_str();
 
+	if ( IsList() )
+	{
+		return ListCommand( keyword, args );
+	}
+
 	if ( !_stricmp( k, "resetpage" ) )
 	{
 		Refresh();
@@ -263,4 +316,460 @@ bool UILoadGame::Command( const std::string &keyword, const UIArgs &args )
 		return UIWidget::Command( keyword, args );
 	}
 	return true;
+}
+
+/*
+==============================================================================
+FAKK2's list (ref: 7c3e91a2)
+==============================================================================
+*/
+
+bool UILoadGame::IsList( void ) const
+{
+	return ui.game == UILIB_GAME_FAKK2;
+}
+
+bool UILoadGame::ListCommand( const std::string &keyword, const UIArgs &args )
+{
+	const char *k = keyword.c_str();
+	const Save *save = m_current > 0 && m_current <= (int)m_saves.size() ? &m_saves[m_current - 1] : nullptr;
+
+	if ( !_stricmp( k, "loadgame" ) )
+	{
+		// FAKK2 leaves the menus to the load; Q3 closes them as Alice does
+		if ( save )
+		{
+			std::string command = "loadgame " + save->name + "\n";
+			UI_ClearMenus();
+			UI_Execute( command );
+		}
+	}
+	else if ( !_stricmp( k, "savegame" ) )
+	{
+		// a new save, and the list read again with it; the menu stays
+		if ( uii.Client_IsActive() )
+		{
+			UI_Execute( "savegame\nwidgetcommand " + Name() + " reload\n" );
+		}
+	}
+	else if ( !_stricmp( k, "removegame" ) )
+	{
+		if ( save )
+		{
+			UI_Execute( "deletegame " + save->name + "\nwidgetcommand " + Name() + " reload\n" );
+		}
+	}
+	else if ( !_stricmp( k, "reload" ) )
+	{
+		RefreshList(); // uilib's own, once savegame or deletegame has run
+	}
+	else
+	{
+		return UIWidget::Command( keyword, args );
+	}
+	return true;
+}
+
+bool UILoadGame::IsInteractive( void ) const
+{
+	return IsList() ? !m_noInput : UIWidget::IsInteractive();
+}
+
+void UILoadGame::OnMenuShown( int now )
+{
+	UIWidget::OnMenuShown( now );
+	if ( IsList() )
+	{
+		RefreshList();
+	}
+}
+
+void UILoadGame::InitColumns( void )
+{
+	if ( !m_columns.empty() )
+	{
+		return;
+	}
+	float width = m_rect.w;
+	m_columns.push_back( { "Location", 0.4f * width, false, false } );
+	m_columns.push_back( { "Elapsed Time", 0.2f * width, true, true } );
+	m_columns.push_back( { "Date & Time", 0.4f * width, true, true } );
+}
+
+fontheader_t *UILoadGame::ListFont( void ) const
+{
+	return m_font ? m_font : UI_DefaultFont();
+}
+
+float UILoadGame::RowHeight( void ) const
+{
+	float height = UI_FontHeight( ListFont() ) * m_fontScale;
+	return height > 0.0f ? height : 12.0f;
+}
+
+float UILoadGame::HeaderHeight( void ) const
+{
+	return RowHeight() + 4.0f;
+}
+
+void UILoadGame::PlaceScroll( void )
+{
+	int page = (int)( ( m_rect.h - HeaderHeight() ) / RowHeight() );
+	m_scroll.Place( { m_rect.x + m_rect.w - UIVertScroll::WIDTH, m_rect.y, UIVertScroll::WIDTH, m_rect.h },
+	                (int)m_saves.size(), page );
+}
+
+void UILoadGame::RefreshList( void )
+{
+	InitColumns();
+	Refresh( true );
+	m_current = 0;
+	m_scroll.ScrollTo( 0 );
+	SortList( 2 ); // the newest first, as FAKK2 shows the list
+	SelectRow( 1 );
+}
+
+void UILoadGame::SortList( int column )
+{
+	if ( column < 0 || column >= (int)m_columns.size() )
+	{
+		return;
+	}
+	m_sortColumn = column;
+
+	std::string selected = m_current > 0 && m_current <= (int)m_saves.size() ? m_saves[m_current - 1].name : "";
+	const Column &c = m_columns[column];
+	auto value = [column]( const Save &save ) { return column == 1 ? (long long)save.elapsed : save.time; };
+
+	std::stable_sort( m_saves.begin(), m_saves.end(), [&]( const Save &a, const Save &b ) {
+		int order;
+		if ( c.numeric )
+		{
+			long long va = value( a ), vb = value( b );
+			order = va < vb ? -1 : va > vb ? 1 : 0;
+		}
+		else
+		{
+			order = _stricmp( a.level.c_str(), b.level.c_str() );
+		}
+		return c.reverse ? order > 0 : order < 0;
+	} );
+
+	// the same save stays selected
+	for ( int i = 0; i < (int)m_saves.size(); i++ )
+	{
+		if ( m_saves[i].name == selected )
+		{
+			m_current = i + 1;
+			ShowRow( m_current );
+		}
+	}
+}
+
+void UILoadGame::SelectRow( int row )
+{
+	int count = (int)m_saves.size();
+	if ( count == 0 )
+	{
+		m_current = 0;
+	}
+	else
+	{
+		m_current = row < 1 ? 1 : row > count ? count : row;
+		ShowRow( m_current );
+	}
+	UpdateShot();
+}
+
+void UILoadGame::ShowRow( int row )
+{
+	PlaceScroll();
+	int index = row - 1;
+	int top = m_scroll.Top();
+	int page = m_scroll.PageItems();
+	if ( index < top )
+	{
+		m_scroll.ScrollTo( index );
+	}
+	else if ( index >= top + page )
+	{
+		m_scroll.ScrollTo( index - page + 1 );
+	}
+}
+
+void UILoadGame::UpdateShot( void )
+{
+	if ( !m_menu )
+	{
+		return;
+	}
+	if ( UIWidget *widget = m_menu->FindWidget( "LoadSaveShot" ) )
+	{
+		const Save *save = m_current > 0 && m_current <= (int)m_saves.size() ? &m_saves[m_current - 1] : nullptr;
+		widget->SetStaticImage( save && !save->shot.empty() ? save->shot : NO_SAVES_SHOT );
+	}
+}
+
+std::string UILoadGame::CellText( const Save &save, int column ) const
+{
+	char text[64];
+
+	switch ( column )
+	{
+	case 0:
+		return save.level;
+	case 1:
+		snprintf( text, sizeof( text ), "%d:%02d:%02d", save.elapsed / 3600, save.elapsed / 60 % 60, save.elapsed % 60 );
+		return text;
+	case 2:
+	{
+		// ctime's form, as FAKK2 shows it, without the line end
+		struct tm t;
+		time_t seconds = (time_t)save.time;
+		if ( save.time <= 0 || localtime_s( &t, &seconds ) != 0 || asctime_s( text, sizeof( text ), &t ) != 0 )
+		{
+			return "";
+		}
+		std::string date = text;
+		while ( !date.empty() && ( date.back() == '\n' || date.back() == '\r' ) )
+		{
+			date.pop_back();
+		}
+		return date;
+	}
+	default:
+		return "";
+	}
+}
+
+void UILoadGame::MousePressed( float x, float y )
+{
+	if ( !IsList() )
+	{
+		UIWidget::MousePressed( x, y );
+		return;
+	}
+
+	InitColumns();
+	PlaceScroll();
+	if ( x >= m_scroll.Rect().x )
+	{
+		m_scroll.MousePressed( x, y );
+		return;
+	}
+
+	float header = HeaderHeight();
+	if ( y < m_rect.y + header )
+	{
+		// a column's right edge sizes it, the rest of the title sorts by it
+		float left = m_rect.x;
+		for ( int i = 0; i < (int)m_columns.size(); i++ )
+		{
+			float right = left + m_columns[i].width;
+			if ( fabsf( x - right ) <= SIZE_GRAB )
+			{
+				m_sizeColumn = i;
+				m_sizeLeft = left;
+				return;
+			}
+			left = right;
+		}
+		left = m_rect.x;
+		for ( int i = 0; i < (int)m_columns.size(); i++ )
+		{
+			float right = left + m_columns[i].width;
+			if ( x >= left && x < right )
+			{
+				SortList( i );
+				return;
+			}
+			left = right;
+		}
+		return;
+	}
+
+	int count = (int)m_saves.size();
+	if ( count == 0 )
+	{
+		return;
+	}
+	int row = m_scroll.Top() + 1 + (int)( ( y - m_rect.y - header ) / RowHeight() );
+	if ( row > count )
+	{
+		row = count;
+	}
+
+	bool doubleClick = row == m_clickRow && ui.realtime - m_clickTime <= DOUBLE_CLICK_TIME
+	                   && fabsf( x - m_clickX ) <= DOUBLE_CLICK_MOVE && fabsf( y - m_clickY ) <= DOUBLE_CLICK_MOVE;
+	SelectRow( row );
+	if ( doubleClick )
+	{
+		// after the press is done with: the load closes the menus
+		m_clickRow = 0;
+		UI_Execute( "widgetcommand " + Name() + " loadgame\n" );
+		return;
+	}
+	m_clickTime = ui.realtime;
+	m_clickRow = row;
+	m_clickX = x;
+	m_clickY = y;
+}
+
+void UILoadGame::MouseDragged( float x, float y )
+{
+	if ( m_sizeColumn >= 0 && m_sizeColumn < (int)m_columns.size() )
+	{
+		float width = x - m_sizeLeft;
+		m_columns[m_sizeColumn].width = width < 0.0f ? 0.0f : width > MAX_COLUMN_WIDTH ? MAX_COLUMN_WIDTH : width;
+		return;
+	}
+	m_scroll.MouseDragged( x, y );
+}
+
+void UILoadGame::MouseReleased( float x, float y, bool inside )
+{
+	if ( !IsList() )
+	{
+		UIWidget::MouseReleased( x, y, inside );
+		return;
+	}
+	m_sizeColumn = -1;
+	m_scroll.MouseReleased(); // no stuffcommand: the list is not a button
+}
+
+bool UILoadGame::KeyEvent( int key )
+{
+	if ( !IsList() )
+	{
+		return UIWidget::KeyEvent( key );
+	}
+
+	PlaceScroll();
+	int top = m_scroll.Top();
+	int page = m_scroll.PageItems();
+	int row = m_current;
+
+	switch ( key )
+	{
+	case K_UPARROW:
+	case K_KP_UPARROW:
+	case K_LEFTARROW:
+	case K_KP_LEFTARROW:
+		row--;
+		break;
+	case K_DOWNARROW:
+	case K_KP_DOWNARROW:
+	case K_RIGHTARROW:
+	case K_KP_RIGHTARROW:
+		row++;
+		break;
+	case K_PGDN:
+	case K_KP_PGDN:
+		// to the last row in view, then a page on
+		row = row != top + page ? top + page : row + page;
+		break;
+	case K_PGUP:
+	case K_KP_PGUP:
+		row = row != top + 1 ? top + 1 : row - page;
+		break;
+	case K_HOME:
+	case K_KP_HOME:
+		row = 1;
+		break;
+	case K_END:
+	case K_KP_END:
+		row = (int)m_saves.size();
+		break;
+	case K_MWHEELUP:
+		m_scroll.ScrollTo( top - WHEEL_ROWS );
+		return true;
+	case K_MWHEELDOWN:
+		m_scroll.ScrollTo( top + WHEEL_ROWS );
+		return true;
+	default:
+		return false;
+	}
+	if ( !m_saves.empty() )
+	{
+		SelectRow( row );
+	}
+	return true;
+}
+
+void UILoadGame::Draw( float alpha )
+{
+	if ( !IsList() )
+	{
+		UIWidget::Draw( alpha );
+		return;
+	}
+
+	InitColumns();
+	PlaceScroll();
+
+	fontheader_t *font = ListFont();
+	float rowHeight = RowHeight();
+	float header = HeaderHeight();
+	float right = m_rect.x + m_rect.w - UIVertScroll::WIDTH; // the columns end under the scrollbar
+	UIRect list = { m_rect.x, m_rect.y, right - m_rect.x, m_rect.h };
+
+	// a cell's text, clipped to the cell
+	auto cellText = [&]( const char *text, float left, float width, float y, float height, float textX, float textY,
+	                     const UIColor &color, float textAlpha ) {
+		float w = left + width < right ? width : right - left;
+		if ( w <= 0.0f || !text[0] )
+		{
+			return;
+		}
+		UI_ClipToRect( { left, y, w, height } );
+		UI_DrawString( font, text, textX, textY, m_fontScale, 0.0f, 0.0f, 0.0f, color, textAlpha );
+		UI_ClipToRect( list );
+	};
+
+	UI_ClipToRect( list );
+
+	// the header: a grey box with a white border per column, and one to the end
+	auto headerBox = [&]( float left, float width ) {
+		UI_FillRect( { left, m_rect.y, width, header }, COLOR_WHITE, alpha );
+		UI_FillRect( { left + 1.0f, m_rect.y + 1.0f, width - 2.0f, header - 2.0f }, COLOR_HEADER, alpha );
+	};
+	float left = m_rect.x;
+	for ( const Column &c : m_columns )
+	{
+		headerBox( left, c.width );
+		cellText( c.title, left, c.width, m_rect.y, header, left + 2.0f, m_rect.y + 2.0f, COLOR_WHITE, alpha );
+		left += c.width;
+	}
+	if ( left < right )
+	{
+		headerBox( left, right - left );
+	}
+
+	// the rows; the selected one black on white
+	float y = m_rect.y + header;
+	for ( int i = m_scroll.Top(); i < (int)m_saves.size() && y < m_rect.y + m_rect.h; i++, y += rowHeight )
+	{
+		bool selected = i + 1 == m_current;
+		const UIColor &bg = selected ? COLOR_WHITE : m_bgColor;
+		const UIColor &fg = selected ? COLOR_BLACK : m_fgColor;
+		float bgAlpha = bg.a * alpha;
+		float fgAlpha = fg.a * alpha;
+
+		left = m_rect.x;
+		for ( int column = 0; column < (int)m_columns.size(); column++ )
+		{
+			float width = m_columns[column].width;
+			UI_FillRect( { left, y, width, rowHeight }, bg, bgAlpha );
+			std::string text = CellText( m_saves[i], column );
+			cellText( text.c_str(), left, width, y, rowHeight, left, y, fg, fgAlpha );
+			left += width;
+		}
+		if ( left < right )
+		{
+			UI_FillRect( { left, y, right - left, rowHeight }, bg, bgAlpha );
+		}
+	}
+	UI_ClipToVirtualScreen( true );
+
+	m_scroll.Draw( m_bgColor, m_fgColor, alpha );
 }
