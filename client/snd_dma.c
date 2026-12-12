@@ -92,6 +92,51 @@ cvar_t                *s_musicVolume;
 cvar_t                *s_separation;
 cvar_t                *s_doppler;
 
+/*
+ * FAKK2's options menus set two sound cvars that this mixer has no use
+ * for yet:
+ *   s_milesdriver   software, eax, eax2 or a3d (the Miles provider the
+ *                   original game picked);
+ *   s_speaker_type  0 normal, 1 headphones, 3 surround, 4 quad.
+ * Both are kept so the menus show a value and so a later output path can
+ * honour them. Until then only software and normal are supported: any other
+ * value prints a notice and is set back (see S_CheckOutputCvars).
+ *
+ * Future work, an OpenAL output path (like ioquake3's snd_openal.c, using
+ * OpenAL Soft):
+ *   - room reverb: the game sends a room type (one of the 26 EAX
+ *     environments listed in s_reverbNames) and a level through
+ *     S_SetReverb whenever the player enters a reverb trigger; 25 of the
+ *     shipped levels place them. OpenAL Soft's EFX presets
+ *     (EFX_REVERB_PRESET_GENERIC ... _PSYCHOTIC, efx-presets.h) cover the same
+ *     26 environments under the same names, so the type maps straight onto a
+ *     preset and the level onto the effect slot's gain. That is what
+ *     s_milesdriver eax/eax2 would select.
+ *   - headphones: OpenAL Soft's HRTF gives 3D sound on headphones, which is
+ *     what A3D did; s_speaker_type 1 (and s_milesdriver a3d) would turn it on.
+ *     Surround and quad map onto OpenAL Soft's multichannel output.
+ * EAX/A3D emulator DLLs (ALchemy, DSOAL, A3D-Live!) cannot help this mixer:
+ * they translate DirectSound3D calls, and the mixer only ever hands Windows
+ * one finished stereo stream.
+ */
+cvar_t                *s_milesdriver;
+cvar_t                *s_speaker_type;
+
+static const char *s_reverbNames[] =
+{
+	"generic", "paddedcell", "room", "bathroom", "livingroom", "stoneroom",
+	"auditorium", "concerthall", "cave", "arena", "hangar", "carpetedhallway",
+	"hallway", "stonecorridor", "alley", "forest", "city", "mountains",
+	"quarry", "plain", "parkinglot", "sewerpipe", "underwater", "drugged",
+	"dizzy", "psychotic"
+};
+#define NUM_REVERB_TYPES ( sizeof( s_reverbNames ) / sizeof( s_reverbNames[0] ))
+
+// the current room reverb sent by the game; not applied yet (see above).
+// -1 until the first snapshot sets it.
+static int   s_reverbType = -1;
+static float s_reverbLevel = -1.0f;
+
 static loopSound_t    loopSounds[MAX_GENTITIES];
 static channel_t      *freelist = NULL;
 
@@ -159,6 +204,10 @@ void S_Init( void )
 	s_mixPreStep = Cvar_Get( "s_mixPreStep", "0.05", CVAR_ARCHIVE );
 	s_show = Cvar_Get( "s_show", "0", CVAR_CHEAT );
 	s_testsound = Cvar_Get( "s_testsound", "0", CVAR_CHEAT );
+	s_milesdriver = Cvar_Get( "s_milesdriver", "software", CVAR_ARCHIVE );
+	s_speaker_type = Cvar_Get( "s_speaker_type", "0", CVAR_ARCHIVE );
+	s_milesdriver->modified = qtrue;	// check archived values once
+	s_speaker_type->modified = qtrue;
 
 	cv = Cvar_Get( "s_initsound", "1", 0 );
 	if( !cv->integer )
@@ -1471,11 +1520,68 @@ S_Update
 Called once each time through the main loop
 ============
 */
+/*
+=================
+S_CheckOutputCvars
+
+Sets s_milesdriver and s_speaker_type back to the only output this mixer
+has, with a notice, when a menu or the console picks another one.
+=================
+*/
+static void S_CheckOutputCvars( void )
+{
+	if( s_milesdriver && s_milesdriver->modified )
+	{
+		s_milesdriver->modified = qfalse;
+		if( Q_stricmp( s_milesdriver->string, "software" ))
+		{
+			Com_Printf( "Sound driver \"%s\" is not supported yet, using software.\n",
+			            s_milesdriver->string );
+			Cvar_Set( "s_milesdriver", "software" );
+			s_milesdriver->modified = qfalse;
+		}
+	}
+
+	if( s_speaker_type && s_speaker_type->modified )
+	{
+		s_speaker_type->modified = qfalse;
+		if( s_speaker_type->integer != 0 || s_speaker_type->string[0] != '0' )
+		{
+			Com_Printf( "Speaker type \"%s\" is not supported yet, using normal.\n",
+			            s_speaker_type->string );
+			Cvar_Set( "s_speaker_type", "0" );
+			s_speaker_type->modified = qfalse;
+		}
+	}
+}
+
+/*
+=================
+S_SetReverb
+
+The game's room reverb: an EAX environment index and a level from 0 to 1.
+Only recorded for now; see the note at s_milesdriver.
+=================
+*/
+void S_SetReverb( int reverb_type, float reverb_level )
+{
+	if( reverb_type == s_reverbType && reverb_level == s_reverbLevel )
+		return;
+
+	s_reverbType = reverb_type;
+	s_reverbLevel = reverb_level;
+	Com_DPrintf( "reverb: %s at level %.2f (not applied)\n",
+	             ( reverb_type >= 0 && reverb_type < (int)NUM_REVERB_TYPES )
+	             ? s_reverbNames[reverb_type] : "unknown", reverb_level );
+}
+
 void S_Update( void )
 {
 	int i;
 	int total;
 	channel_t *ch;
+
+	S_CheckOutputCvars();
 
 	if( !s_soundStarted || s_soundMuted )
 	{

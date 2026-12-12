@@ -726,6 +726,23 @@ std::string UIWidget::DisplayText( void ) const
 		return m_title;
 	}
 
+	// FAKK2's options menu names ui_newvidmode's values with its own mode
+	// numbers; we number the modes from the display, so the field shows
+	// r_mode's resolution, a change waiting for the restart included, as its
+	// pulldown lists them (ref: c204bcd6)
+	if ( ui.game == UILIB_GAME_FAKK2 && !_stricmp( m_linkCvar.c_str(), "ui_newvidmode" ) )
+	{
+		int width, height;
+		int mode = atoi( UI_CvarValue( "r_mode" ).c_str() );
+		if ( uii.Vid_GetModeInfo( mode, &width, &height ) )
+		{
+			// r_mode -1 is r_customwidth x r_customheight
+			char text[48];
+			snprintf( text, sizeof( text ), mode < 0 ? "%d x %d (custom)" : "%d x %d", width, height );
+			return text;
+		}
+	}
+
 	std::string value = UI_CvarValue( m_linkCvar );
 
 	for ( const auto &link : m_linkStrings )
@@ -1099,6 +1116,13 @@ void UIMenu::DrawChildren( float alpha )
 	{
 		widget->Display( alpha );
 	}
+	for ( auto &widget : m_widgets )
+	{
+		if ( widget->IsShown() )
+		{
+			widget->DrawOverlay();
+		}
+	}
 }
 
 void UIMenu::LocalCursor( float *x, float *y )
@@ -1145,6 +1169,10 @@ void UIMenu::MouseMoved( float x, float y )
 	if ( m_mouseDown && m_pressed )
 	{
 		m_pressed->MouseDragged( x, y );
+		if ( m_pressed->CapturesMouse() )
+		{
+			return;
+		}
 	}
 
 	if ( SelectedCapturesKeys() )
@@ -1499,6 +1527,10 @@ std::unique_ptr<UIWidget> UI_CreateWidget( const std::string &type )
 	if ( !_stricmp( type.c_str(), "Field" ) )
 	{
 		return std::make_unique<UIField>();
+	}
+	if ( !_stricmp( type.c_str(), "PulldownMenuContainer" ) )
+	{
+		return std::make_unique<UIPulldownMenuContainer>();
 	}
 
 	// Slider, CheckBox, Field, List, ...: drawn as their colors and shaders

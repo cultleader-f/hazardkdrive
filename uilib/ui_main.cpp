@@ -256,18 +256,30 @@ static void UI_ToggleConsole_f( void )
 {
 }
 
-// ui_click <x> <y>: a developer test, a mouse1 click at virtual coordinates
+// ui_click <x> <y> [down|up|move]: a developer test, a mouse1 click at
+// virtual coordinates; or only the press, the release or the move, for a drag
 static void UI_Click_f( void )
 {
 	if ( uii.Cmd_Argc() < 3 )
 	{
-		uii.Printf( "usage: ui_click <x> <y>\n" );
+		uii.Printf( "usage: ui_click <x> <y> [down|up|move]\n" );
 		return;
 	}
+	const char *part = uii.Cmd_Argc() > 3 ? uii.Cmd_Argv( 3 ) : "";
 	UI_SetCursorPosition( (float)atof( uii.Cmd_Argv( 1 ) ), (float)atof( uii.Cmd_Argv( 2 ) ) );
 	UI_MenuMouseMoved();
-	UI_MenuKeyEvent( K_MOUSE1, true );
-	UI_MenuKeyEvent( K_MOUSE1, false );
+	if ( !_stricmp( part, "move" ) )
+	{
+		return;
+	}
+	if ( _stricmp( part, "up" ) )
+	{
+		UI_MenuKeyEvent( K_MOUSE1, true );
+	}
+	if ( _stricmp( part, "down" ) )
+	{
+		UI_MenuKeyEvent( K_MOUSE1, false );
+	}
 }
 
 static void UI_ShowMouse_f( void )

@@ -8,9 +8,14 @@ version 2 or later (see COPYING.txt).
 
 
 /* First independently testable portion of the Alice Win32 GL implementation.
- * The assembly checks the device-mode count, even though it indexes the
- * separate, deduplicated resolution array. Preserve that behavior. */
+ * The original checks r_mode against the device-mode count (every mode at
+ * every refresh rate and depth) while indexing the shorter, deduplicated
+ * resolution array, so a high r_mode read an empty entry (a 0x0 window);
+ * engine checks against the resolution count (GLW_ModeResolution). It also
+ * turned r_mode -1 into mode 0; it gives -1 Quake 3's meaning,
+ * r_customwidth x r_customheight. */
 #include <Windows.h>
+#include <string.h>
 #include "tr_public.h"
 #include "tr_local.h"
 #include "../win32/glw_win.h"
@@ -46,14 +51,62 @@ void GLW_GetValidModes(void)
     }
 }
 
-int GLW_GetModeInfo(int *width, int *height, float *aspect, int mode)
+/* whether the menus list r_mode's resolution `mode`. When the
+ * display offers more than one refresh rate, only the resolutions it offers
+ * at its current rate are listed; r_mode's numbering stays the full list's,
+ * so configs keep their resolution. */
+int GLW_ModeListed(int mode)
 {
-    if (mode < -1 || mode >= g_NumDeviceModes)
+    DEVMODEA current;
+    int i, multipleRates = 0;
+
+    if (mode < 0 || mode >= g_NumValidRes)
         return 0;
-    if (mode == -1)
-        mode = 0;
+    memset(&current, 0, sizeof(current));
+    current.dmSize = sizeof(current);
+    if (!EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &current) || current.dmDisplayFrequency <= 1)
+        return 1; /* 0 and 1 are the hardware's default rate: no filter */
+    for (i = 0; i < g_NumDeviceModes; ++i) {
+        DWORD rate = g_DeviceModes[i].dmDisplayFrequency;
+        if (rate > 1 && rate != current.dmDisplayFrequency) {
+            multipleRates = 1;
+            break;
+        }
+    }
+    if (!multipleRates)
+        return 1;
+    for (i = 0; i < g_NumDeviceModes; ++i) {
+        if ((int)g_DeviceModes[i].dmPelsWidth == g_ValidResolutions[mode][0] &&
+            (int)g_DeviceModes[i].dmPelsHeight == g_ValidResolutions[mode][1] &&
+            g_DeviceModes[i].dmDisplayFrequency == current.dmDisplayFrequency)
+            return 1;
+    }
+    return 0;
+}
+
+/* r_mode's resolution: -1 is r_customwidth x r_customheight,
+ * 0 and up index GLW_GetValidModes' resolutions. 0 if there is none. */
+int GLW_ModeResolution(int mode, int *width, int *height)
+{
+    if (mode == -1) {
+        if (!r_customwidth || !r_customheight ||
+            r_customwidth->integer < 1 || r_customheight->integer < 1)
+            return 0;
+        *width = r_customwidth->integer;
+        *height = r_customheight->integer;
+        return 1;
+    }
+    if (mode < 0 || mode >= g_NumValidRes)
+        return 0;
     *width = g_ValidResolutions[mode][0];
     *height = g_ValidResolutions[mode][1];
+    return 1;
+}
+
+int GLW_GetModeInfo(int *width, int *height, float *aspect, int mode)
+{
+    if (!GLW_ModeResolution(mode, width, height))
+        return 0;
     *aspect = 1.0f;
     return 1;
 }

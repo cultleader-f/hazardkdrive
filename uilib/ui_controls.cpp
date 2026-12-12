@@ -383,6 +383,10 @@ const std::vector<std::pair<std::string, std::string>> &UIListBox::Items( void )
 		int width, height;
 		for ( int mode = 0; uii.Vid_GetModeInfo( mode, &width, &height ); mode++ )
 		{
+			if ( !uii.Vid_ModeListed( mode ) )
+			{
+				continue; // another refresh rate's only
+			}
 			char text[32];
 			snprintf( text, sizeof( text ), "%d x %d", width, height );
 			m_modes.push_back( { std::to_string( mode ), text } );

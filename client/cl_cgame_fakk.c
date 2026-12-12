@@ -268,7 +268,7 @@ static void FCG_S_UpdateEntity( int entityNum, const vec3_t origin, const vec3_t
 	S_UpdateEntityPosition( entityNum, origin );
 }
 
-static void FCG_S_SetReverb( int reverb_type, float reverb_level ) { (void)reverb_type; (void)reverb_level; }
+static void FCG_S_SetReverb( int reverb_type, float reverb_level ) { S_SetReverb( reverb_type, reverb_level ); }
 static void FCG_S_SetGlobalAmbientVolumeLevel( float volume ) { (void)volume; }
 
 static void FCG_MUSIC_NewSoundtrack( const char *name ) { S_Music_NewSoundtrack( name ); }

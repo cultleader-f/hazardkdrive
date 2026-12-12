@@ -102,19 +102,21 @@ static void CL_NUI_SetKeyCatcher( int wantsInput )
 	}
 }
 
-/* GLW_GetValidModes' deduplicated resolutions, indexed by r_mode (renderer/win_glimp_mode.c) */
-extern int g_NumValidRes;
-extern int g_ValidResolutions[1024][2];
+/* r_mode's resolution: -1 is r_customwidth x r_customheight, 0 and up the
+ * display's deduplicated resolutions (renderer/win_glimp_mode.c) */
+extern int GLW_ModeResolution( int mode, int *width, int *height );
 
 static int CL_NUI_Vid_GetModeInfo( int mode, int *width, int *height )
 {
-	if( mode < 0 || mode >= g_NumValidRes )
-	{
-		return 0;
-	}
-	*width = g_ValidResolutions[mode][0];
-	*height = g_ValidResolutions[mode][1];
-	return 1;
+	return GLW_ModeResolution( mode, width, height );
+}
+
+/* the resolutions the menus list: those at the display's refresh rate (renderer/win_glimp_mode.c) */
+extern int GLW_ModeListed( int mode );
+
+static int CL_NUI_Vid_ModeListed( int mode )
+{
+	return GLW_ModeListed( mode );
 }
 
 static int CL_NUI_Cvar_GetPending( const char *name, char *buffer, int bufsize, int *flags )
@@ -577,6 +579,7 @@ static void CL_NUI_Init( void )
 	imp.Model_AnimFrames = CL_NUI_Model_AnimFrames;
 	imp.Rend_Noise = CL_NUI_Rend_Noise;
 	imp.Vid_GetModeInfo = CL_NUI_Vid_GetModeInfo;
+	imp.Vid_ModeListed = CL_NUI_Vid_ModeListed;
 	imp.Cvar_Reset = Cvar_Reset;
 	imp.Cvar_GetPending = CL_NUI_Cvar_GetPending;
 

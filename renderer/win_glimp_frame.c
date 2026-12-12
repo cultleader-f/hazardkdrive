@@ -16,8 +16,6 @@ version 2 or later (see COPYING.txt).
 #include "../win32/glw_win.h"
 
 extern uint32_t g_wv[];
-extern int g_NumDeviceModes;
-extern int g_ValidResolutions[1024][2];
 
 int GLW_CheckOSVersion(void)
 {
@@ -282,9 +280,9 @@ int GLimp_ChangeMode(int requested)
 {
     glconfig_t oldConfig = glConfig;
     RECT rect;
-    if (requested >= -1 && requested < g_NumDeviceModes) {
-        if (requested == -1) requested = 0;
-        glConfig.vidWidth = g_ValidResolutions[requested][0]; glConfig.vidHeight = g_ValidResolutions[requested][1];
+    int width, height;
+    if (GLW_ModeResolution(requested, &width, &height)) {
+        glConfig.vidWidth = width; glConfig.vidHeight = height;
         glConfig.windowAspect = 1.0f;
     }
     rect.left = rect.top = 0; rect.right = glConfig.vidWidth; rect.bottom = glConfig.vidHeight;
@@ -342,12 +340,11 @@ int GLW_SetMode(const char *driver, int modeIndex, int color, int fullscreen)
     HDC desktopDC;
     DEVMODEA mode, alternate;
     LONG result;
-    int index, found;
+    int index, found, width, height;
     ri.Printf(0, "...setting mode %d:", modeIndex);
-    if (modeIndex < -1 || modeIndex >= g_NumDeviceModes) { ri.Printf(0, " invalid mode\n"); return 2; }
-    if (modeIndex == -1) modeIndex = 0;
-    glConfig.vidWidth = g_ValidResolutions[modeIndex][0];
-    glConfig.vidHeight = g_ValidResolutions[modeIndex][1];
+    if (!GLW_ModeResolution(modeIndex, &width, &height)) { ri.Printf(0, " invalid mode\n"); return 2; }
+    glConfig.vidWidth = width;
+    glConfig.vidHeight = height;
     glConfig.windowAspect = 1.0f;
     ri.Printf(0, " %d %d %s\n", glConfig.vidWidth, glConfig.vidHeight, fullscreen ? "FS" : "W");
     desktopDC = GetDC(GetDesktopWindow());

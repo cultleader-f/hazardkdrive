@@ -101,6 +101,11 @@ public:
 	// while true, the selected widget gets every key first, Escape and the
 	// mouse buttons included (the bind list waiting for a key)
 	virtual bool CapturesKeys( void ) const { return false; }
+	// while true, the pressed widget alone follows the cursor: the menu does
+	// not hover the widgets under it (a pulldown's open popup)
+	virtual bool CapturesMouse( void ) const { return false; }
+	// drawn after every widget of the menu, over them (a pulldown's popup)
+	virtual void DrawOverlay( void ) {}
 
 	// linkcvar: the value saved when the menu is shown or ui_setcvars runs
 	const std::string &LinkCvar( void ) const { return m_linkCvar; }
@@ -319,6 +324,7 @@ public:
 	const UIColor &BgFill( void ) const { return m_bgFill; }
 	bool HasBgFill( void ) const { return m_hasBgFill; }
 	UIWidget *Selected( void ) const { return m_selected; }
+	UIWidget *Pressed( void ) const { return m_pressed; } // while mouse1 is down
 	bool SelectedCapturesKeys( void ) const { return m_selected && m_selected->CapturesKeys(); }
 	void LocalCursor( float *x, float *y ); // the cursor in the menu's coordinates
 
@@ -485,6 +491,79 @@ protected:
 private:
 	bool        m_editing = false;
 	std::string m_buffer;
+};
+
+// FAKK2's PulldownMenuContainer (ref: c204bcd6): named menus on a bar, each
+// with a popup of entries that opens while mouse1 is held on it; releasing
+// over an entry runs its command (ui_pulldown.cpp)
+class UIPulldownMenuContainer : public UIWidget
+{
+public:
+	UIPulldownMenuContainer();
+	bool Command( const std::string &keyword, const UIArgs &args ) override;
+	bool IsInteractive( void ) const override { return !m_noInput; }
+	void Activate( void ) override {}
+	void MousePressed( float x, float y ) override;
+	void MouseDragged( float x, float y ) override;
+	void MouseReleased( float x, float y, bool inside ) override;
+	bool KeyEvent( int key ) override;
+	bool CapturesMouse( void ) const override { return m_open >= 0; }
+	void DrawOverlay( void ) override;
+
+protected:
+	void Draw( float alpha ) override;
+
+private:
+	enum { ENTRY_NONE, ENTRY_COMMAND, ENTRY_SEPARATOR };
+
+	struct Entry
+	{
+		std::string title;
+		int type = ENTRY_NONE;
+		std::string data; // the command
+		int mode = -1;    // a resolution entry's r_mode
+	};
+
+	struct Pulldown
+	{
+		std::string title;
+		int shader = 0;
+		int selShader = 0;
+		bool modeList = false; // its entries set r_mode: listed from the display instead
+		std::vector<Entry> entries;
+		UIColor fg, bg, highlightFg, highlightBg; // the popup's
+	};
+
+	Pulldown *FindPulldown( const std::string &title, bool create );
+	fontheader_t *PopupFont( void );
+	fontheader_t *BarFont( void );
+	void  ItemSize( const Pulldown &pulldown, float *w, float *h );
+	float BarHeight( void );
+	int   PulldownAt( float x, float y, float *itemX, float *itemW ); // the menu under a point, or -1
+	float EntryHeight( const Entry &entry );
+	int   EntryAt( float x, float y ); // the open popup's entry under a point, or -1
+	void  OpenPopup( int index, float itemX, float itemW );
+	void  ClosePopup( void );
+	void  ListModes( Pulldown &pulldown );
+	float ListTop( void ) const;     // the entries' area in the popup, inside the arrows
+	float ListBottom( void ) const;
+	int   VisibleEnd( void );        // one past the last entry shown
+	int   MaxScroll( void );
+	void  ScrollBy( int steps );
+	void  AutoScroll( void );        // steps while the cursor is on an arrow
+
+	std::vector<Pulldown> m_pulldowns;
+	int    m_open = -1;          // the menu whose popup is open
+	int    m_selectedEntry = -1; // its entry under the cursor
+	int    m_scroll = 0;         // the first entry shown
+	bool   m_scrolls = false;    // cut to the screen's height: arrows and scrolling
+	int    m_lastScrollTime = 0;
+	UIRect m_popup;              // the popup, in the menu's coordinates
+	float  m_drawAlpha = 0.0f;   // the alpha the bar was last drawn with
+	UIColor m_barHighlightFg = { 1.0f, 1.0f, 1.0f, 1.0f };
+	UIColor m_barHighlightBg = { 0.0f, 0.0f, 0.0f, 1.0f };
+	fontheader_t *m_popupFont = nullptr;
+	bool   m_popupFontTried = false;
 };
 
 // FakkLoadGameClass (Alice's UIFAKKLoadGameClass; ref: 2346a78c): an

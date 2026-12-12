@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define UILIB_API_VERSION 3
+#define UILIB_API_VERSION 4
 
 /* Which game's .urc dialect and engine-side menus to use; same values as sv_fgame. */
 typedef enum
@@ -127,6 +127,8 @@ typedef struct uiimport_s
 
 	/* video: r_mode's resolutions; 0 if mode is not one */
 	int         ( *Vid_GetModeInfo )( int mode, int *width, int *height );
+	/* 1 if the menus list that mode: at the display's refresh rate when it offers several */
+	int         ( *Vid_ModeListed )( int mode );
 
 	/* sound */
 	int         ( *Snd_RegisterSound )( const char *name );
