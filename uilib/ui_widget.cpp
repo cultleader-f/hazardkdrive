@@ -730,7 +730,7 @@ std::string UIWidget::DisplayText( void ) const
 	// numbers; we number the modes from the display, so the field shows
 	// r_mode's resolution, a change waiting for the restart included, as its
 	// pulldown lists them (ref: c204bcd6)
-	if ( ui.game == UILIB_GAME_FAKK2 && !_stricmp( m_linkCvar.c_str(), "ui_newvidmode" ) )
+	if ( ui.game == GAME_FAKK && !_stricmp( m_linkCvar.c_str(), "ui_newvidmode" ) )
 	{
 		int width, height;
 		int mode = atoi( UI_CvarValue( "r_mode" ).c_str() );
@@ -841,7 +841,7 @@ void UIWidget::Display( float parentAlpha )
 	// (ref: 7eed9b9f) in the fgcolor, so a shader with rgbGen global takes it
 	// (common.inc's clouds, fgcolor 0.2: a faint mist)
 	static const UIColor white;
-	const UIColor &picColor = ui.game == UILIB_GAME_FAKK2 ? m_fgColor : white;
+	const UIColor &picColor = ui.game == GAME_FAKK ? m_fgColor : white;
 	UI_DrawPicColor( m_rect, m_shader, m_tileShader, picColor, picAlpha );
 	UI_DrawPicColor( m_rect, m_staticShader, false, picColor, picAlpha );
 	if ( m_hovered )
@@ -1491,7 +1491,7 @@ std::unique_ptr<UIWidget> UI_CreateWidget( const std::string &type )
 	if ( !_stricmp( type.c_str(), "Label" ) )
 	{
 		// FAKK2's HUD Labels take UIFakkLabel's keywords (ref: 6b3e91d4)
-		if ( ui.game == UILIB_GAME_FAKK2 )
+		if ( ui.game == GAME_FAKK )
 		{
 			return std::make_unique<UIFakkLabel>();
 		}

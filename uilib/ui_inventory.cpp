@@ -570,7 +570,7 @@ bool Open( bool mouseMode )
 	{
 		return true;
 	}
-	if ( ui.game != UILIB_GAME_FAKK2 || !uii.Client_IsActive() || UI_CurrentMenu() )
+	if ( ui.game != GAME_FAKK || !uii.Client_IsActive() || UI_CurrentMenu() )
 	{
 		return false;
 	}

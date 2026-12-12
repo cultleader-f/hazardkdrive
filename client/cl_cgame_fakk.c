@@ -8,7 +8,7 @@ version 2 or later (see COPYING.txt).
 
 /*
  * cl_cgame_fakk.c -- Native GetCGameAPI (FAKK2 / Alice) client bridge.
- * The only cgame the client runs: enabled when `sv_fgame` or `cl_fgame` is 1 (FAKK2) or 2 (Alice).
+ * The only cgame the client runs: FAKK2's or Alice's, as com_game chose.
  */
 
 #ifdef _WIN32
@@ -35,7 +35,6 @@ extern void CL_CM_LoadMap( const char *mapname );
 
 /* Listen-server raw state helpers in server/sv_fgame.c */
 extern qboolean SV_FGame_Active( void );
-extern qboolean SV_FGame_IsAlice( void );
 extern void *SV_FGame_GetAliceSharedData( void );
 extern const char *SV_FGame_GetConfigstringByIndex( int index );
 extern qboolean SV_FGame_CopyRawPlayerStateForTime( int clientNum, int serverTime, fgame_playerState_t *out );
@@ -44,17 +43,9 @@ extern qboolean SV_FGame_CopyRawEntityStateEx( int entNum, void *out, int outSiz
 extern qboolean SV_FGame_GetSkyOrigin( vec3_t origin, vec3_t axis[3] );
 extern int SV_FGame_MarkBrushEntities( vec3_t mins, vec3_t maxs, int *numbers, clipHandle_t *models, int max );
 
-cvar_t *cl_fgame = NULL;
-
 static fcgame_import_t s_fcgi;
 static alice_cgame_import_t s_acgi;
 static fcgame_export_t *s_fcge = NULL;
-
-static qboolean CL_FCGame_IsAlice( void )
-{
-	return ( ( cl_fgame && cl_fgame->integer == 2 ) ||
-	         ( Cvar_VariableIntegerValue( "sv_fgame" ) == 2 ) ) ? qtrue : qfalse;
-}
 
 static int s_fcg_lastSnapEnts = 0;
 static int s_fcg_frameAddEnts = 0;
@@ -217,7 +208,7 @@ int CM_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projecti
 		used = fragmentBuffer[count - 1].firstPoint + fragmentBuffer[count - 1].numPoints;
 	}
 	/* The original goes on with a full fragment buffer and writes past it. */
-	if ( count >= maxFragments || !s_fcge || !CL_FCGame_IsAlice() )
+	if ( count >= maxFragments || !s_fcge || Com_TargetGame() != GAME_ALICE )
 	{
 		return count;
 	}
@@ -407,14 +398,15 @@ static void FCG_R_RenderScene( const refdef_t *fd )
 		return;
 	}
 	Com_Memset( &local, 0, sizeof( local ) );
-	if ( CL_FCGame_IsAlice() )
+	switch ( Com_TargetGame() )
 	{
+	case GAME_ALICE:
 		Com_Memcpy( &local, fd, sizeof( local ) );
-	}
-	else
-	{
+		break;
+	case GAME_FAKK:
 		/* FAKK2 refdef_t matches Alice refdef_t up to offsetof(refdef_t, extension1bc) (0x1bc bytes). */
 		Com_Memcpy( &local, fd, offsetof( refdef_t, extension1bc ) );
+		break;
 	}
 	/* If portal sky is enabled but cgame hasn't received a valid sky_axis yet
 	 * (e.g. $skycam has modelindex 0 or SVF_NOCLIENT), pull it directly from
@@ -435,13 +427,16 @@ static void FCG_R_RenderScene( const refdef_t *fd )
 static void FCG_R_AddRefEntityToScene( fcgame_refEntity_t *ent )
 {
 	s_fcg_frameAddEnts++;
-	if ( CL_FCGame_IsAlice() )
+	switch ( Com_TargetGame() )
+	{
+	case GAME_ALICE:
 	{
 		const refEntity_t *aent = (const refEntity_t *)ent;
 		if ( aent && aent->hModel ) s_fcg_frameAddWithModel++;
 		re.AddRefEntityToScene( aent );
+		break;
 	}
-	else
+	case GAME_FAKK:
 	{
 		refEntity_t aliceEnt;
 		if ( ent && ent->hModel ) s_fcg_frameAddWithModel++;
@@ -451,30 +446,36 @@ static void FCG_R_AddRefEntityToScene( fcgame_refEntity_t *ent )
 		}
 		FCG_ConvertRefEntityToAlice( ent, &aliceEnt );
 		re.AddRefEntityToScene( &aliceEnt );
+		break;
+	}
 	}
 }
 
 static void FCG_R_AddRefSpriteToScene( fcgame_refEntity_t *ent )
 {
-	if ( CL_FCGame_IsAlice() )
+	switch ( Com_TargetGame() )
 	{
+	case GAME_ALICE:
 		re.AddRefSpriteToScene( (const refEntity_t *)ent );
-	}
-	else
+		break;
+	case GAME_FAKK:
 	{
 		refEntity_t aliceEnt;
 		FCG_ConvertRefEntityToAlice( ent, &aliceEnt );
 		re.AddRefSpriteToScene( &aliceEnt );
+		break;
+	}
 	}
 }
 
 static fcgame_refEntity_t *FCG_R_GetRenderEntity( int entityNumber )
 {
-	if ( CL_FCGame_IsAlice() )
+	switch ( Com_TargetGame() )
 	{
+	case GAME_ALICE:
 		return (fcgame_refEntity_t *)re.GetRenderEntity( entityNumber );
-	}
-	else
+	case GAME_FAKK:
+	default:
 	{
 		int i;
 		for ( i = 0; i < s_numFakkRefEnts; i++ )
@@ -485,6 +486,7 @@ static fcgame_refEntity_t *FCG_R_GetRenderEntity( int entityNumber )
 			}
 		}
 		return NULL;
+	}
 	}
 }
 
@@ -497,7 +499,7 @@ static void FCG_GetGlconfig( fcgame_glconfig_t *out )
 		return;
 	}
 	CL_GetGlconfig( &gl );
-	if ( CL_FCGame_IsAlice() )
+	if ( Com_TargetGame() == GAME_ALICE )
 	{
 		/* Alice glconfig_t (0x1448 bytes) matches Q3's glconfig_t natively */
 		Com_Memcpy( out, &gl, sizeof( gl ) );
@@ -627,7 +629,7 @@ static void FCG_GetGameState( fcgame_gameState_t *gs )
 		return;
 	}
 	CL_GetGameState( &q3gs );
-	if ( CL_FCGame_IsAlice() )
+	if ( Com_TargetGame() == GAME_ALICE )
 	{
 		alice_gameState_t *ags = (alice_gameState_t *)gs;
 		Com_Memset( ags, 0, sizeof( *ags ) );
@@ -672,7 +674,7 @@ static int FCG_GetSnapshot( int snapshotNumber, fcgame_snapshot_t *snapshot )
 	{
 		return 0;
 	}
-	if ( CL_FCGame_IsAlice() )
+	if ( Com_TargetGame() == GAME_ALICE )
 	{
 		alice_snapshot_t *asnap = (alice_snapshot_t *)snapshot;
 		Com_Memset( asnap, 0, sizeof( *asnap ) );
@@ -909,7 +911,7 @@ static qboolean FCG_GetParseEntityState( int parseEntityNumber, fgame_entityStat
 	{
 		return qfalse;
 	}
-	if ( CL_FCGame_IsAlice() )
+	if ( Com_TargetGame() == GAME_ALICE )
 	{
 		alice_entityState_t *ae = (alice_entityState_t *)state;
 		if ( SV_FGame_CopyRawEntityStateEx( q3state.number, ae, (int)sizeof( *ae ) ) )
@@ -966,7 +968,9 @@ static int FCG_NumTags( int t ) { return TIKI_NumTags( t ); }
 static void FCG_CopyTikiCmd( const tiki_cmd_engine_t *src, fgame_tiki_cmd_t *dst )
 {
 	int i, j;
-	if ( CL_FCGame_IsAlice() )
+	switch ( Com_TargetGame() )
+	{
+	case GAME_ALICE:
 	{
 		alice_tiki_cmd_t *ac = (alice_tiki_cmd_t *)dst;
 		ac->num_cmds = src->num_cmds;
@@ -978,9 +982,9 @@ static void FCG_CopyTikiCmd( const tiki_cmd_engine_t *src, fgame_tiki_cmd_t *dst
 			for ( j = 0; j < n; j++ )
 				ac->cmds[i].args[j] = src->cmds[i].args[j];
 		}
+		break;
 	}
-	else
-	{
+	case GAME_FAKK:
 		dst->num_cmds = src->num_cmds;
 		for ( i = 0; i < src->num_cmds; i++ )
 		{
@@ -990,6 +994,7 @@ static void FCG_CopyTikiCmd( const tiki_cmd_engine_t *src, fgame_tiki_cmd_t *dst
 			for ( j = 0; j < n; j++ )
 				dst->cmds[i].args[j] = src->cmds[i].args[j];
 		}
+		break;
 	}
 }
 
@@ -1122,7 +1127,9 @@ static orientation_t FCG_Tag_LerpedOrientation( int t, fcgame_refEntity_t *m, in
 	{
 		return TIKI_Tag_Orientation( t, 0, 0, n, 1.0f, NULL, NULL );
 	}
-	if ( CL_FCGame_IsAlice() )
+	switch ( Com_TargetGame() )
+	{
+	case GAME_ALICE:
 	{
 		/* Alice refEntity_t has +4 B unknown08 before hModel..entityNumber, and
 		 * 5 alice_bone_controller_t entries at +0x0f4. */
@@ -1134,13 +1141,15 @@ static orientation_t FCG_Tag_LerpedOrientation( int t, fcgame_refEntity_t *m, in
 		                                   am->uselegs, am->usetorso, am->torso_anim, am->torso_frame,
 		                                   am->torso_crossblend_anim, am->torso_crossblend_frame, am->torso_crossblend_lerp );
 	}
-	else
+	case GAME_FAKK:
+	default:
 	{
 		float sc = ( m->scale > 0.0f ) ? m->scale : 1.0f;
 		return TIKI_Tag_OrientationEx( t, m->anim, m->frame, n, sc, m->bone_tag, m->bone_quat,
 		                               m->crossblend_anim, m->crossblend_frame, m->crossblend_lerp,
 		                               m->uselegs, m->usetorso, m->torso_anim, m->torso_frame,
 		                               m->torso_crossblend_anim, m->torso_crossblend_frame, m->torso_crossblend_lerp );
+	}
 	}
 }
 
@@ -1319,15 +1328,6 @@ qboolean CL_FCGame_Active( void )
 	return s_fcge != NULL;
 }
 
-qboolean CL_FCGame_Enabled( void )
-{
-	if ( !cl_fgame )
-	{
-		cl_fgame = Cvar_Get( "cl_fgame", "0", 0 );
-	}
-	return ( cl_fgame && cl_fgame->integer ) || ( Cvar_VariableIntegerValue( "sv_fgame" ) != 0 );
-}
-
 void CL_FCGame_Init( void )
 {
 #ifdef _WIN32
@@ -1344,7 +1344,7 @@ void CL_FCGame_Init( void )
 
 	gamedirs[0] = Cvar_VariableString( "fs_game" );
 	gamedirs[1] = Cvar_VariableString( "fs_basegame" );
-	gamedirs[2] = BASEGAME;
+	gamedirs[2] = Com_BaseGame();
 
 	for ( i = 0; i < 3 && !getCGameApi; i++ )
 	{
@@ -1419,7 +1419,7 @@ void CL_FCGame_Init( void )
 	            loadedName, (void *)s_fcge->CG_DrawActiveFrame, (void *)s_fcge->CG_Draw2D );
 	cls.state = CA_LOADING;
 	cl.cgameSensitivity = 1.0f;
-	s_fcge->CG_Init( CL_FCGame_IsAlice() ? (fcgame_import_t *)&s_acgi : &s_fcgi,
+	s_fcge->CG_Init( Com_TargetGame() == GAME_ALICE ? (fcgame_import_t *)&s_acgi : &s_fcgi,
 	                 clc.serverMessageSequence, clc.lastExecutedServerCommand );
 	cls.state = CA_PRIMED;
 #else

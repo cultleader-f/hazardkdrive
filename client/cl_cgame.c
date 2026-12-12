@@ -442,10 +442,6 @@ void CL_InitCGame( void )
 	mapname = Info_ValueForKey( info, "mapname" );
 	Com_sprintf( cl.mapname, sizeof( cl.mapname ), "maps/%s.bsp", mapname );
 
-	if( !CL_FCGame_Enabled() )
-	{
-		Com_Error( ERR_FATAL, "CL_InitCGame: no target game, set sv_fgame 1 (FAKK2) or 2 (Alice)" );
-	}
 	CL_FCGame_Init();
 
 	t2 = Sys_Milliseconds();

@@ -18,7 +18,7 @@ static const char MAIN_MENU[] = "main"; // both games' main menu, ui/main.urc
 
 const char *UI_GameName( void )
 {
-	return ui.game == UILIB_GAME_ALICE ? "Alice" : "FAKK2";
+	return ui.game == GAME_ALICE ? "Alice" : "FAKK2";
 }
 
 void UI_SetKeyCatcher( int catcher )
@@ -76,7 +76,7 @@ static std::string UI_RenameCommand( const std::string &text, const char *from, 
 void UI_Execute( const std::string &rawCommand )
 {
 	// Alice's menus mean its own toggleconsole (UI_ToggleConsole_f)
-	std::string command = ui.game == UILIB_GAME_ALICE
+	std::string command = ui.game == GAME_ALICE
 	                    ? UI_RenameCommand( rawCommand, "toggleconsole", "ui_toggleconsole" ) : rawCommand;
 
 	if ( command.empty() )
@@ -368,7 +368,7 @@ static void UI_ListCommands( void )
 	{
 		s_commandNames[count++] = command.name;
 	}
-	if ( ui.game == UILIB_GAME_FAKK2 )
+	if ( ui.game == GAME_FAKK )
 	{
 		for ( const uiCommand_t &command : s_fakkCommands )
 		{
@@ -390,7 +390,7 @@ static void UIE_ConsoleCommand( void )
 			return;
 		}
 	}
-	if ( ui.game == UILIB_GAME_FAKK2 )
+	if ( ui.game == GAME_FAKK )
 	{
 		for ( const uiCommand_t &command : s_fakkCommands )
 		{
@@ -409,7 +409,7 @@ uiexport_t
 ==============================================================================
 */
 
-static void UIE_Init( int game, int vidWidth, int vidHeight )
+static void UIE_Init( gameType_t game, int vidWidth, int vidHeight )
 {
 	memset( &ui, 0, sizeof( ui ) );
 	ui.game = game;
@@ -455,7 +455,7 @@ static void UIE_DrawHUD( int realtime )
 static void UIE_DrawConnectScreen( int overlay )
 {
 	(void)overlay;
-	if ( ui.game == UILIB_GAME_ALICE )
+	if ( ui.game == GAME_ALICE )
 	{
 		UI_DrawWorldMap();
 	}

@@ -924,7 +924,7 @@ Entry points
 void UI_InitHUD( void )
 {
 	uii.Cvar_Create( "ui_hud", "1", UILIB_CVAR_ARCHIVE );
-	if ( ui.game == UILIB_GAME_ALICE && !s_aliceHud )
+	if ( ui.game == GAME_ALICE && !s_aliceHud )
 	{
 		s_aliceHud = new AliceHud();
 	}
@@ -932,12 +932,12 @@ void UI_InitHUD( void )
 	{
 		s_centerPrint = new CenterPrint();
 	}
-	if ( ui.game == UILIB_GAME_ALICE && !s_dialog )
+	if ( ui.game == GAME_ALICE && !s_dialog )
 	{
 		uii.Cvar_Create( "ui_subtitles", "1", UILIB_CVAR_ARCHIVE );
 		s_dialog = new DialogText();
 	}
-	if ( ui.game == UILIB_GAME_FAKK2 )
+	if ( ui.game == GAME_FAKK )
 	{
 		UI_InitFakkHud();
 	}
@@ -989,7 +989,7 @@ void UI_DrawHUD( int realtime )
 		s_aliceHud->Draw( realtime, visible );
 		UI_BeginFrame();
 	}
-	if ( ui.game == UILIB_GAME_FAKK2 )
+	if ( ui.game == GAME_FAKK )
 	{
 		UI_DrawFakkHud();
 		UI_BeginFrame();

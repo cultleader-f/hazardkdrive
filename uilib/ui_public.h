@@ -5,7 +5,7 @@
  * FAKK2 embed in their executables. The engine (client/cl_fakk_ui.c) fills a
  * uiimport_t with its services and gets a uiexport_t back from UILib_GetAPI.
  *
- * This header is plain C and does not include any engine header, so uilib
+ * This header is plain C and includes no engine header but q_game.h, so uilib
  * stays engine-agnostic: handles are ints, booleans are ints, colors are
  * float[4], and fonts are the renderer's opaque `struct fontheader_t`.
  */
@@ -16,14 +16,9 @@
 extern "C" {
 #endif
 
-#define UILIB_API_VERSION 5
+#include "../qcommon/q_game.h" /* gameType_t: which game's .urc dialect and engine-side menus */
 
-/* Which game's .urc dialect and engine-side menus to use; same values as sv_fgame. */
-typedef enum
-{
-	UILIB_GAME_FAKK2 = 1,
-	UILIB_GAME_ALICE = 2
-} uilibGame_t;
+#define UILIB_API_VERSION 5
 
 /* Menus for SetActiveMenu: same values as the engine's UIMENU_*; it checks this. */
 #define UILIB_MENU_NONE   0
@@ -171,7 +166,7 @@ typedef struct uiimport_s
 
 typedef struct uiexport_s
 {
-	void ( *Init )( int game, int vidWidth, int vidHeight ); /* game: uilibGame_t */
+	void ( *Init )( gameType_t game, int vidWidth, int vidHeight );
 	void ( *Shutdown )( void );
 
 	/* drawing, once per frame */

@@ -195,7 +195,7 @@ static void UI_LoadLayout( const char *path )
 // Alice reads its localized settings menu from the root, not ui/controls.urc
 static std::string UI_LayoutPath( const char *fileName )
 {
-	if ( ui.game == UILIB_GAME_ALICE && !_stricmp( fileName, "controls.urc" ) )
+	if ( ui.game == GAME_ALICE && !_stricmp( fileName, "controls.urc" ) )
 	{
 		static const char localized[] = "controls_pc_int.urc";
 		if ( uii.FS_ReadFile( localized, nullptr ) > 0 )
@@ -487,7 +487,7 @@ void UI_MenuKeyEvent( int key, bool down )
 	{
 		// UI_MenuEscape (ref: 30dc87b2): on a settings page, Escape cancels the page
 		// and goes back to the settings' main page instead of closing the menu
-		if ( ui.game == UILIB_GAME_ALICE && !_stricmp( current->Name().c_str(), "controls" ) &&
+		if ( ui.game == GAME_ALICE && !_stricmp( current->Name().c_str(), "controls" ) &&
 		     !current->ActiveGroup().empty() && _stricmp( current->ActiveGroup().c_str(), "group_main" ) )
 		{
 			UI_Execute( "ui_restorecvars " + current->ActiveGroup() + "; widgetcommand TitleBar activategroup group_main" );

@@ -101,7 +101,7 @@ automatically restricts where game media can come from to prevent add-ons from w
 After the paths are initialized, quake will look for the product.txt file.  If not
 found and verified, the game will run in restricted mode.  In restricted mode, only
 files contained in demoq3/pak0.pk3 will be available for loading, and only if the zip header is
-verified to not have been modified.  A single exception is made for q3config.cfg.  Files
+verified to not have been modified.  A single exception is made for the config file.  Files
 can still be written out in restricted mode, so screenshots and demos are allowed.
 Restricted mode can be tested by setting "+set fs_restrict 1" on the command line, even
 if there is a valid product.txt under the basepath or cdpath.
@@ -121,7 +121,7 @@ Additionaly, we search in several subdirectories:
 current game is the current mode
 base game is a variable to allow mods based on other mods
 (such as baseq3 + missionpack content combination in a mod for instance)
-BASEGAME is the hardcoded base game ("baseq3")
+the game's folder is Com_BaseGame(): "fakk" for FAKK2, "base" for Alice
 
 e.g. the qpath "sound/newstuff/test.wav" would be searched for in the following places:
 
@@ -139,12 +139,12 @@ base path + base game's directory
 cd path + base game's zip file
 cd path + base game's directory
 
-home path + BASEGAME's zip file
-home path + BASEGAME's directory
-base path + BASEGAME's zip file
-base path + BASEGAME's directory
-cd path + BASEGAME's zip file
-cd path + BASEGAME's directory
+home path + the game folder's zip file
+home path + the game folder's directory
+base path + the game folder's zip file
+base path + the game folder's directory
+cd path + the game folder's zip file
+cd path + the game folder's directory
 
 server download, to be written to home path + current game's directory
 
@@ -189,7 +189,7 @@ Read / write config to floppy option.
 
 Different version coexistance?
 
-When building a pak file, make sure a q3config.cfg isn't present in it,
+When building a pak file, make sure a config file isn't present in it,
 or configs will never get loaded from disk!
 
   todo:
@@ -1175,14 +1175,6 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 	// The searchpaths do guarantee that something will always
 	// be prepended, so we don't need to worry about "c:" or "//limbo"
 	if( strstr( filename, ".." ) || strstr( filename, "::" ))
-	{
-		*file = 0;
-		return -1;
-	}
-
-	// make sure the q3key file is only readable by the quake3.exe at initialization
-	// any other time the key should only be accessed in memory using the provided functions
-	if( com_fullyInitialized && strstr( filename, "q3key" ))
 	{
 		*file = 0;
 		return -1;
@@ -2453,8 +2445,8 @@ int FS_GetModList( char *listbuf, int bufsize )
 		{
 			continue;
 		}
-		// we drop "baseq3" "." and ".."
-		if( Q_stricmp( name, "baseq3" ) && Q_stricmpn( name, ".", 1 ))
+		// we drop the game's folder, "." and ".."
+		if( Q_stricmp( name, Com_BaseGame() ) && Q_stricmpn( name, ".", 1 ))
 		{
 			// now we need to find some .pk3 files to validate the mod
 			// NOTE TTimo: (actually I'm not sure why .. what if it's a mod under developement with no .pk3?)
@@ -2879,7 +2871,7 @@ static void FS_AddGameDirectory( const char *path, const char *dir )
 FS_idPak
 ================
 */
-qboolean FS_idPak( char *pak, char *base )
+qboolean FS_idPak( char *pak, const char *base )
 {
 	int i;
 
@@ -2943,7 +2935,7 @@ qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring )
 		havepak = qfalse;
 
 		// never autodownload any of the id paks
-		if( FS_idPak( fs_serverReferencedPakNames[i], "baseq3" ) || FS_idPak( fs_serverReferencedPakNames[i], "missionpack" ))
+		if( FS_idPak( fs_serverReferencedPakNames[i], Com_BaseGame() ) || FS_idPak( fs_serverReferencedPakNames[i], "missionpack" ))
 		{
 			continue;
 		}
@@ -3061,9 +3053,6 @@ void FS_Shutdown( qboolean closemfp )
 #endif
 }
 
-void Com_AppendCDKey( const char *filename );
-void Com_ReadCDKey( const char *filename );
-
 /*
 ================
 FS_ReorderPurePaks
@@ -3115,7 +3104,6 @@ FS_Startup
 static void FS_Startup( const char *gameName )
 {
 	const char *homePath;
-	cvar_t     *fs;
 
 	Com_Printf( "----- FS_Startup -----\n" );
 
@@ -3150,7 +3138,7 @@ static void FS_Startup( const char *gameName )
 	}
 
 	// check for additional base game so mods can be based upon other mods
-	if( fs_basegame->string[0] && !Q_stricmp( gameName, BASEGAME ) && Q_stricmp( fs_basegame->string, gameName ))
+	if( fs_basegame->string[0] && !Q_stricmp( gameName, Com_BaseGame() ) && Q_stricmp( fs_basegame->string, gameName ))
 	{
 		if( fs_cdpath->string[0] )
 		{
@@ -3167,7 +3155,7 @@ static void FS_Startup( const char *gameName )
 	}
 
 	// check for additional game folder for mods
-	if( fs_gamedirvar->string[0] && !Q_stricmp( gameName, BASEGAME ) && Q_stricmp( fs_gamedirvar->string, gameName ))
+	if( fs_gamedirvar->string[0] && !Q_stricmp( gameName, Com_BaseGame() ) && Q_stricmp( fs_gamedirvar->string, gameName ))
 	{
 		if( fs_cdpath->string[0] )
 		{
@@ -3181,13 +3169,6 @@ static void FS_Startup( const char *gameName )
 		{
 			FS_AddGameDirectory( fs_homepath->string, fs_gamedirvar->string );
 		}
-	}
-
-	Com_ReadCDKey( "baseq3" );
-	fs = Cvar_Get( "fs_game", "", CVAR_INIT | CVAR_SYSTEMINFO );
-	if( fs && fs->string[0] != 0 )
-	{
-		Com_AppendCDKey( fs->string );
 	}
 
 	// add our commands
@@ -3371,7 +3352,7 @@ const char *FS_ReferencedPakChecksums( void )
 		// is the element a pak file?
 		if( search->pack )
 		{
-			if( search->pack->referenced || Q_stricmpn( search->pack->pakGamename, BASEGAME, strlen( BASEGAME )))
+			if( search->pack->referenced || Q_stricmpn( search->pack->pakGamename, Com_BaseGame(), strlen( Com_BaseGame() )))
 			{
 				Q_strcat( info, sizeof( info ), va( "%i ", search->pack->checksum ));
 			}
@@ -3465,7 +3446,7 @@ const char *FS_ReferencedPakNames( void )
 			{
 				Q_strcat( info, sizeof( info ), " " );
 			}
-			if( search->pack->referenced || Q_stricmpn( search->pack->pakGamename, BASEGAME, strlen( BASEGAME )))
+			if( search->pack->referenced || Q_stricmpn( search->pack->pakGamename, Com_BaseGame(), strlen( Com_BaseGame() )))
 			{
 				Q_strcat( info, sizeof( info ), search->pack->pakGamename );
 				Q_strcat( info, sizeof( info ), "/" );
@@ -3645,7 +3626,7 @@ void FS_InitFilesystem( void )
 	Com_StartupVariable( "fs_restrict" );
 
 	// try to start up normally
-	FS_Startup( BASEGAME );
+	FS_Startup( Com_BaseGame() );
 
 	// see if we are going to allow add-ons
 	FS_SetRestrictions();
@@ -3683,7 +3664,7 @@ void FS_Restart( int checksumFeed )
 	FS_ClearPakReferences( 0 );
 
 	// try to start up normally
-	FS_Startup( BASEGAME );
+	FS_Startup( Com_BaseGame() );
 
 	// see if we are going to allow add-ons
 	FS_SetRestrictions();
@@ -3693,7 +3674,7 @@ void FS_Restart( int checksumFeed )
 	// graphics screen when the font fails to load
 	if( FS_ReadFile( "default.cfg", NULL ) <= 0 )
 	{
-		// this might happen when connecting to a pure server not using BASEGAME/pak0.pk3
+		// this might happen when connecting to a pure server not using the game folder's pak0.pk3
 		// (for instance a TA demo server)
 		if( lastValidBase[0] )
 		{
@@ -3713,10 +3694,10 @@ void FS_Restart( int checksumFeed )
 	// bk010116 - new check before safeMode
 	if( Q_stricmp( fs_gamedirvar->string, lastValidGame ))
 	{
-		// skip the q3config.cfg if "safe" is on the command line
+		// skip the config if "safe" is on the command line
 		if( !Com_SafeMode())
 		{
-			Cbuf_AddText( "exec q3config.cfg\n" );
+			Cbuf_AddText( "exec " CONFIG_NAME "\n" );
 		}
 	}
 

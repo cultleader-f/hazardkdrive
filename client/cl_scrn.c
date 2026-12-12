@@ -135,7 +135,7 @@ void SCR_LoadConsoleFont( void )
 
 	cls.charSetShader = 0;
 	cls.consoleFont = NULL;
-	if( Cvar_VariableIntegerValue( "sv_fgame" ) != 2 && Cvar_VariableIntegerValue( "cl_fgame" ) != 2 )
+	if( Com_TargetGame() != GAME_ALICE )
 	{
 		cls.charSetShader = re.RegisterShader( "gfx/2d/bigchars" );
 		return;

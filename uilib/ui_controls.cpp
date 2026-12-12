@@ -118,7 +118,7 @@ void UICheckBox::Activate( void )
 void UICheckBox::Draw( float alpha )
 {
 	const float boxSize = 16.0f;
-	const float inset = ui.game == UILIB_GAME_FAKK2 ? 16.0f : 0.0f;
+	const float inset = ui.game == GAME_FAKK ? 16.0f : 0.0f;
 	UIRect box;
 
 	box.x = m_rect.x + inset;

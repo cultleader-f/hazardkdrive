@@ -138,10 +138,6 @@ Called on a normal map change, not on a map_restart
 */
 void SV_InitGameProgs( void )
 {
-	if( !SV_FGame_Enabled() )
-	{
-		Com_Error( ERR_FATAL, "SV_InitGameProgs: no target game, set sv_fgame 1 (FAKK2) or 2 (Alice)" );
-	}
 	SV_FGame_InitProgs();
 }
 

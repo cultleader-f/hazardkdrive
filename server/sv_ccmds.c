@@ -226,7 +226,7 @@ static void SV_Map_f( void )
 		}
 	}
 
-	// save the map name here cause on a map restart we reload the q3config.cfg
+	// save the map name here cause on a map restart we reload the config
 	// and thus nuke the arguments of the map command
 	Q_strncpyz( mapname, map, sizeof( mapname ));
 
@@ -815,7 +815,7 @@ static void SV_SaveGame_f( void )
 
 	if ( !com_sv_running->integer || !SV_FGame_Active() )
 	{
-		Com_Printf( "savegame: not running an active sv_fgame server\n" );
+		Com_Printf( "savegame: no game is running\n" );
 		return;
 	}
 	mapname = Cvar_VariableString( "mapname" );
@@ -968,11 +968,6 @@ static void SV_LoadGame_f( void )
 	int savedTime = 0;
 	int line;
 
-	if ( !SV_FGame_Enabled() )
-	{
-		Com_Printf( "loadgame: sv_fgame is not enabled\n" );
-		return;
-	}
 	if ( Cmd_Argc() >= 2 && Cmd_Argv( 1 )[0] )
 	{
 		Q_strncpyz( slot, Cmd_Argv( 1 ), sizeof( slot ) );

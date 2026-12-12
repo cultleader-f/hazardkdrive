@@ -2,8 +2,8 @@
  * cl_fakk_ui.c -- the client's UI dispatcher and the native uilib bridge
  *
  * The client reaches the UI only through the CL_UI_* functions here. They
- * run the native .urc UI (uilib, ../uilib/ui_public.h); a target game
- * (sv_fgame or cl_fgame not 0) is required.
+ * run the native .urc UI (uilib, ../uilib/ui_public.h) of the game com_game
+ * chose.
  */
 #include "client.h"
 #include "cl_cgame_fakk_public.h"
@@ -11,7 +11,6 @@
 #include "../uilib/ui_public.h"
 
 extern qboolean SV_FGame_Active( void );
-extern qboolean SV_FGame_IsAlice( void );
 extern void *SV_FGame_GetAliceSharedData( void );
 extern const char *SV_FGame_GetConfigstringByIndex( int index );
 extern qboolean SV_FGame_CopyRawPlayerStateForTime( int clientNum, int serverTime, fgame_playerState_t *out );
@@ -207,7 +206,7 @@ static int CL_NUI_Client_GetPlayerStat( int index )
 */
 qboolean CL_FGame_InCinematic( void )
 {
-	const int stat = SV_FGame_IsAlice() ? 5 : 14;
+	const int stat = Com_TargetGame() == GAME_ALICE ? 5 : 14;
 
 	return ( CL_NUI_Client_GetPlayerStat( stat ) & 1 ) ? qtrue : qfalse;
 }
@@ -237,7 +236,7 @@ void CL_FGame_DrawViewBlends( void )
 	   alpha is not 0, drawn as stats[6] says: blended, added, or the drug or
 	   ice fade shader tinted by it. Alice's engine has no letterbox.
 	*/
-	if( SV_FGame_IsAlice() )
+	if( Com_TargetGame() == GAME_ALICE )
 	{
 		if( ps->blend[3] != 0.0f )
 		{
@@ -561,7 +560,6 @@ static void CL_NUI_Command_f( void )
 static void CL_NUI_Init( void )
 {
 	uiimport_t  imp;
-	int         game;
 	int         i;
 
 	Com_Memset( &imp, 0, sizeof( imp ));
@@ -640,9 +638,7 @@ static void CL_NUI_Init( void )
 		Com_Error( ERR_FATAL, "uilib is not version %d", UILIB_API_VERSION );
 	}
 
-	game = ( Cvar_VariableIntegerValue( "sv_fgame" ) == 2 || Cvar_VariableIntegerValue( "cl_fgame" ) == 2 )
-		   ? UILIB_GAME_ALICE : UILIB_GAME_FAKK2;
-	uie->Init( game, cls.glconfig.vidWidth, cls.glconfig.vidHeight );
+	uie->Init( Com_TargetGame(), cls.glconfig.vidWidth, cls.glconfig.vidHeight );
 
 	/* the game's commands, listed by Init */
 	for( i = 0; uie->consoleCommands[i]; i++ )
@@ -672,10 +668,6 @@ Dispatcher
 
 void CL_UI_Init( void )
 {
-	if( !CL_FCGame_Enabled() )
-	{
-		Com_Error( ERR_FATAL, "CL_UI_Init: no target game, set sv_fgame 1 (FAKK2) or 2 (Alice)" );
-	}
 	CL_NUI_Init();
 }
 

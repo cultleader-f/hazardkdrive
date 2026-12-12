@@ -132,7 +132,7 @@ void SV_GetChallenge( netadr_t from )
 
 		Com_DPrintf( "sending getIpAuthorize for %s\n", NET_AdrToString( from ));
 
-		strcpy( game, BASEGAME );
+		strcpy( game, Com_BaseGame() );
 		fs = Cvar_Get( "fs_game", "", CVAR_INIT | CVAR_SYSTEMINFO );
 		if( fs && fs->string[0] != 0 )
 		{
@@ -843,7 +843,7 @@ void SV_WriteDownloadToClient( client_t *cl, msg_t *msg )
 		Com_Printf( "clientDownload: %d : begining \"%s\"\n", cl - svs.clients, cl->downloadName );
 
 		missionPack = FS_idPak( cl->downloadName, "missionpack" );
-		idPack = missionPack || FS_idPak( cl->downloadName, "baseq3" );
+		idPack = missionPack || FS_idPak( cl->downloadName, Com_BaseGame() );
 
 		if( !sv_allowDownload->integer || idPack
 		    || ( cl->downloadSize = FS_SV_FOpenFileRead( cl->downloadName, &cl->download )) <= 0 )

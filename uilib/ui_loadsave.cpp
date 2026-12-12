@@ -326,7 +326,7 @@ FAKK2's list (ref: 7c3e91a2)
 
 bool UILoadGame::IsList( void ) const
 {
-	return ui.game == UILIB_GAME_FAKK2;
+	return ui.game == GAME_FAKK;
 }
 
 bool UILoadGame::ListCommand( const std::string &keyword, const UIArgs &args )

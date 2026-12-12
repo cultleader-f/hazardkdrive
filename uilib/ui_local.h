@@ -11,7 +11,7 @@ extern uiimport_t uii; // the engine's services, copied in UILib_GetAPI
 
 struct uiGlobals_t
 {
-	int game;          // uilibGame_t
+	gameType_t game;
 	int vidWidth;
 	int vidHeight;
 	int realtime;      // last Refresh time, in msec

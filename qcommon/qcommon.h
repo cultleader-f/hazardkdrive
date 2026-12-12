@@ -24,6 +24,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define _QCOMMON_H_
 
 #include "../qcommon/cm_public.h"
+#include "../qcommon/q_game.h"
 
 // #define	PRE_RELEASE_DEMO
 
@@ -470,7 +471,9 @@ issues.
 
 #define MAX_FILE_HANDLES 64
 
-#define BASEGAME "baseq3"
+// engine's own config, so that it neither overwrites nor reads the
+// originals' config.cfg in a retail install
+#define CONFIG_NAME "kdrive.cfg"
 
 qboolean FS_Initialized();
 
@@ -588,7 +591,7 @@ void FS_PureServerSetLoadedPaks( const char *pakSums, const char *pakNames );
 // separated checksums will be checked for files, with the
 // sole exception of .cfg files.
 
-qboolean FS_idPak( char *pak, char *base );
+qboolean FS_idPak( char *pak, const char *base );
 qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring );
 
 void FS_Rename( const char *from, const char *to );
@@ -669,6 +672,8 @@ int Com_Filter( char *filter, char *name, int casesensitive );
 int Com_FilterPath( char *filter, char *name, int casesensitive );
 int Com_RealTime( qtime_t *qtime );
 qboolean Com_SafeMode( void );
+gameType_t Com_TargetGame( void );  // com_game, fixed at startup
+const char *Com_BaseGame( void );   // the game's folder, as the originals name it
 
 void Com_StartupVariable( const char *match );
 // checks for and removes command line "+set var arg" constructs

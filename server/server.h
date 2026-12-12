@@ -325,9 +325,8 @@ void SV_GameSendServerCommand( int clientNum, const char *text );
 qboolean SV_inPVS( const vec3_t p1, const vec3_t p2 );
 qboolean SV_inPVSIgnorePortals( const vec3_t p1, const vec3_t p2 );
 
-// sv_fgame.c (native GetGameApi bridge; sv_fgame 1 = FAKK2, 2 = Alice)
+// sv_fgame.c (native GetGameApi bridge for FAKK2's or Alice's game)
 qboolean SV_FGame_Active( void );
-qboolean SV_FGame_Enabled( void );
 fgame_gentity_t *SV_FGame_GentityNum( int num );
 void SV_FGame_InitProgs( void );
 void SV_FGame_ShutdownProgs( void );

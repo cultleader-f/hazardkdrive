@@ -8,7 +8,7 @@ version 2 or later (see COPYING.txt).
 
 /*
  * sv_fgame.c -- Native GetGameApi (FAKK2 / Alice) server bridge.
- * The only game the server runs: `sv_fgame 1` (FAKK2) or `sv_fgame 2` (Alice).
+ * The only game the server runs: FAKK2's or Alice's, as com_game chose.
  */
 
 #ifdef _WIN32
@@ -21,8 +21,6 @@ version 2 or later (see COPYING.txt).
 #include "sv_fgame_public.h"
 #include "../qcommon/tiki.h"
 #include "../client/snd_public.h"
-
-cvar_t *sv_fgame = NULL;
 
 static fgame_import_t s_fgi;
 static alice_game_import_t s_agi;
@@ -116,11 +114,6 @@ fgame_gentity_t *SV_FGame_GentityNum( int num )
 	return (fgame_gentity_t *)( (byte *)s_fge->gentities + s_fge->gentitySize * num );
 }
 
-qboolean SV_FGame_IsAlice( void )
-{
-	return ( sv_fgame && sv_fgame->integer == 2 ) ? qtrue : qfalse;
-}
-
 void *SV_FGame_GetAliceSharedData( void )
 {
 	return s_aliceSharedData;
@@ -128,12 +121,12 @@ void *SV_FGame_GetAliceSharedData( void )
 
 static fgame_gentity_tail_t *FG_EntTail( fgame_gentity_t *ent )
 {
-	return (fgame_gentity_tail_t *)( (byte *)ent + ( SV_FGame_IsAlice() ? ALICE_ENTITYSTATE_SIZE : FGAME_ENTITYSTATE_SIZE ) );
+	return (fgame_gentity_tail_t *)( (byte *)ent + ( Com_TargetGame() == GAME_ALICE ? ALICE_ENTITYSTATE_SIZE : FGAME_ENTITYSTATE_SIZE ) );
 }
 
 static const fgame_gentity_tail_t *FG_EntTailConst( const fgame_gentity_t *ent )
 {
-	return (const fgame_gentity_tail_t *)( (const byte *)ent + ( SV_FGame_IsAlice() ? ALICE_ENTITYSTATE_SIZE : FGAME_ENTITYSTATE_SIZE ) );
+	return (const fgame_gentity_tail_t *)( (const byte *)ent + ( Com_TargetGame() == GAME_ALICE ? ALICE_ENTITYSTATE_SIZE : FGAME_ENTITYSTATE_SIZE ) );
 }
 
 /* The client's player state: through its entity, else the LocateGameData array. */
@@ -154,12 +147,12 @@ static fgame_playerState_t *FG_ClientPS( int clientNum )
 
 static int *FG_EntSolidPtr( fgame_gentity_t *ent )
 {
-	return SV_FGame_IsAlice() ? &( (alice_entityState_t *)&ent->s )->solid : &ent->s.solid;
+	return Com_TargetGame() == GAME_ALICE ? &( (alice_entityState_t *)&ent->s )->solid : &ent->s.solid;
 }
 
 static int *FG_EntRenderfxPtr( fgame_gentity_t *ent )
 {
-	return SV_FGame_IsAlice() ? &( (alice_entityState_t *)&ent->s )->renderfx : &ent->s.renderfx;
+	return Com_TargetGame() == GAME_ALICE ? &( (alice_entityState_t *)&ent->s )->renderfx : &ent->s.renderfx;
 }
 
 static void SV_FGame_ClearExtraConfigstrings( void )
@@ -227,7 +220,7 @@ int SV_FGame_NumForGentity( const fgame_gentity_t *ent )
 static int SV_FGame_FindConfigstringIndex( const char *name, int start, int max )
 {
 	int i;
-	int maxCS = SV_FGame_IsAlice() ? ALICE_MAX_CONFIGSTRINGS : MAX_CONFIGSTRINGS;
+	int maxCS = Com_TargetGame() == GAME_ALICE ? ALICE_MAX_CONFIGSTRINGS : MAX_CONFIGSTRINGS;
 
 	if ( !name || !name[0] )
 	{
@@ -346,7 +339,7 @@ static char *FG_FS_PrepFileWrite( const char *filename )
 	}
 	if ( !gamedir || !gamedir[0] )
 	{
-		gamedir = BASEGAME;
+		gamedir = Com_BaseGame();
 	}
 	Com_sprintf( path, sizeof( path ), "%s/%s/%s",
 	             Cvar_VariableString( "fs_homepath" ), gamedir, filename ? filename : "" );
@@ -866,31 +859,31 @@ static void FG_ClipToEntity( fgame_trace_t *trace, const vec3_t start, const vec
 
 static int FG_ImageIndex( const char *name )
 {
-	int base = SV_FGame_IsAlice() ? ALICE_CS_IMAGES : FGAME_CS_IMAGES;
+	int base = Com_TargetGame() == GAME_ALICE ? ALICE_CS_IMAGES : FGAME_CS_IMAGES;
 	return SV_FGame_FindConfigstringIndex( name, base, FGAME_MAX_IMAGES );
 }
 
 static int FG_ItemIndex( const char *name )
 {
-	int base = SV_FGame_IsAlice() ? ALICE_CS_ITEMS : FGAME_CS_ITEMS;
+	int base = Com_TargetGame() == GAME_ALICE ? ALICE_CS_ITEMS : FGAME_CS_ITEMS;
 	return SV_FGame_FindConfigstringIndex( name, base, FGAME_MAX_ITEMS );
 }
 
 static int FG_SoundIndex( const char *name )
 {
-	int base = SV_FGame_IsAlice() ? ALICE_CS_SOUNDS : FGAME_CS_SOUNDS;
+	int base = Com_TargetGame() == GAME_ALICE ? ALICE_CS_SOUNDS : FGAME_CS_SOUNDS;
 	return SV_FGame_FindConfigstringIndex( name, base, MAX_SOUNDS );
 }
 
 static int FG_ModelIndex( const char *name )
 {
-	int maxModels = SV_FGame_IsAlice() ? ALICE_MAX_MODELS : FGAME_MAX_MODELS;
+	int maxModels = Com_TargetGame() == GAME_ALICE ? ALICE_MAX_MODELS : FGAME_MAX_MODELS;
 	return SV_FGame_FindConfigstringIndex( name, FGAME_CS_MODELS, maxModels );
 }
 
 static void FG_SetLightStyle( int i, const char *data )
 {
-	int base = SV_FGame_IsAlice() ? ALICE_CS_LIGHTSTYLES : FGAME_CS_LIGHTSTYLES;
+	int base = Com_TargetGame() == GAME_ALICE ? ALICE_CS_LIGHTSTYLES : FGAME_CS_LIGHTSTYLES;
 	if ( i >= 0 && i < FGAME_MAX_LIGHTSTYLES )
 	{
 		FG_SetConfigstring( base + i, data ? data : "" );
@@ -904,7 +897,7 @@ static const char *FG_GameDir( void )
 	{
 		gd = Cvar_VariableString( "fs_basegame" );
 	}
-	return ( gd && gd[0] ) ? gd : BASEGAME;
+	return ( gd && gd[0] ) ? gd : Com_BaseGame();
 }
 
 static int FG_TikiHandle( int modelindex )
@@ -958,7 +951,9 @@ static int FG_NumTags( int modelindex ) { return TIKI_NumTags( FG_TikiHandle( mo
 static void FG_CopyTikiCmd( const tiki_cmd_engine_t *src, fgame_tiki_cmd_t *dst )
 {
 	int i, j;
-	if ( SV_FGame_IsAlice() )
+	switch ( Com_TargetGame() )
+	{
+	case GAME_ALICE:
 	{
 		alice_tiki_cmd_t *ac = (alice_tiki_cmd_t *)dst;
 		ac->num_cmds = src->num_cmds;
@@ -970,9 +965,9 @@ static void FG_CopyTikiCmd( const tiki_cmd_engine_t *src, fgame_tiki_cmd_t *dst 
 			for ( j = 0; j < n; j++ )
 				ac->cmds[i].args[j] = src->cmds[i].args[j];
 		}
+		break;
 	}
-	else
-	{
+	case GAME_FAKK:
 		dst->num_cmds = src->num_cmds;
 		for ( i = 0; i < src->num_cmds; i++ )
 		{
@@ -982,6 +977,7 @@ static void FG_CopyTikiCmd( const tiki_cmd_engine_t *src, fgame_tiki_cmd_t *dst 
 			for ( j = 0; j < n; j++ )
 				dst->cmds[i].args[j] = src->cmds[i].args[j];
 		}
+		break;
 	}
 }
 
@@ -1471,15 +1467,6 @@ qboolean SV_FGame_Active( void )
 	return s_fge != NULL;
 }
 
-qboolean SV_FGame_Enabled( void )
-{
-	if ( !sv_fgame )
-	{
-		sv_fgame = Cvar_Get( "sv_fgame", "0", CVAR_LATCH );
-	}
-	return sv_fgame && sv_fgame->integer != 0;
-}
-
 void SV_FGame_InitProgs( void )
 {
 #ifdef _WIN32
@@ -1495,20 +1482,21 @@ void SV_FGame_InitProgs( void )
 		SV_FGame_ShutdownProgs();
 	}
 
-	if ( SV_FGame_IsAlice() )
+	switch ( Com_TargetGame() )
 	{
+	case GAME_ALICE:
 		dllNames[0] = "fgamex86.dll";
 		dllNames[1] = "gamex86.dll";
-	}
-	else
-	{
+		break;
+	case GAME_FAKK:
 		dllNames[0] = "gamex86.dll";
 		dllNames[1] = "fgamex86.dll";
+		break;
 	}
 
 	gamedirs[0] = Cvar_VariableString( "fs_game" );
 	gamedirs[1] = Cvar_VariableString( "fs_basegame" );
-	gamedirs[2] = BASEGAME;
+	gamedirs[2] = Com_BaseGame();
 
 	for ( j = 0; j < 2 && !s_fgameDll; j++ )
 	{
@@ -1556,7 +1544,7 @@ void SV_FGame_InitProgs( void )
 	Com_Memset( s_aliceSharedData, 0, sizeof( s_aliceSharedData ) );
 	SV_FGame_ClearExtraConfigstrings();
 	SV_FGame_InitImports();
-	s_fge = getGameApi( SV_FGame_IsAlice() ? (fgame_import_t *)&s_agi : &s_fgi );
+	s_fge = getGameApi( Com_TargetGame() == GAME_ALICE ? (fgame_import_t *)&s_agi : &s_fgi );
 	if ( !s_fge || s_fge->apiversion != FGAME_API_VERSION )
 	{
 		int ver = s_fge ? s_fge->apiversion : -1;
@@ -1906,18 +1894,21 @@ void SV_FGame_GetEntityState( int entNum, entityState_t *out )
 	out->loopSound = ent->s.loopSound;
 	out->modelindex = ent->s.modelindex;
 	out->frame = ent->s.frame;
-	if ( SV_FGame_IsAlice() )
+	switch ( Com_TargetGame() )
+	{
+	case GAME_ALICE:
 	{
 		const alice_entityState_t *as = (const alice_entityState_t *)&ent->s;
 		out->clientNum = as->clientNum;
 		out->groundEntityNum = as->groundEntityNum;
 		out->solid = as->solid;
+		break;
 	}
-	else
-	{
+	case GAME_FAKK:
 		out->clientNum = ent->s.clientNum;
 		out->groundEntityNum = ent->s.groundEntityNum;
 		out->solid = ent->s.solid;
+		break;
 	}
 }
 
@@ -2193,7 +2184,7 @@ qboolean SV_FGame_CopyRawEntityStateEx( int entNum, void *out, int outSize )
 	{
 		return qfalse;
 	}
-	srcSize = SV_FGame_IsAlice() ? ALICE_ENTITYSTATE_SIZE : FGAME_ENTITYSTATE_SIZE;
+	srcSize = Com_TargetGame() == GAME_ALICE ? ALICE_ENTITYSTATE_SIZE : FGAME_ENTITYSTATE_SIZE;
 	if ( outSize < srcSize )
 	{
 		srcSize = outSize;
@@ -2201,13 +2192,20 @@ qboolean SV_FGame_CopyRawEntityStateEx( int entNum, void *out, int outSize )
 	Com_Memcpy( out, &ent->s, srcSize );
 	if ( entNum >= 0 && entNum < MAX_GENTITIES && s_isSkyEntity[entNum] )
 	{
-		if ( SV_FGame_IsAlice() && outSize >= ALICE_ENTITYSTATE_SIZE )
+		switch ( Com_TargetGame() )
 		{
-			( (alice_entityState_t *)out )->renderfx |= FGAME_RF_SKYENTITY;
-		}
-		else if ( !SV_FGame_IsAlice() && outSize >= FGAME_ENTITYSTATE_SIZE )
-		{
-			( (fgame_entityState_t *)out )->renderfx |= FGAME_RF_SKYENTITY;
+		case GAME_ALICE:
+			if ( outSize >= ALICE_ENTITYSTATE_SIZE )
+			{
+				( (alice_entityState_t *)out )->renderfx |= FGAME_RF_SKYENTITY;
+			}
+			break;
+		case GAME_FAKK:
+			if ( outSize >= FGAME_ENTITYSTATE_SIZE )
+			{
+				( (fgame_entityState_t *)out )->renderfx |= FGAME_RF_SKYENTITY;
+			}
+			break;
 		}
 	}
 	return qtrue;
@@ -2223,7 +2221,7 @@ void SV_FGame_Cmd_f( void )
 	char buf[1024];
 	if ( !SV_FGame_Active() || !s_fge || !s_fge->ConsoleCommand )
 	{
-		Com_Printf( "fgame_cmd: sv_fgame not active\n" );
+		Com_Printf( "fgame_cmd: the game is not running\n" );
 		return;
 	}
 	if ( Cmd_Argc() < 2 )
@@ -2247,7 +2245,7 @@ void SV_FGame_Dump_f( void )
 
 	if ( !SV_FGame_Active() || !s_fge || !s_fge->gentities )
 	{
-		Com_Printf( "fgame_dump: sv_fgame not active\n" );
+		Com_Printf( "fgame_dump: the game is not running\n" );
 		return;
 	}
 	limit = s_fge->num_entities;
@@ -2286,8 +2284,8 @@ void SV_FGame_Dump_f( void )
 		if ( ( e->s.eType == 0 || e->s.eType == 1 ) && shownAnim < 8 )
 		{
 			const char *mname = ( e->s.modelindex > 0 ) ? SV_FGame_GetConfigstringByIndex( FGAME_CS_MODELS + e->s.modelindex ) : "";
-			float escale = SV_FGame_IsAlice() ? ( (alice_entityState_t *)&e->s )->scale : e->s.scale;
-			float ealpha = SV_FGame_IsAlice() ? ( (alice_entityState_t *)&e->s )->alpha : e->s.alpha;
+			float escale = Com_TargetGame() == GAME_ALICE ? ( (alice_entityState_t *)&e->s )->scale : e->s.scale;
+			float ealpha = Com_TargetGame() == GAME_ALICE ? ( (alice_entityState_t *)&e->s )->alpha : e->s.alpha;
 			Com_Printf( "  ANIM #%d: eType=%d model=%d('%s') svF=0x%x rfx=0x%x linked=%d clus=%d scale=%.2f alpha=%.2f anim=%d org=(%.0f %.0f %.0f)\n",
 			            i, e->s.eType, e->s.modelindex, mname, t->svFlags, rfx, t->linked,
 			            sv.svEntities[i].numClusters, escale, ealpha, e->s.anim,
