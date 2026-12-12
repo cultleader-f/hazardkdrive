@@ -771,6 +771,9 @@ void CL_ClearState( void )
 
 //	S_StopAllSounds();
 
+	// FAKK2's fadesound lasts until the next level, a restart or a disconnect
+	S_FadeSound( 0 );
+
 	Com_Memset( &cl, 0, sizeof( cl ));
 }
 

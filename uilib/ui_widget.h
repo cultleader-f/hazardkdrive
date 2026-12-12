@@ -566,6 +566,60 @@ private:
 	bool   m_popupFontTried = false;
 };
 
+// MultiLineEdit (FAKK2's UIMultiLineEdit with its UIVertScroll; ref: 92262db6):
+// a box of text lines with a scrollbar on the right. FAKK2 uses it once, read
+// only ("edit 0"), for ui/gfxinfo.urc's driver details (linkcvar r_gfxinfo).
+// It shows the linked cvar and follows it as it changes (ui_mledit.cpp)
+class UIMultiLineEdit : public UIWidget
+{
+public:
+	UIMultiLineEdit() : UIWidget( "MultiLineEdit" ) {}
+	bool Command( const std::string &keyword, const UIArgs &args ) override;
+	bool IsInteractive( void ) const override { return !m_noInput; }
+	void Activate( void ) override {}
+	void MousePressed( float x, float y ) override;
+	void MouseDragged( float x, float y ) override;
+	void MouseReleased( float x, float y, bool inside ) override;
+	bool KeyEvent( int key ) override;
+	bool CapturesMouse( void ) const override { return m_pressed == PRESS_THUMB; }
+
+protected:
+	void Draw( float alpha ) override;
+
+private:
+	enum
+	{
+		PRESS_NONE,
+		PRESS_UP,        // the arrows
+		PRESS_DOWN,
+		PRESS_PAGE_UP,   // the track above or below the thumb
+		PRESS_PAGE_DOWN,
+		PRESS_THUMB
+	};
+
+	void  SetData( const std::string &data ); // the lines of a text
+	fontheader_t *Font( void ) const;
+	float LineHeight( void ) const;
+	int   PageLines( void ) const;   // the whole lines that fit
+	bool  Scrolls( void ) const;     // more lines than fit
+	void  ScrollTo( int top );
+	void  ScrollStep( void );        // one step of the pressed arrow or track
+	float TrackHeight( void ) const; // between the arrows
+	UIRect ThumbRect( void ) const;
+	void  DrawBox( const UIRect &rect, const UIColor &inside, float alpha );
+	void  DrawArrow( float y, const char *glyph, bool pressed, float alpha );
+
+	std::vector<std::string> m_lines;
+	std::string m_data;            // the text the lines came from
+	int   m_top = 0;               // the first line shown
+	int   m_pressed = PRESS_NONE;
+	int   m_nextRepeat = 0;        // realtime of the pressed part's next step
+	float m_dragOffset = 0.0f;     // the cursor below the thumb's top
+	bool  m_edit = true;           // "edit": we show text only either way
+	fontheader_t *m_marlett = nullptr; // the arrows' symbol font
+	bool  m_marlettTried = false;
+};
+
 // FakkLoadGameClass (Alice's UIFAKKLoadGameClass; ref: 2346a78c): an
 // invisible controller for ui/loadsave.urc. It lists the saves six to a page
 // and fills the menu's LoadSaveShotN, LoadButtonN, BigSaveShot, MapName,

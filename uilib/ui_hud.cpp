@@ -993,6 +993,8 @@ void UI_DrawHUD( int realtime )
 	{
 		UI_DrawFakkHud();
 		UI_BeginFrame();
+		UI_DrawInventory();
+		UI_BeginFrame();
 	}
 	if ( s_dialog && uii.Cvar_GetValue( "ui_subtitles" ) != 0.0f && !UI_CurrentMenu() )
 	{
@@ -1017,9 +1019,14 @@ void UI_CenterPrint_f( void )
 		uii.Printf( "Usage: centerprint string [alpha]\n" );
 		return;
 	}
+	UI_CenterPrint( uii.Cmd_Argv( 1 ), UI_PrintAlphaArg( 2 ) );
+}
+
+void UI_CenterPrint( const char *text, float alpha )
+{
 	if ( s_centerPrint )
 	{
-		s_centerPrint->Set( uii.Cmd_Argv( 1 ), UI_PrintAlphaArg( 2 ) );
+		s_centerPrint->Set( text, alpha );
 	}
 }
 

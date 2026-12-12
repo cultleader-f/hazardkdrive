@@ -1129,6 +1129,71 @@ void CL_AddKeyUpCommands( int key, char *kb )
 
 /*
 ===================
+CL_KeyBinding
+
+Sends a key down's bound action
+===================
+*/
+static void CL_KeyBinding( int key, unsigned time )
+{
+	char *kb;
+	char cmd[1024];
+
+	kb = keys[key].binding;
+	if( !kb )
+	{
+		if( key >= 200 )
+		{
+			Com_Printf( "%s is unbound, use controls menu to set.\n",
+				    Key_KeynumToString( key ));
+		}
+	}
+	else if( kb[0] == '+' )
+	{
+		int  i;
+		char button[1024], *buttonPtr;
+		buttonPtr = button;
+		for( i = 0;; i++ )
+		{
+			if( kb[i] == ';' || !kb[i] )
+			{
+				*buttonPtr = '\0';
+				if( button[0] == '+' )
+				{
+					// button commands add keynum and time as parms so that multiple
+					// sources can be discriminated and subframe corrected
+					Com_sprintf( cmd, sizeof( cmd ), "%s %i %i\n", button, key, time );
+					Cbuf_AddText( cmd );
+				}
+				else
+				{
+					// down-only command
+					Cbuf_AddText( button );
+					Cbuf_AddText( "\n" );
+				}
+				buttonPtr = button;
+				while(( kb[i] <= ' ' || kb[i] == ';' ) && kb[i] != 0 )
+				{
+					i++;
+				}
+			}
+			*buttonPtr++ = kb[i];
+			if( !kb[i] )
+			{
+				break;
+			}
+		}
+	}
+	else
+	{
+		// down-only command
+		Cbuf_AddText( kb );
+		Cbuf_AddText( "\n" );
+	}
+}
+
+/*
+===================
 CL_KeyEvent
 
 Called by the system for both key up and key down events
@@ -1137,7 +1202,6 @@ Called by the system for both key up and key down events
 void CL_KeyEvent( int key, qboolean down, unsigned time )
 {
 	char *kb;
-	char cmd[1024];
 
 	// update auto-repeat status and BUTTON_ANY status
 	keys[key].down = down;
@@ -1233,6 +1297,11 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 
 		if( !( cls.keyCatchers & KEYCATCH_UI ))
 		{
+			// FAKK2's inventory opened from the keyboard closes
+			if( CL_UI_GameKeyEvent( key ))
+			{
+				return;
+			}
 			if( cls.state == CA_CINEMATIC && CL_UI_IsNative() )
 			{
 				/* Alice: escape ends the cinematic, and its shutdown
@@ -1244,10 +1313,10 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 			{
 				if ( CL_FCGame_Active() )
 				{
-					/* FAKK2: escape skips a cinematic while the level is in one
-					   (from its "cinematic" to its "noncinematic", cameras or
-					   not); a second escape within a second opens the menu
-					   (ref: 4abfca3b) */
+					/* FAKK2 and Alice: escape skips a cinematic while the level
+					   is in one (from its "cinematic" to its "noncinematic",
+					   cameras or not); a second escape within a second opens
+					   the menu (ref: 4abfca3b, 072daa0b) */
 					static int lastEscape = -1000000;
 					qboolean again = ( cls.realtime - lastEscape < 1000 ) ? qtrue : qfalse;
 
@@ -1313,7 +1382,12 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 	}
 	else if( cls.keyCatchers & KEYCATCH_UI )
 	{
-		CL_UI_KeyEvent( key, down );
+		// FAKK2's inventory passes back the keys it does not use: the
+		// player still moves
+		if( !CL_UI_KeyEvent( key, down ) && cls.state == CA_ACTIVE )
+		{
+			CL_KeyBinding( key, time );
+		}
 	}
 	else if( cls.keyCatchers & KEYCATCH_CGAME )
 	{
@@ -1330,60 +1404,9 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 	{
 		Console_Key( key );
 	}
-	else
+	else if( !CL_UI_GameKeyEvent( key ))
 	{
-		// send the bound action
-		kb = keys[key].binding;
-		if( !kb )
-		{
-			if( key >= 200 )
-			{
-				Com_Printf( "%s is unbound, use controls menu to set.\n",
-					    Key_KeynumToString( key ));
-			}
-		}
-		else if( kb[0] == '+' )
-		{
-			int  i;
-			char button[1024], *buttonPtr;
-			buttonPtr = button;
-			for( i = 0;; i++ )
-			{
-				if( kb[i] == ';' || !kb[i] )
-				{
-					*buttonPtr = '\0';
-					if( button[0] == '+' )
-					{
-						// button commands add keynum and time as parms so that multiple
-						// sources can be discriminated and subframe corrected
-						Com_sprintf( cmd, sizeof( cmd ), "%s %i %i\n", button, key, time );
-						Cbuf_AddText( cmd );
-					}
-					else
-					{
-						// down-only command
-						Cbuf_AddText( button );
-						Cbuf_AddText( "\n" );
-					}
-					buttonPtr = button;
-					while(( kb[i] <= ' ' || kb[i] == ';' ) && kb[i] != 0 )
-					{
-						i++;
-					}
-				}
-				*buttonPtr++ = kb[i];
-				if( !kb[i] )
-				{
-					break;
-				}
-			}
-		}
-		else
-		{
-			// down-only command
-			Cbuf_AddText( kb );
-			Cbuf_AddText( "\n" );
-		}
+		CL_KeyBinding( key, time );
 	}
 }
 

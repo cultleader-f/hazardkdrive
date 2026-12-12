@@ -291,9 +291,12 @@ UIWidget *UI_FindWidget( const std::string &name )
 	return nullptr;
 }
 
-static void UI_UpdateCatcher( void )
+// the menus take keyboard and mouse; FAKK2's inventory opened for the mouse
+// takes them too, but the game goes on
+void UI_UpdateKeyCatcher( void )
 {
-	UI_SetKeyCatcher( !s_stack.empty() );
+	UI_SetKeyCatcher( !s_stack.empty() ? UILIB_CATCH_MENU
+	                  : UI_InventoryWantsMouse() ? UILIB_CATCH_GAME : UILIB_CATCH_NONE );
 }
 
 bool UI_PushMenu( const std::string &name )
@@ -316,10 +319,11 @@ bool UI_PushMenu( const std::string &name )
 		current->Hide();
 	}
 
+	UI_CloseInventory();
 	s_stack.push_back( menu );
 	menu->Show();
 	UI_MenuMouseMoved();
-	UI_UpdateCatcher();
+	UI_UpdateKeyCatcher();
 	return true;
 }
 
@@ -338,7 +342,7 @@ void UI_PopMenu( void )
 		current->Show();
 		UI_MenuMouseMoved();
 	}
-	UI_UpdateCatcher();
+	UI_UpdateKeyCatcher();
 }
 
 void UI_ClearMenus( void )
@@ -348,7 +352,7 @@ void UI_ClearMenus( void )
 		s_stack.back()->Hide();
 		s_stack.pop_back();
 	}
-	UI_UpdateCatcher();
+	UI_UpdateKeyCatcher();
 }
 
 // closes every menu if one is up, and opens name unless it was the current one
@@ -409,9 +413,15 @@ bool UI_MenuIsFullscreen( void )
 void UI_DrawMenus( void )
 {
 	UIMenu *current = UI_CurrentMenu();
+	bool cursor = ui.showMouse && ( current || UI_InventoryWantsMouse() );
 
 	if ( !current && s_overlays.empty() )
 	{
+		if ( cursor )
+		{
+			UI_BeginFrame();
+			UI_DrawCursor();
+		}
 		return;
 	}
 
@@ -434,7 +444,7 @@ void UI_DrawMenus( void )
 	}
 	UI_ClipToVirtualScreen( false );
 
-	if ( current && ui.showMouse )
+	if ( cursor )
 	{
 		UI_DrawCursor();
 	}

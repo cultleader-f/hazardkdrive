@@ -436,7 +436,11 @@ void S_PaintChannels( int endtime )
 	int       sampleOffset;
 
 
-	snd_vol = s_volume->value * 255;
+	int       fade;
+
+	// FAKK2's fadesound: the channels and the stream fade together
+	fade = (int)( S_FadeFraction() * 256 );
+	snd_vol = s_volume->value * 255 * fade / 256;
 
 // Com_Printf ("%i to %i\n", s_paintedtime, endtime);
 	while( s_paintedtime < endtime )
@@ -469,7 +473,8 @@ void S_PaintChannels( int endtime )
 			for( i = s_paintedtime; i < stop; i++ )
 			{
 				s = i & ( MAX_RAW_SAMPLES - 1 );
-				paintbuffer[i - s_paintedtime] = s_rawsamples[s];
+				paintbuffer[i - s_paintedtime].left = s_rawsamples[s].left * fade / 256;
+				paintbuffer[i - s_paintedtime].right = s_rawsamples[s].right * fade / 256;
 			}
 //		if (i != end)
 //			Com_Printf ("partial stream\n");

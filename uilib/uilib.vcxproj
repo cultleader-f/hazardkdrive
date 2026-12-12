@@ -63,6 +63,8 @@
     <ClCompile Include="ui_draw.cpp" />
     <ClCompile Include="ui_fakk.cpp" />
     <ClCompile Include="ui_pulldown.cpp" />
+    <ClCompile Include="ui_mledit.cpp" />
+    <ClCompile Include="ui_inventory.cpp" />
     <ClCompile Include="ui_main.cpp" />
     <ClCompile Include="ui_menu.cpp" />
     <ClCompile Include="ui_script.cpp" />
@@ -70,6 +72,7 @@
     <ClCompile Include="ui_widget3d.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="ui_inventory.h" />
     <ClInclude Include="ui_local.h" />
     <ClInclude Include="ui_public.h" />
     <ClInclude Include="ui_script.h" />

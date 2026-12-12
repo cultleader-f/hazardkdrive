@@ -17,6 +17,7 @@
 #include "../uilib/ui_public.h"
 
 extern qboolean SV_FGame_Active( void );
+extern qboolean SV_FGame_IsAlice( void );
 extern void *SV_FGame_GetAliceSharedData( void );
 extern const char *SV_FGame_GetConfigstringByIndex( int index );
 extern qboolean SV_FGame_CopyRawPlayerStateForTime( int clientNum, int serverTime, fgame_playerState_t *out );
@@ -90,9 +91,14 @@ static int CL_NUI_Key_IsDown( int keynum )
 	return Key_IsDown( keynum ) ? 1 : 0;
 }
 
-static void CL_NUI_SetKeyCatcher( int wantsInput )
+/* UILIB_CATCH_GAME: FAKK2's inventory has keyboard and mouse, and the player
+   still moves (CL_UI_GameGoesOn) */
+static int s_nuiCatcher;
+
+static void CL_NUI_SetKeyCatcher( int mode )
 {
-	if( wantsInput )
+	s_nuiCatcher = mode;
+	if( mode != UILIB_CATCH_NONE )
 	{
 		cls.keyCatchers |= KEYCATCH_UI;
 	}
@@ -139,8 +145,20 @@ static int CL_NUI_Client_GetHealth( void )
 	return cl.snap.ps.stats[0];
 }
 
+/* a name without a path is a global alias, as the cgame's sounds: FAKK2's
+   inventory sounds (snd_inv_select, from global/global0.scr) */
 static int CL_NUI_Snd_RegisterSound( const char *name )
 {
+	const char *resolved;
+
+	if( name && name[0] && !strchr( name, '/' ) && !strchr( name, '\\' ) && !strchr( name, '.' ))
+	{
+		resolved = TIKI_GlobalAlias_FindRandom( name );
+		if( resolved && resolved[0] )
+		{
+			name = resolved;
+		}
+	}
 	return S_RegisterSound( name, qfalse );
 }
 
@@ -189,10 +207,16 @@ static int CL_NUI_Client_GetPlayerStat( int index )
 	return ps->stats[index];
 }
 
-/* FAKK2's STAT_CINEMATIC bit 0: the level is in a cinematic (level.cinematic) */
+/*
+   The level is in a cinematic: bit 0 of FAKK2's STAT_CINEMATIC (stats[14],
+   level.cinematic), and in Alice bit 0 of stats[5], the bit that also hides
+   its HUD (ref: 072daa0b)
+*/
 qboolean CL_FGame_InCinematic( void )
 {
-	return ( CL_NUI_Client_GetPlayerStat( 14 ) & 1 ) ? qtrue : qfalse;
+	const int stat = SV_FGame_IsAlice() ? 5 : 14;
+
+	return ( CL_NUI_Client_GetPlayerStat( stat ) & 1 ) ? qtrue : qfalse;
 }
 
 /*
@@ -214,6 +238,36 @@ void CL_FGame_DrawViewBlends( void )
 	}
 	w = (float)cls.glconfig.vidWidth;
 	h = (float)cls.glconfig.vidHeight;
+
+	/*
+	   Alice's fade (ref: eb5ef51e): ps.blend over the whole screen while its
+	   alpha is not 0, drawn as stats[6] says: blended, added, or the drug or
+	   ice fade shader tinted by it. Alice's engine has no letterbox.
+	*/
+	if( SV_FGame_IsAlice() )
+	{
+		if( ps->blend[3] != 0.0f )
+		{
+			re.SetColor( ps->blend );
+			switch( ps->stats[6] )
+			{
+			case 0:
+				re.DrawBox( 0, 0, w, h );
+				break;
+			case 1:
+				re.AddBox( 0, 0, w, h );
+				break;
+			case 2:
+				re.DrawStretchPic( 0, 0, w, h, 0, 0, 1, 1, re.RegisterShaderNoMip( "textures/special/drugfade" ));
+				break;
+			case 3:
+				re.DrawStretchPic( 0, 0, w, h, 0, 0, 1, 1, re.RegisterShaderNoMip( "textures/special/icefade" ));
+				break;
+			}
+			re.SetColor( NULL );
+		}
+		return;
+	}
 
 	if( ps->blend[3] > 0.0f )
 	{
@@ -594,14 +648,15 @@ static void CL_NUI_Init( void )
 		Com_Error( ERR_FATAL, "uilib is not version %d", UILIB_API_VERSION );
 	}
 
+	game = ( Cvar_VariableIntegerValue( "sv_fgame" ) == 2 || Cvar_VariableIntegerValue( "cl_fgame" ) == 2 )
+		   ? UILIB_GAME_ALICE : UILIB_GAME_FAKK2;
+	uie->Init( game, cls.glconfig.vidWidth, cls.glconfig.vidHeight );
+
+	/* the game's commands, listed by Init */
 	for( i = 0; uie->consoleCommands[i]; i++ )
 	{
 		Cmd_AddCommand( uie->consoleCommands[i], CL_NUI_Command_f );
 	}
-
-	game = ( Cvar_VariableIntegerValue( "sv_fgame" ) == 2 || Cvar_VariableIntegerValue( "cl_fgame" ) == 2 )
-		   ? UILIB_GAME_ALICE : UILIB_GAME_FAKK2;
-	uie->Init( game, cls.glconfig.vidWidth, cls.glconfig.vidHeight );
 }
 
 static void CL_NUI_Shutdown( void )
@@ -614,6 +669,7 @@ static void CL_NUI_Shutdown( void )
 		Cmd_RemoveCommand( uie->consoleCommands[i] );
 	}
 	uie = NULL;
+	s_nuiCatcher = UILIB_CATCH_NONE;
 }
 
 /*
@@ -793,17 +849,36 @@ void CL_UI_DrawConnectScreen( qboolean overlay )
 	}
 }
 
-void CL_UI_KeyEvent( int key, qboolean down )
+/* qfalse if the UI did not use the key: FAKK2's inventory passes back the
+   keys it does not move through, and their bindings run */
+qboolean CL_UI_KeyEvent( int key, qboolean down )
 {
 	if( uie )
 	{
-		uie->KeyEvent( key, down );
-		return;
+		return uie->KeyEvent( key, down ) ? qtrue : qfalse;
 	}
 	if( uivm )
 	{
 		VM_Call( uivm, UI_KEY_EVENT, key, down );
 	}
+	return qtrue;
+}
+
+/* a key down in the game, before its binding runs: qtrue if the UI used it
+   (FAKK2's inventory opened from the keyboard) */
+qboolean CL_UI_GameKeyEvent( int key )
+{
+	if( uie && cls.state == CA_ACTIVE )
+	{
+		return uie->GameKeyEvent( key ) ? qtrue : qfalse;
+	}
+	return qfalse;
+}
+
+/* the UI has the keys but the player still moves: not talking */
+qboolean CL_UI_GameGoesOn( void )
+{
+	return ( uie && s_nuiCatcher == UILIB_CATCH_GAME ) ? qtrue : qfalse;
 }
 
 void CL_UI_CharEvent( int ch )

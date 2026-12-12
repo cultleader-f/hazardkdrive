@@ -837,11 +837,16 @@ void UIWidget::Display( float parentAlpha )
 	{
 		UI_FillRect( m_rect, m_bgColor, m_bgColor.a * alpha );
 	}
-	UI_DrawPic( m_rect, m_shader, m_tileShader, picAlpha );
-	UI_DrawPic( m_rect, m_staticShader, false, picAlpha );
+	// Alice draws the widget's shaders in white; FAKK2's UIWidget::Display
+	// (ref: 7eed9b9f) in the fgcolor, so a shader with rgbGen global takes it
+	// (common.inc's clouds, fgcolor 0.2: a faint mist)
+	static const UIColor white;
+	const UIColor &picColor = ui.game == UILIB_GAME_FAKK2 ? m_fgColor : white;
+	UI_DrawPicColor( m_rect, m_shader, m_tileShader, picColor, picAlpha );
+	UI_DrawPicColor( m_rect, m_staticShader, false, picColor, picAlpha );
 	if ( m_hovered )
 	{
-		UI_DrawPic( m_rect, m_hoverShader, false, picAlpha );
+		UI_DrawPicColor( m_rect, m_hoverShader, false, picColor, picAlpha );
 	}
 
 	Draw( alpha );
@@ -1531,6 +1536,10 @@ std::unique_ptr<UIWidget> UI_CreateWidget( const std::string &type )
 	if ( !_stricmp( type.c_str(), "PulldownMenuContainer" ) )
 	{
 		return std::make_unique<UIPulldownMenuContainer>();
+	}
+	if ( !_stricmp( type.c_str(), "MultiLineEdit" ) )
+	{
+		return std::make_unique<UIMultiLineEdit>();
 	}
 
 	// Slider, CheckBox, Field, List, ...: drawn as their colors and shaders

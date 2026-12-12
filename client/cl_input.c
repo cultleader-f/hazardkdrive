@@ -791,7 +791,9 @@ void CL_CmdButtons( usercmd_t *cmd )
 		in_buttons[i].wasPressed = qfalse;
 	}
 
-	if( cls.keyCatchers )
+	/* FAKK2's inventory for the mouse has the keys, but the player still
+	   moves: BUTTON_TALK would stop the player (FAKK2's pmove) */
+	if( cls.keyCatchers && !CL_UI_GameGoesOn() )
 	{
 		cmd->buttons |= BUTTON_TALK;
 	}

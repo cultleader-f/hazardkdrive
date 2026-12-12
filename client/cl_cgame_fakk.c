@@ -189,10 +189,41 @@ static clipHandle_t FCG_CM_TempBoxModel( const vec3_t mins, const vec3_t maxs, i
 	return CM_TempBoxModel( mins, maxs, qfalse );
 }
 
+/* Alice's renderer fills 24-byte markFragment_t fragments (two ints + plane);
+   FAKK2's cgame passes an array of Q3's 8-byte { firstPoint, numPoints } ones.
+   Passed straight through, the renderer wrote past the cgame's array and the
+   cgame read plane floats as point counts: a blood splat crashed in
+   CG_ImpactMark (ref: 65cd3c82). Alice's cgame has the renderer's 24-byte
+   layout and calls re.MarkFragments directly. */
+typedef struct
+{
+	int firstPoint;
+	int numPoints;
+} fcg_q3MarkFragment_t;
+
+typedef char fcg_q3_markfragment_is_8[( sizeof( fcg_q3MarkFragment_t ) == 8 ) ? 1 : -1];
+typedef char fcg_markfragment_is_0x18[( sizeof( markFragment_t ) == 0x18 ) ? 1 : -1];
+
+#define FCG_MAX_MARK_FRAGMENTS 256
+
 static int FCG_CM_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projection, int maxPoints,
                                  vec3_t pointBuffer, int maxFragments, markFragment_t *fragmentBuffer )
 {
-	return re.MarkFragments( numPoints, points, projection, maxPoints, pointBuffer, maxFragments, fragmentBuffer );
+	markFragment_t        fragments[FCG_MAX_MARK_FRAGMENTS];
+	fcg_q3MarkFragment_t *out = (fcg_q3MarkFragment_t *)fragmentBuffer;
+	int                   count, i;
+
+	if( maxFragments > FCG_MAX_MARK_FRAGMENTS )
+	{
+		maxFragments = FCG_MAX_MARK_FRAGMENTS;
+	}
+	count = re.MarkFragments( numPoints, points, projection, maxPoints, pointBuffer, maxFragments, fragments );
+	for( i = 0; i < count; i++ )
+	{
+		out[i].firstPoint = fragments[i].firstPoint;
+		out[i].numPoints = fragments[i].numPoints;
+	}
+	return count;
 }
 
 /* -------------------------------------------------------------------------
@@ -1256,6 +1287,9 @@ static void CL_FCGame_InitImports( void )
 	s_acgi.base.Tag_Orientation = (orientation_t (*)( int, int, int, int, float, int *, vec4_t * ))FCG_Tag_OrientationAlice;
 	s_acgi.base.Tag_OrientationEx = (orientation_t (*)( int, int, int, int, float, int *, vec4_t *, int, int, float, qboolean, qboolean, int, int, int, int, float ))FCG_Tag_OrientationExAlice;
 	s_acgi.base.Tag_NamedOrientation = (orientation_t (*)( int, int, int, float, const char *, int *, vec4_t * ))FCG_Tag_NamedOrientationAlice;
+	/* Alice's cgame uses the renderer's own mark fragments: no conversion
+	   (ref: 65cd3c82) */
+	s_acgi.base.CM_MarkFragments = re.MarkFragments;
 	s_acgi.GetSharedData = SV_FGame_GetAliceSharedData;
 }
 

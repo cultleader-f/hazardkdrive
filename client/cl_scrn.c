@@ -579,6 +579,14 @@ void SCR_UpdateScreen( void )
 		int t0 = hitchThresh ? Sys_Milliseconds() : 0;
 		int t1, t2;
 
+		// the shader time of the 2D drawn without a 3D scene before it (the
+		// menus: FAKK2's scrolling clouds): Alice's renderer does not set it
+		// in its 2D setup, as Q3's did; a scene sets its own for what follows
+		if( re.SetRenderTime )
+		{
+			re.SetRenderTime( cls.realtime );
+		}
+
 		// if running in stereo, we need to draw the frame twice
 		if( cls.glconfig.stereoEnabled )
 		{

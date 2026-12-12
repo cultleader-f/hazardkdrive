@@ -20,7 +20,7 @@ struct uiGlobals_t
 	int mouseY;
 	bool showMouse;    // ui_showmouse / ui_hidemouse
 
-	bool hasCatcher;   // the UI holds the engine's key catcher
+	int catcher;       // the engine's key catcher the UI holds: UILIB_CATCH_*
 	int requestedMenu; // last UILIB_MENU_* asked for by the engine
 };
 
@@ -28,7 +28,7 @@ extern uiGlobals_t ui;
 
 /* ui_main.cpp */
 const char *UI_GameName( void );
-void UI_SetKeyCatcher( bool wantsInput );
+void UI_SetKeyCatcher( int catcher ); // UILIB_CATCH_*
 void UI_Execute( const std::string &command ); // appends to the command buffer, with a newline
 void UI_Warning( const char *fmt, ... );       // developer messages
 
@@ -46,6 +46,7 @@ void  UI_SetOrigin( float x, float y );       // the menu's corner, added to eve
 void  UI_FillScreen( const UIColor &color );  // the whole screen, black bars included
 void  UI_FillRect( const UIRect &rect, const UIColor &color, float alpha );
 void  UI_DrawPic( const UIRect &rect, int shader, bool tile, float alpha );
+void  UI_DrawPicColor( const UIRect &rect, int shader, bool tile, const UIColor &color, float alpha );
 void  UI_DrawSubPic( const UIRect &rect, int shader, float s1, float t1, float s2, float t2, const UIColor &color );
 void  UI_RectToScreen( const UIRect &rect, float *x, float *y, float *w, float *h ); // under the origin
 void  UI_DrawString( fontheader_t *font, const char *text, float x, float y, float scale, float angle,
@@ -87,6 +88,7 @@ void  UI_DrawMenus( void );
 void  UI_MenuKeyEvent( int key, bool down );
 void  UI_MenuMouseMoved( void );
 void  UI_MenuCharEvent( int ch );
+void  UI_UpdateKeyCatcher( void ); // the menus' catcher, or the inventory's
 void  UI_SaveMenuStack( void );    // remembers the open menus across a UI restart (vid_restart)
 void  UI_RestoreMenuStack( void );
 bool  UI_MenuIsFullscreen( void );
@@ -113,3 +115,17 @@ void  UI_ShutdownFakkHud( void );
 void  UI_DrawFakkHud( void );
 void  UI_CenterPrint_f( void );
 void  UI_LocationPrint_f( void );
+void  UI_CenterPrint( const char *text, float alpha );
+
+/* ui_inventory.cpp: FAKK2's inventory screen */
+bool  UI_InventoryOpen( void );
+bool  UI_InventoryWantsMouse( void );  // opened by inventory: the cursor and the mouse buttons
+void  UI_CloseInventory( void );
+void  UI_ShutdownInventory( void );
+void  UI_DrawInventory( void );
+void  UI_InventoryMouseMoved( void );
+bool  UI_InventoryKeyEvent( int key, bool down ); // false: the key runs its binding
+void  UI_Inventory_f( void );
+void  UI_WarpInv_f( void );
+void  UI_NextInv_f( void );
+void  UI_PrevInv_f( void );

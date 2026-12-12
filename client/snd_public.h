@@ -59,6 +59,10 @@ void S_DisableSounds( void );
 float S_GetSoundLength( const char *name );
 byte *S_GetSoundAmplitudes( const char *name, int *numAmplitudes );
 void S_SetReverb( int reverb_type, float reverb_level );
+
+// FAKK2's fadesound: everything fades out over msec; 0 ends the fade
+void S_FadeSound( float msec );
+float S_FadeFraction( void );
 void S_Music_NewSoundtrack( const char *name );
 void S_Music_UpdateMood( int current_mood, int fallback_mood );
 void S_Music_UpdateVolume( float volume, float fade_time );

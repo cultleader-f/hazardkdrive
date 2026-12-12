@@ -120,6 +120,13 @@ void UI_FillRect( const UIRect &rect, const UIColor &color, float alpha )
 // Alice draws widget shaders in white, faded by the fgcolor's alpha
 void UI_DrawPic( const UIRect &rect, int shader, bool tile, float alpha )
 {
+	static const UIColor white;
+	UI_DrawPicColor( rect, shader, tile, white, alpha );
+}
+
+// in a color (a shader's rgbGen global and alphaGen global), faded by alpha
+void UI_DrawPicColor( const UIRect &rect, int shader, bool tile, const UIColor &color, float alpha )
+{
 	if ( !shader || alpha <= 0.0f )
 	{
 		return;
@@ -131,7 +138,7 @@ void UI_DrawPic( const UIRect &rect, int shader, bool tile, float alpha )
 	float imageW = (float)uii.Rend_GetShaderWidth( shader );
 	float imageH = (float)uii.Rend_GetShaderHeight( shader );
 
-	UI_SetColor( 1.0f, 1.0f, 1.0f, alpha );
+	UI_SetColor( color.r, color.g, color.b, alpha );
 	if ( tile )
 	{
 		// a texel per virtual pixel, scaled like the rest of the menu: the

@@ -15,17 +15,16 @@
  * screen's edges.
  *
  * The weapon models come from the inventory script (ui_inventoryfile,
- * global/inventory.scr): each item's hud keys place its model (ref: b016dd10).
+ * global/inventory.scr, read in ui_inventory.cpp): each item's hud keys
+ * place its model (ref: b016dd10).
  *
  * While the cinematics' letterbox is up (the engine draws it with the script
  * fades, as fakk2's game view does) the HUD is hidden (ref: ee7b175f).
  */
 #include "ui_local.h"
 #include "ui_widget.h"
-#include "ui_script.h"
+#include "ui_inventory.h"
 
-#include <math.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -39,145 +38,6 @@ const int FAKK_STAT_LETTERBOX = 16;  // the bars' height, a fraction of the scre
 const int FAKK_ITEM_WEAPON_DUAL = 4; // activeItems[]: the two-handed weapon, -1 if none
 
 const float FAKK_FLASH_FADE = 0.0013333f; // the flash shader fades over 750 ms
-const float FAKK_MODEL_DISTANCE = 1.8657f; // 0.5 / tan(15 degrees): the largest side fills the view
-const float FAKK_MODEL_FOV = 30.0f;
-const float FAKK_MODEL_MOVE_SPEED = 0.003f; // bob and spin, per msec
-const float FAKK_MODEL_LIGHT = 150.0f;      // ambient and directed light without a world
-
-/*
-==============================================================================
-The inventory's items (ref: b016dd10)
-
-Only what the HUD draws is kept: the name and the hud keys. An item's model
-is its hudmodel, or its model without one. hudscale is 1 and
-hudangledeltas (45 0 0) unless the item gives them.
-==============================================================================
-*/
-
-enum { HUD_MOVE_NONE, HUD_MOVE_BOB, HUD_MOVE_SPIN };
-
-struct FakkItem
-{
-	std::string name;
-	std::string model;
-	std::string hudModel;
-	float scale = 1.0f;
-	float angles[3] = { 0.0f, 0.0f, 0.0f };
-	float angleDeltas[3] = { 45.0f, 0.0f, 0.0f };
-	float rotateOffset[3] = { 0.0f, 0.0f, 0.0f };
-	float offset[3] = { 0.0f, 0.0f, 0.0f };
-	int   move = HUD_MOVE_NONE;
-	int   handle = -1; // the registered model, -1 before the first draw
-};
-
-std::vector<FakkItem> s_items;
-bool s_itemsLoaded = false;
-
-// a vector given "x y z" in one quoted argument or as three
-void ParseVector( const UIArgs &args, float out[3] )
-{
-	std::string text;
-	for ( const std::string &arg : args )
-	{
-		text += arg;
-		text += ' ';
-	}
-	out[0] = out[1] = out[2] = 0.0f;
-	sscanf( text.c_str(), "%f %f %f", &out[0], &out[1], &out[2] );
-}
-
-void LoadItems( void )
-{
-	s_itemsLoaded = true;
-	s_items.clear();
-
-	char path[256];
-	uii.Cvar_GetString( "ui_inventoryfile", path, sizeof( path ) );
-	UIScript script;
-	if ( !path[0] || !script.Load( path ) )
-	{
-		UI_Warning( "couldn't load the inventory %s\n", path );
-		return;
-	}
-
-	FakkItem *item = nullptr;
-	std::string token;
-	UIArgs args;
-	while ( script.GetToken( true, token ) )
-	{
-		script.GetLineArgs( args );
-		const char *k = token.c_str();
-
-		if ( !_stricmp( k, "typedef" ) )
-		{
-			item = nullptr;
-		}
-		else if ( !_stricmp( k, "item" ) )
-		{
-			s_items.emplace_back();
-			item = &s_items.back();
-			item->name = args.empty() ? std::string() : args[0];
-		}
-		else if ( !item )
-		{
-			continue; // the inventory's layout and the types' keys
-		}
-		else if ( !_stricmp( k, "model" ) && !args.empty() )
-		{
-			item->model = args[0];
-		}
-		else if ( !_stricmp( k, "hudmodel" ) && !args.empty() )
-		{
-			item->hudModel = args[0];
-		}
-		else if ( !_stricmp( k, "hudscale" ) && !args.empty() )
-		{
-			item->scale = (float)atof( args[0].c_str() );
-		}
-		else if ( !_stricmp( k, "hudangles" ) )
-		{
-			ParseVector( args, item->angles );
-		}
-		else if ( !_stricmp( k, "hudangledeltas" ) )
-		{
-			ParseVector( args, item->angleDeltas );
-		}
-		else if ( !_stricmp( k, "hudrotateoffset" ) )
-		{
-			ParseVector( args, item->rotateOffset );
-		}
-		else if ( !_stricmp( k, "hudoffset" ) )
-		{
-			ParseVector( args, item->offset );
-		}
-		else if ( !_stricmp( k, "hudmove" ) && !args.empty() )
-		{
-			item->move = !_stricmp( args[0].c_str(), "bob" ) ? HUD_MOVE_BOB
-			           : !_stricmp( args[0].c_str(), "spin" ) ? HUD_MOVE_SPIN
-			           : HUD_MOVE_NONE;
-		}
-	}
-}
-
-FakkItem *FindItem( const char *name )
-{
-	if ( !s_itemsLoaded )
-	{
-		LoadItems();
-	}
-	if ( !name || !name[0] )
-	{
-		return nullptr;
-	}
-	for ( FakkItem &item : s_items )
-	{
-		if ( !_stricmp( item.name.c_str(), name ) )
-		{
-			return &item;
-		}
-	}
-	return nullptr;
-}
 
 // the name of the item in activeItems[slot], or NULL
 const char *ActiveItemName( int slot )
@@ -188,24 +48,6 @@ const char *ActiveItemName( int slot )
 		return nullptr;
 	}
 	return uii.Client_GetConfigString( FAKK_CS_ITEMS + index );
-}
-
-void AnglesToAxis( const float angles[3], float axis[3][3] )
-{
-	const float toRad = 3.14159265f / 180.0f;
-	float sp = sinf( angles[0] * toRad ), cp = cosf( angles[0] * toRad );
-	float sy = sinf( angles[1] * toRad ), cy = cosf( angles[1] * toRad );
-	float sr = sinf( angles[2] * toRad ), cr = cosf( angles[2] * toRad );
-
-	axis[0][0] = cp * cy; // forward
-	axis[0][1] = cp * sy;
-	axis[0][2] = -sp;
-	axis[1][0] = sr * sp * cy - cr * sy; // left
-	axis[1][1] = sr * sp * sy + cr * cy;
-	axis[1][2] = sr * cp;
-	axis[2][0] = cr * sp * cy + sr * sy; // up
-	axis[2][1] = cr * sp * sy - sr * cy;
-	axis[2][2] = cr * cp;
 }
 
 /*
@@ -405,89 +247,13 @@ void UIFakkLabel::DrawStatbar( float frac, float alpha )
 	}
 }
 
-/*
- * The item in activeItems[hand], turned and moved as its hud keys say, in a
- * scene of the label's rect: 30 degrees each way, the largest side filling
- * the view at hudscale 1.
- */
+// the item in activeItems[hand], placed by its hud keys
 void UIFakkLabel::DrawItemModel( void )
 {
-	FakkItem *item = FindItem( ActiveItemName( m_itemModelHand ) );
-	if ( !item || !uii.Model_Draw )
+	if ( FakkItem *item = UI_FindInventoryItem( ActiveItemName( m_itemModelHand ) ) )
 	{
-		return;
+		UI_DrawInventoryModel( *item, true, m_rect, true );
 	}
-	if ( item->handle < 0 )
-	{
-		item->handle = UI_RegisterModel( item->hudModel.empty() ? item->model : item->hudModel );
-	}
-	if ( !item->handle )
-	{
-		return;
-	}
-
-	uiModelDraw_t draw;
-	memset( &draw, 0, sizeof( draw ) );
-	UI_RectToScreen( m_rect, &draw.x, &draw.y, &draw.width, &draw.height );
-	draw.fovX = FAKK_MODEL_FOV;
-	draw.fovY = FAKK_MODEL_FOV;
-	draw.model = item->handle;
-	draw.anim = "";
-	draw.scale = 1.0f;
-	draw.time = ui.realtime;
-
-	float move = 0.0f;
-	if ( item->move == HUD_MOVE_BOB )
-	{
-		move = sinf( ui.realtime * FAKK_MODEL_MOVE_SPEED );
-	}
-	else if ( item->move == HUD_MOVE_SPIN )
-	{
-		move = ui.realtime * FAKK_MODEL_MOVE_SPEED;
-	}
-	for ( int i = 0; i < 3; i++ )
-	{
-		draw.angles[i] = item->angles[i] + move * item->angleDeltas[i];
-	}
-
-	float mins[3], maxs[3];
-	uii.Model_Bounds( item->handle, mins, maxs );
-	float extent = maxs[0] - mins[0];
-	if ( maxs[1] - mins[1] > extent ) extent = maxs[1] - mins[1];
-	if ( maxs[2] - mins[2] > extent ) extent = maxs[2] - mins[2];
-
-	float axis[3][3];
-	AnglesToAxis( draw.angles, axis );
-	float origin[3] =
-	{
-		extent * item->scale * FAKK_MODEL_DISTANCE,
-		( mins[1] + maxs[1] ) * 0.5f,
-		-( mins[2] + maxs[2] ) * 0.5f
-	};
-	for ( int i = 0; i < 3; i++ )
-	{
-		draw.origin[i] = origin[i] + item->offset[i] + item->rotateOffset[0] * axis[0][i] +
-		                 item->rotateOffset[1] * axis[1][i] + item->rotateOffset[2] * axis[2][i];
-	}
-
-	// FAKK2's renderer lights a model in a scene without a world with 150 of
-	// ambient and 150 of directed light; realice's (Alice's) gives it none and
-	// leaves the light to the scene. A light at the eye gives the directed
-	// part: the renderer's power is radius * 30000 / distance^2, for a light
-	// whose radius reaches the model
-	float distance = sqrtf( draw.origin[0] * draw.origin[0] + draw.origin[1] * draw.origin[1] + draw.origin[2] * draw.origin[2] );
-	if ( distance < 1.0f )
-	{
-		distance = 1.0f;
-	}
-	float radius = distance * 2.0f;
-	float level = FAKK_MODEL_LIGHT / ( radius * 30000.0f / ( distance * distance ) );
-	draw.numLights = 1;
-	draw.lights[0].intensity = radius;
-	draw.lights[0].color[0] = draw.lights[0].color[1] = draw.lights[0].color[2] = level;
-	draw.ambient = (int)FAKK_MODEL_LIGHT;
-
-	uii.Model_Draw( &draw );
 }
 
 void UIFakkLabel::Draw( float alpha )
@@ -545,8 +311,7 @@ Entry points
 void UI_InitFakkHud( void )
 {
 	uii.Cvar_Create( "ui_inventoryfile", "global/inventory.scr", 0 );
-	s_items.clear();
-	s_itemsLoaded = false;
+	UI_ResetInventoryDef();
 	for ( int &state : s_hudState )
 	{
 		state = HUD_HIDDEN;
@@ -555,8 +320,7 @@ void UI_InitFakkHud( void )
 
 void UI_ShutdownFakkHud( void )
 {
-	s_items.clear();
-	s_itemsLoaded = false;
+	UI_ResetInventoryDef();
 	for ( int &state : s_hudState )
 	{
 		state = HUD_HIDDEN;

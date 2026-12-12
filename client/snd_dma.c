@@ -1575,6 +1575,57 @@ void S_SetReverb( int reverb_type, float reverb_level )
 	             ? s_reverbNames[reverb_type] : "unknown", reverb_level );
 }
 
+/*
+=================
+S_FadeSound
+
+FAKK2's "fadesound <msec>" server command (ref: 6e144a51): every sound,
+the music and the streams included, fades out over that time and stays
+silent; 0 ends the fade at once. The game sends it when the player dies and
+when the level ends; the client state's reset (the next level, a restart, a
+disconnect) ends it.
+
+Fixed: fakk2 divides by the time given, so a negative one makes the
+sound louder and louder; here it silences at once.
+=================
+*/
+static qboolean s_fading;
+static int      s_fadeStart;
+static int      s_fadeTime;
+
+void S_FadeSound( float msec )
+{
+	if( msec != 0.0f || s_fading )
+	{
+		Com_DPrintf( "fadesound: %.0f msec\n", msec );
+	}
+	if( msec == 0.0f )
+	{
+		s_fading = qfalse;
+		return;
+	}
+	s_fading = qtrue;
+	s_fadeStart = cls.realtime;
+	s_fadeTime = msec > 1.0f ? (int)msec : 1;
+}
+
+/* the fade's volume, 1 down to 0 */
+float S_FadeFraction( void )
+{
+	float frac;
+
+	if( !s_fading )
+	{
+		return 1.0f;
+	}
+	frac = 1.0f - (float)( cls.realtime - s_fadeStart ) / s_fadeTime;
+	if( frac < 0.0f )
+	{
+		return 0.0f;
+	}
+	return frac > 1.0f ? 1.0f : frac;
+}
+
 void S_Update( void )
 {
 	int i;

@@ -21,14 +21,38 @@ const char *UI_GameName( void )
 	return ui.game == UILIB_GAME_ALICE ? "Alice" : "FAKK2";
 }
 
-void UI_SetKeyCatcher( bool wantsInput )
+void UI_SetKeyCatcher( int catcher )
 {
-	if ( ui.hasCatcher == wantsInput )
+	if ( ui.catcher == catcher )
 	{
 		return;
 	}
-	ui.hasCatcher = wantsInput;
-	uii.SetKeyCatcher( wantsInput ? 1 : 0 );
+	ui.catcher = catcher;
+	uii.SetKeyCatcher( catcher );
+}
+
+// a key while the UI has the catcher: to the menus, or to the inventory when
+// it is open without one; false if not used
+static bool UI_KeyEvent( int key, bool down )
+{
+	if ( !UI_CurrentMenu() && UI_InventoryOpen() )
+	{
+		return UI_InventoryKeyEvent( key, down );
+	}
+	UI_MenuKeyEvent( key, down );
+	return true;
+}
+
+static void UI_MouseMoved( void )
+{
+	if ( UI_CurrentMenu() )
+	{
+		UI_MenuMouseMoved();
+	}
+	else
+	{
+		UI_InventoryMouseMoved();
+	}
 }
 
 // whole-word occurrences of one command name in a command line
@@ -267,18 +291,18 @@ static void UI_Click_f( void )
 	}
 	const char *part = uii.Cmd_Argc() > 3 ? uii.Cmd_Argv( 3 ) : "";
 	UI_SetCursorPosition( (float)atof( uii.Cmd_Argv( 1 ) ), (float)atof( uii.Cmd_Argv( 2 ) ) );
-	UI_MenuMouseMoved();
+	UI_MouseMoved();
 	if ( !_stricmp( part, "move" ) )
 	{
 		return;
 	}
 	if ( _stricmp( part, "up" ) )
 	{
-		UI_MenuKeyEvent( K_MOUSE1, true );
+		UI_KeyEvent( K_MOUSE1, true );
 	}
 	if ( _stricmp( part, "down" ) )
 	{
-		UI_MenuKeyEvent( K_MOUSE1, false );
+		UI_KeyEvent( K_MOUSE1, false );
 	}
 }
 
@@ -321,20 +345,60 @@ static const uiCommand_t s_commands[] =
 	{ "locationprint", UI_LocationPrint_f },
 };
 
+// FAKK2's inventory; Alice has no commands of these names
+static const uiCommand_t s_fakkCommands[] =
+{
+	{ "inventory",     UI_Inventory_f },
+	{ "warpinv",       UI_WarpInv_f },
+	{ "nextinv",       UI_NextInv_f },
+	{ "previnv",       UI_PrevInv_f },
+};
+
+static const int NUM_FAKK_COMMANDS = (int)( sizeof( s_fakkCommands ) / sizeof( s_fakkCommands[0] ) );
+
 static const int NUM_COMMANDS = (int)( sizeof( s_commands ) / sizeof( s_commands[0] ) );
 
-static const char *s_commandNames[NUM_COMMANDS + 1];
+static const char *s_commandNames[NUM_COMMANDS + NUM_FAKK_COMMANDS + 1];
+
+// the commands of the game being played, for the engine to add after Init
+static void UI_ListCommands( void )
+{
+	int count = 0;
+	for ( const uiCommand_t &command : s_commands )
+	{
+		s_commandNames[count++] = command.name;
+	}
+	if ( ui.game == UILIB_GAME_FAKK2 )
+	{
+		for ( const uiCommand_t &command : s_fakkCommands )
+		{
+			s_commandNames[count++] = command.name;
+		}
+	}
+	s_commandNames[count] = NULL;
+}
 
 static void UIE_ConsoleCommand( void )
 {
 	const char *cmd = uii.Cmd_Argv( 0 );
 
-	for ( int i = 0; i < NUM_COMMANDS; i++ )
+	for ( const uiCommand_t &command : s_commands )
 	{
-		if ( !_stricmp( cmd, s_commands[i].name ) )
+		if ( !_stricmp( cmd, command.name ) )
 		{
-			s_commands[i].func();
+			command.func();
 			return;
+		}
+	}
+	if ( ui.game == UILIB_GAME_FAKK2 )
+	{
+		for ( const uiCommand_t &command : s_fakkCommands )
+		{
+			if ( !_stricmp( cmd, command.name ) )
+			{
+				command.func();
+				return;
+			}
 		}
 	}
 }
@@ -358,6 +422,7 @@ static void UIE_Init( int game, int vidWidth, int vidHeight )
 	ui.realtime = uii.Milliseconds();
 
 	uii.Printf( "uilib: %s UI, %dx%d\n", UI_GameName(), vidWidth, vidHeight );
+	UI_ListCommands();
 
 	UI_ClearDrawCache();
 	UI_LoadMenus();
@@ -370,9 +435,10 @@ static void UIE_Shutdown( void )
 	UI_SaveMenuStack(); // a vid_restart from the settings menu comes back to it
 	UI_FreeMenus();     // no hidecommands: the engine is going down
 	UI_ShutdownHUD();
+	UI_ShutdownInventory();
 	UI_ShutdownWorldMap();
 	UI_ClearDrawCache();
-	UI_SetKeyCatcher( false );
+	UI_SetKeyCatcher( UILIB_CATCH_NONE );
 }
 
 static void UIE_Refresh( int realtime )
@@ -429,9 +495,14 @@ static void UIE_SetActiveMenu( int menu )
 	UI_PushMenu( MAIN_MENU );
 }
 
-static void UIE_KeyEvent( int key, int down )
+static int UIE_KeyEvent( int key, int down )
 {
-	UI_MenuKeyEvent( key, down != 0 );
+	return UI_KeyEvent( key, down != 0 ) ? 1 : 0;
+}
+
+static int UIE_GameKeyEvent( int key )
+{
+	return !UI_CurrentMenu() && UI_InventoryOpen() && UI_InventoryKeyEvent( key, true ) ? 1 : 0;
 }
 
 static void UIE_CharEvent( int ch )
@@ -449,7 +520,7 @@ static void UIE_MouseEvent( int dx, int dy )
 	if ( ui.mouseY < 0 )                ui.mouseY = 0;
 	if ( ui.mouseY > ui.vidHeight - 1 ) ui.mouseY = ui.vidHeight - 1;
 
-	UI_MenuMouseMoved();
+	UI_MouseMoved();
 }
 
 static uiexport_t s_exports;
@@ -463,11 +534,7 @@ extern "C" uiexport_t *UILib_GetAPI( int apiVersion, const uiimport_t *imports )
 
 	uii = *imports;
 
-	for ( int i = 0; i < NUM_COMMANDS; i++ )
-	{
-		s_commandNames[i] = s_commands[i].name;
-	}
-	s_commandNames[NUM_COMMANDS] = NULL;
+	s_commandNames[0] = NULL; // filled by Init
 
 	s_exports.Init = UIE_Init;
 	s_exports.Shutdown = UIE_Shutdown;
@@ -478,6 +545,7 @@ extern "C" uiexport_t *UILib_GetAPI( int apiVersion, const uiimport_t *imports )
 	s_exports.IsFullscreen = UIE_IsFullscreen;
 	s_exports.SetActiveMenu = UIE_SetActiveMenu;
 	s_exports.KeyEvent = UIE_KeyEvent;
+	s_exports.GameKeyEvent = UIE_GameKeyEvent;
 	s_exports.CharEvent = UIE_CharEvent;
 	s_exports.MouseEvent = UIE_MouseEvent;
 	s_exports.consoleCommands = s_commandNames;

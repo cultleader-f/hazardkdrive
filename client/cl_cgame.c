@@ -397,6 +397,14 @@ rescan:
 
 	// we may want to put a "connect to other server" command here
 
+	// FAKK2: the sound fades out (ref: 6e144a51); the engine's own command,
+	// not the cgame's
+	if( CL_FCGame_Active() && !strcmp( cmd, "fadesound" ))
+	{
+		S_FadeSound( (float)atof( Cmd_Argv( 1 )));
+		return qfalse;
+	}
+
 	// FAKK2's cgame has no centerprint: the engine's UI draws it
 	if( CL_FCGame_Active() && CL_UI_ServerPrint() )
 	{

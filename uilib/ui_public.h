@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define UILIB_API_VERSION 4
+#define UILIB_API_VERSION 5
 
 /* Which game's .urc dialect and engine-side menus to use; same values as sv_fgame. */
 typedef enum
@@ -36,6 +36,12 @@ typedef enum
 /* Same values as the engine's errorParm_t (ERR_FATAL, ERR_DROP). */
 #define UILIB_ERR_FATAL 0
 #define UILIB_ERR_DROP  1
+
+/* SetKeyCatcher's modes */
+#define UILIB_CATCH_NONE 0
+#define UILIB_CATCH_MENU 1 /* the menus take keyboard and mouse */
+#define UILIB_CATCH_GAME 2 /* the UI takes them in the game (FAKK2's inventory), and the
+                              game goes on: KeyEvent passes back the keys it does not use */
 
 /* Flags for Cvar_Create: same values as the engine's CVAR_ARCHIVE etc. */
 #define UILIB_CVAR_ARCHIVE  0x0001
@@ -111,7 +117,7 @@ typedef struct uiimport_s
 	const char *( *Key_GetBinding )( int keynum ); /* NULL if unbound */
 	void        ( *Key_SetBinding )( int keynum, const char *binding );
 	int         ( *Key_IsDown )( int keynum );
-	void        ( *SetKeyCatcher )( int wantsInput ); /* the UI takes or releases keyboard and mouse */
+	void        ( *SetKeyCatcher )( int mode ); /* the UI takes or releases keyboard and mouse: UILIB_CATCH_* */
 
 	/* client state */
 	int         ( *Client_IsActive )( void );  /* nonzero when connected and in the game */
@@ -180,7 +186,12 @@ typedef struct uiexport_s
 
 	/* menus and input */
 	void ( *SetActiveMenu )( int menu );             /* UILIB_MENU_* */
-	void ( *KeyEvent )( int key, int down );         /* engine keycodes (ui/keycodes.h) */
+	/* engine keycodes (ui/keycodes.h), while the UI has the catcher; 0 if the
+	   UI did not use a key down: in the game the engine runs its binding */
+	int  ( *KeyEvent )( int key, int down );
+	/* a key down in the game without the UI's catcher, before its binding
+	   runs (FAKK2's inventory opened from the keyboard); nonzero if used */
+	int  ( *GameKeyEvent )( int key );
 	void ( *CharEvent )( int ch );
 	void ( *MouseEvent )( int dx, int dy );
 
