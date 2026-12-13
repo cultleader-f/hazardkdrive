@@ -19,6 +19,7 @@ along with Foobar; if not, write to the Free Software
 Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
+#include "qfiles.h"
 
 // this is only used for visualization tools in cm_ debug functions
 
@@ -37,7 +38,8 @@ typedef struct
 
 #define CLIP_EPSILON 0.1f
 
-#define MAX_MAP_BOUNDS 65535
+//#define MAX_MAP_BOUNDS 65535
+typedef char assert_max_map_bounds[MAX_MAP_BOUNDS >= 65535];
 
 // you can define on_epsilon in the makefile as tighter
 #ifndef ON_EPSILON

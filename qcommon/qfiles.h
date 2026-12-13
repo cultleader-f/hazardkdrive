@@ -379,7 +379,7 @@ typedef struct
 
 #define MAX_MAP_LIGHTDEFS MAX_MAP_DRAW_SURFS
 
-#define MAX_MAP_BOUNDS 8192
+#define MAX_MAP_BOUNDS ( 64 * 1024 )
 #define MIN_MAP_BOUNDS ( -MAX_MAP_BOUNDS )
 #define MAP_SIZE       ( MAX_MAP_BOUNDS - MIN_MAP_BOUNDS )
 
