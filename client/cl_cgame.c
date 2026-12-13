@@ -666,7 +666,8 @@ void CL_SetCGameTime( void )
 	// allow pause in single player
 	if( sv_paused->integer && cl_paused->integer && com_sv_running->integer )
 	{
-		// paused
+		// paused: keep serverTimeDelta anchored so cl.serverTime does not jump on resume
+		cl.serverTimeDelta = cl.serverTime - cls.realtime;
 		return;
 	}
 

@@ -804,6 +804,8 @@ qboolean SV_CheckPaused( void )
 
 	if( !cl_paused->integer )
 	{
+		if( sv_paused->integer )
+			Cvar_Set( "sv_paused", "0" );
 		return qfalse;
 	}
 

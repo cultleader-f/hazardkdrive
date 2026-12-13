@@ -1152,6 +1152,42 @@ void CL_SendCmd( void )
 		return;
 	}
 
+	{
+		static cvar_t *s_cl_debugInput = NULL;
+		static int     s_prevState = -1, s_prevCatch = -1, s_prevClP = -1, s_prevSvP = -1;
+		static int     s_prevMenu = -1, s_prevCin = -1, s_prevPmType = -1, s_prevPmFlags = -1;
+
+		if( !s_cl_debugInput )
+		{
+			s_cl_debugInput = Cvar_Get( "cl_debugInput", "0", 0 );
+		}
+		if( s_cl_debugInput->integer )
+		{
+			int menu = CL_UI_MenuOpen() ? 1 : 0;
+			int cin = CL_FGame_InCinematic() ? 1 : 0;
+			int pmType = cl.snap.ps.pm_type;
+			int pmFlags = cl.snap.ps.pm_flags;
+
+			if( cls.state != s_prevState || cls.keyCatchers != s_prevCatch ||
+			    cl_paused->integer != s_prevClP || sv_paused->integer != s_prevSvP ||
+			    menu != s_prevMenu || cin != s_prevCin ||
+			    pmType != s_prevPmType || pmFlags != s_prevPmFlags )
+			{
+				Com_Printf( "[INPUT] t=%i state=%i catch=0x%x menu=%i cin=%i cl_p=%i sv_p=%i pm_type=%i pm_flags=0x%x cmd=%i\n",
+				            cls.realtime, cls.state, cls.keyCatchers, menu, cin,
+				            cl_paused->integer, sv_paused->integer, pmType, pmFlags, cl.cmdNumber );
+				s_prevState = cls.state;
+				s_prevCatch = cls.keyCatchers;
+				s_prevClP = cl_paused->integer;
+				s_prevSvP = sv_paused->integer;
+				s_prevMenu = menu;
+				s_prevCin = cin;
+				s_prevPmType = pmType;
+				s_prevPmFlags = pmFlags;
+			}
+		}
+	}
+
 	// don't send commands if paused
 	if( com_sv_running->integer && sv_paused->integer && cl_paused->integer )
 	{
@@ -1172,6 +1208,31 @@ void CL_SendCmd( void )
 	}
 
 	CL_WritePacket();
+}
+
+static void CL_DebugInput_f( void )
+{
+	usercmd_t *last = &cl.cmds[cl.cmdNumber & CMD_MASK];
+
+	Com_Printf( "=== debug_input ===\n" );
+	Com_Printf( "  state=%i keyCatchers=0x%x (CON=%i UI=%i MSG=%i CG=%i)\n",
+	            cls.state, cls.keyCatchers,
+	            ( cls.keyCatchers & KEYCATCH_CONSOLE ) ? 1 : 0,
+	            ( cls.keyCatchers & KEYCATCH_UI ) ? 1 : 0,
+	            ( cls.keyCatchers & KEYCATCH_MESSAGE ) ? 1 : 0,
+	            ( cls.keyCatchers & KEYCATCH_CGAME ) ? 1 : 0 );
+	Com_Printf( "  menuOpen=%i gameGoesOn=%i inCinematic=%i\n",
+	            CL_UI_MenuOpen() ? 1 : 0,
+	            CL_UI_GameGoesOn() ? 1 : 0,
+	            CL_FGame_InCinematic() ? 1 : 0 );
+	Com_Printf( "  sv_running=%i cl_paused=%i sv_paused=%i\n",
+	            com_sv_running->integer, cl_paused->integer, sv_paused->integer );
+	Com_Printf( "  ps: pm_type=%i pm_flags=0x%x stats[5]=0x%x\n",
+	            cl.snap.ps.pm_type, cl.snap.ps.pm_flags, cl.snap.ps.stats[5] );
+	Com_Printf( "  cmdNumber=%i lastCmd: time=%i fwd=%i right=%i up=%i buttons=0x%x\n",
+	            cl.cmdNumber, last->serverTime, last->forwardmove, last->rightmove, last->upmove, last->buttons );
+	Com_Printf( "  keys: fwd=%i back=%i left=%i right=%i\n",
+	            in_forward.active, in_back.active, in_moveleft.active, in_moveright.active );
 }
 
 /*
@@ -1256,4 +1317,6 @@ void CL_InitInput( void )
 
 	cl_nodelta = Cvar_Get( "cl_nodelta", "0", 0 );
 	cl_debugMove = Cvar_Get( "cl_debugMove", "0", 0 );
+	Cvar_Get( "cl_debugInput", "0", 0 );
+	Cmd_AddCommand( "debug_input", CL_DebugInput_f );
 }
