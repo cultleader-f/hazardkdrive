@@ -261,14 +261,25 @@ static void UI_ResetCvars_f( void )
 	}
 }
 
-// Alice opens a "restart needed" dialog; uilib prints the notice
+// The menus' Apply (ref: 5d2a9c61): the restarts the changed settings wait
+// for, after the rest of the button's command
 static void UI_CheckRestart_f( void )
 {
 	UIMenu *menu = UI_CurrentMenu();
+	bool video, sound;
 
-	if ( menu && menu->HasPendingRestart() )
+	if ( !menu )
 	{
-		uii.Printf( "Some changed settings need a video or sound restart.\n" );
+		return;
+	}
+	menu->PendingRestarts( &video, &sound );
+	if ( video )
+	{
+		UI_Execute( "vid_restart; in_restart" );
+	}
+	if ( sound )
+	{
+		UI_Execute( "snd_restart; in_restart" );
 	}
 }
 

@@ -372,7 +372,8 @@ public:
 	void SetCvars( const std::string &group );
 	void RestoreCvars( const std::string &group );
 	void ResetCvars( const std::string &group );
-	bool HasPendingRestart( void );
+	// the restarts the linkcvar widgets' latched changes wait for
+	void PendingRestarts( bool *video, bool *sound );
 
 	bool IsFullscreen( void ) const { return m_fullscreen; }
 	const UIColor &BgFill( void ) const { return m_bgFill; }

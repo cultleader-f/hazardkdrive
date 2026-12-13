@@ -78,7 +78,7 @@ typedef struct uiimport_s
 	void        ( *Printf )( const char *fmt, ... );
 	void        ( *DPrintf )( const char *fmt, ... );
 	void        ( *Error )( int level, const char *fmt, ... );
-	int         ( *Milliseconds )( void );
+	int         ( *Milliseconds )( void ); /* the clock Refresh and DrawHUD are given */
 
 	/* cvars */
 	void        ( *Cvar_Create )( const char *name, const char *defaultValue, int flags );

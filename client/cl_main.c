@@ -2190,6 +2190,27 @@ void CL_CheckUserinfo( void )
 
 /*
 ==================
+CL_UpdateMenuPause
+
+A menu over the local game pauses it, as Q3's in-game menu did: the server
+stops while this is its only client (SV_CheckPaused). Without it the level
+runs on under the menu, and behind a full-screen menu, which hides the
+cgame, the snapshots pile up until FAKK2's cgame drops the game (more than
+1000 unread: "CG_ReadNextSnapshot: way out of range").
+==================
+*/
+static void CL_UpdateMenuPause( void )
+{
+	int pause = cls.state == CA_ACTIVE && com_sv_running->integer && CL_UI_MenuOpen();
+
+	if( cl_paused->integer != pause )
+	{
+		Cvar_Set( "cl_paused", pause ? "1" : "0" );
+	}
+}
+
+/*
+==================
 CL_Frame
 
 ==================
@@ -2231,6 +2252,8 @@ void CL_Frame( int msec )
 			msec = 1;
 		}
 	}
+
+	CL_UpdateMenuPause();
 
 	// save the msec before checking pause
 	cls.realFrametime = msec;

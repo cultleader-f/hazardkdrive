@@ -238,6 +238,21 @@ void UIFakkLabel::DrawStatbar( float frac, float alpha )
 		}
 	}
 
+	// half a texel in where the bar meets the texture's own edges, as
+	// UI_DrawPicColor does: the gradients repeat ("map"), and once the HUD is
+	// scaled up the bar's last pixels blend in the opposite edge (the water
+	// gradient's opaque first column: a blue line at the health HUD's right)
+	float texW = (float)uii.Rend_GetShaderWidth( m_barShader );
+	float texH = (float)uii.Rend_GetShaderHeight( m_barShader );
+	if ( texW > 0.0f && texH > 0.0f )
+	{
+		float hs = 0.5f / texW, ht = 0.5f / texH;
+		if ( s1 < hs ) s1 = hs;
+		if ( t1 < ht ) t1 = ht;
+		if ( s2 > 1.0f - hs && s2 <= 1.0f ) s2 = 1.0f - hs;
+		if ( t2 > 1.0f - ht && t2 <= 1.0f ) t2 = 1.0f - ht;
+	}
+
 	UIColor white = { 1.0f, 1.0f, 1.0f, m_fgColor.a * alpha };
 	UI_DrawSubPic( bar, m_barShader, s1, t1, s2, t2, white );
 	if ( flash > 0.0f && m_flashShader )

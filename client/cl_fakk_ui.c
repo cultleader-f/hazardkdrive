@@ -117,6 +117,16 @@ static int CL_NUI_Vid_ModeListed( int mode )
 	return GLW_ModeListed( mode );
 }
 
+/* the client's frame time, the clock uilib's Refresh and DrawHUD get. Not
+   Sys_Milliseconds: that one runs ahead of it by the time spent starting up
+   and loading, so a menu shown at uilib's start (main, after a vid_restart)
+   began its fadein in the future, stood at full alpha until then, and
+   dropped to black: a flash */
+static int CL_NUI_Milliseconds( void )
+{
+	return cls.realtime;
+}
+
 static int CL_NUI_Cvar_GetPending( const char *name, char *buffer, int bufsize, int *flags )
 {
 	return Cvar_PendingValue( name, buffer, bufsize, flags );
@@ -567,7 +577,7 @@ static void CL_NUI_Init( void )
 	imp.Printf = Com_Printf;
 	imp.DPrintf = Com_DPrintf;
 	imp.Error = Com_Error;
-	imp.Milliseconds = Sys_Milliseconds;
+	imp.Milliseconds = CL_NUI_Milliseconds;
 
 	imp.Cvar_Create = CL_NUI_Cvar_Create;
 	imp.Cvar_GetString = Cvar_VariableStringBuffer;
@@ -835,6 +845,12 @@ qboolean CL_UI_GameKeyEvent( int key )
 		return uie->GameKeyEvent( key ) ? qtrue : qfalse;
 	}
 	return qfalse;
+}
+
+/* a menu has the keys and the mouse (not FAKK2's inventory) */
+qboolean CL_UI_MenuOpen( void )
+{
+	return ( uie && s_nuiCatcher == UILIB_CATCH_MENU ) ? qtrue : qfalse;
 }
 
 /* the UI has the keys but the player still moves: not talking */

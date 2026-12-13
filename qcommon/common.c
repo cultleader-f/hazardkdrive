@@ -2642,7 +2642,11 @@ void Com_Init( char *commandLine )
 
 	Com_InitJournaling();
 
+	// the originals' order (ref: 5d2a9c61): menu.cfg sets the menus' first
+	// values, the config then overrides them; localized.cfg sets the
+	// dialogs' texts
 	Cbuf_AddText( "exec default.cfg\n" );
+	Cbuf_AddText( "exec menu.cfg\n" );
 
 	// skip the config if "safe" is on the command line
 	if( !Com_SafeMode())
@@ -2650,6 +2654,7 @@ void Com_Init( char *commandLine )
 		Cbuf_AddText( "exec " CONFIG_NAME "\n" );
 	}
 
+	Cbuf_AddText( "exec localized.cfg\n" );
 	Cbuf_AddText( "exec autoexec.cfg\n" );
 
 	Cbuf_Execute();
@@ -2738,20 +2743,10 @@ void Com_Init( char *commandLine )
 	// being random enough for a serverid
 	com_frameTime = Com_Milliseconds();
 
-	// add + commands from command line
-	if( !Com_AddStartupCommands())
-	{
-		// if the user didn't give any commands, run default action
-		if( !com_dedicated->integer )
-		{
-			Cbuf_AddText( "cinematic idlogo.RoQ\n" );
-			if( !com_introPlayed->integer )
-			{
-				Cvar_Set( com_introPlayed->name, "1" );
-				Cvar_Set( "nextmap", "cinematic intro.RoQ" );
-			}
-		}
-	}
+	// add + commands from command line. Without any, Q3 played its idlogo
+	// and intro movies here; the originals go straight to the main menu
+	// (ref: 5d2a9c61)
+	Com_AddStartupCommands();
 
 	CL_StartHunkUsers();
 

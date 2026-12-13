@@ -1467,17 +1467,29 @@ void UIMenu::ResetCvars( const std::string &group )
 	}
 }
 
-bool UIMenu::HasPendingRestart( void )
+// Alice tells them apart by a sound-latch cvar flag we do not have:
+// the sound system's latched cvars are the s_ ones
+void UIMenu::PendingRestarts( bool *video, bool *sound )
 {
+	*video = false;
+	*sound = false;
 	for ( auto &widget : m_widgets )
 	{
+		const std::string &name = widget->LinkCvar();
 		bool pending;
-		if ( !widget->LinkCvar().empty() && ( UI_CvarValue( widget->LinkCvar(), &pending ), pending ) )
+		if ( name.empty() || ( UI_CvarValue( name, &pending ), !pending ) )
 		{
-			return true;
+			continue;
+		}
+		if ( !_strnicmp( name.c_str(), "s_", 2 ) )
+		{
+			*sound = true;
+		}
+		else
+		{
+			*video = true;
 		}
 	}
-	return false;
 }
 
 /*
