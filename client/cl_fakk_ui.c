@@ -853,6 +853,14 @@ qboolean CL_UI_MenuOpen( void )
 	return ( uie && s_nuiCatcher == UILIB_CATCH_MENU ) ? qtrue : qfalse;
 }
 
+void CL_UpdateSaveThumbnail( void )
+{
+	if( cls.state == CA_ACTIVE && !( cls.keyCatchers & KEYCATCH_UI ) && !CL_UI_MenuOpen() )
+	{
+		Cmd_ExecuteString( "screenshot save/current.tga 256 256" );
+	}
+}
+
 /* the UI has the keys but the player still moves: not talking */
 qboolean CL_UI_GameGoesOn( void )
 {

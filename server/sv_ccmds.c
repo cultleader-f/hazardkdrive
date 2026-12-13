@@ -910,10 +910,19 @@ static void SV_SaveGame_f( void )
 
 	{
 		// the thumbnail the client took when the menu opened (Alice copies
-		// save/current.tga the same way; ref: 2ae0c19a)
+		// save/current.tga the same way; ref: 2ae0c19a). Refresh it now for
+		// autosave/quicksave/console saves when no menu is open.
 		void *shot;
 		char shotPath[MAX_QPATH];
-		int length = FS_ReadFile( "save/current.tga", &shot );
+		int length;
+
+#ifndef DEDICATED
+		if ( !com_dedicated->integer )
+		{
+			CL_UpdateSaveThumbnail();
+		}
+#endif
+		length = FS_ReadFile( "save/current.tga", &shot );
 
 		if ( length > 0 && shot )
 		{

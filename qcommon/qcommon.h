@@ -841,6 +841,9 @@ void CL_CDDialog( void );
 void CL_ShutdownAll( void );
 // shutdown all the client stuff
 
+void CL_UpdateSaveThumbnail( void );
+// capture save/current.tga if in-game and no menu is open
+
 void CL_FlushMemory( void );
 // dump all memory on an error
 
