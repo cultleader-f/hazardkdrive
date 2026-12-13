@@ -1888,7 +1888,7 @@ void SV_FGame_GetEntityState( int entNum, entityState_t *out )
 	out->eFlags = ent->s.eFlags;
 	out->pos = ent->s.pos;
 	out->apos = ent->s.apos;
-	VectorCopy( ent->s.origin, out->origin );
+	VectorCopy( ent->s.netorigin, out->origin );
 	VectorCopy( ent->s.origin2, out->origin2 );
 	VectorCopy( ent->s.angles, out->angles );
 	out->constantLight = ent->s.constantLight;
