@@ -1958,7 +1958,13 @@ int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNu
 	/* Pass 1: always include the player entity itself (FAKK2 is 3rd-person and
 	 * cgame renders entity 0 from snap->entities), all RF_SKYORIGIN entities
 	 * (even if hidden / SVF_NOCLIENT), all RF_SKYENTITY entities (skybox dome
-	 * and sky props), and all FAKK2 SVF_BROADCAST (1<<2) entities. */
+	 * and sky props), and all FAKK2 SVF_BROADCAST (1<<2) and SVF_SENDONCE (1<<14)
+	 * entities.
+	 * Every in-use entity looked at is marked SVF_SENT, linked or not, as the
+	 * original snapshot code does: the game removes a send-once entity (one-shot
+	 * effects such as spark hits) only once it is marked sent. Without this they
+	 * pile up, and their effects refire whenever they come into view, filling the
+	 * cgame's temp model pool and pushing out other sprites (ref: 5b2e8f71). */
 	for ( i = 0; i < limit && count < maxNums; i++ )
 	{
 		fgame_gentity_t *ent = SV_FGame_GentityNum( i );
@@ -1974,6 +1980,7 @@ int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNu
 		{
 			continue;
 		}
+		tail->svFlags |= FGAME_SVF_SENT;
 		rfx = *FG_EntRenderfxPtr( ent );
 		isSkyOrigin = ( rfx & FGAME_RF_SKYORIGIN ) != 0;
 		if ( !isSkyOrigin && ( tail->svFlags & FGAME_SVF_NOCLIENT ) )
@@ -1982,7 +1989,8 @@ int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNu
 		}
 		isPriority = ( i == skipClientNum ) || isSkyOrigin ||
 		             ( ( rfx & FGAME_RF_SKYENTITY ) != 0 ) ||
-		             ( ( tail->svFlags & FGAME_SVF_BROADCAST ) != 0 );
+		             ( ( tail->svFlags & FGAME_SVF_BROADCAST ) != 0 ) ||
+		             ( ( tail->svFlags & FGAME_SVF_SENDONCE ) && tail->linked );
 		if ( !isPriority )
 		{
 			continue;

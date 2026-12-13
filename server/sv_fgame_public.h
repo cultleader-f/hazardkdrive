@@ -34,6 +34,8 @@ version 2 or later (see COPYING.txt).
 #define FGAME_PMF_CAMERA_VIEW   ( 1 << 8 )
 #define FGAME_SVF_NOCLIENT      ( 1 << 0 )
 #define FGAME_SVF_BROADCAST     ( 1 << 2 )
+#define FGAME_SVF_SENDONCE      ( 1 << 14 )
+#define FGAME_SVF_SENT          ( 1 << 15 )
 
 /* FAKK2 usercmd_t (fgame/q_shared.h): differs from Q3A's usercmd_t
  * (has byte msec/buttons/weapon and short angles[3] instead of int angles[3]). */
