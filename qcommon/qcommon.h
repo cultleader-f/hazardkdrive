@@ -122,7 +122,11 @@ NET
 
 #define PORT_ANY -1
 
-#define MAX_RELIABLE_COMMANDS 64                        // max string commands buffered for restransmit
+// max string commands buffered for retransmit. Alice's engine holds 128,
+// FAKK2's 64; 128 for both: Alice's "give all" registers every weapon's
+// models and sounds in one frame, 65+ configstring commands, and 64 dropped
+// the player with "Server command overflow" (ref: 3e81c0d4)
+#define MAX_RELIABLE_COMMANDS 128
 
 typedef enum
 {
