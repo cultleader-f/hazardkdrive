@@ -3636,7 +3636,7 @@ void FS_InitFilesystem( void )
 	// graphics screen when the font fails to load
 	if( FS_ReadFile( "default.cfg", NULL ) <= 0 )
 	{
-		Com_Error( ERR_FATAL, "Couldn't load default.cfg" );
+		Com_Error( ERR_FATAL, "Couldn't load default.cfg.\nIs your base folder set-up correctly?\n- base for Alice\n- fakk for FAKK2" );
 		// bk001208 - SafeMode see below, FIXME?
 	}
 
@@ -3688,7 +3688,7 @@ void FS_Restart( int checksumFeed )
 			Com_Error( ERR_DROP, "Invalid game folder\n" );
 			return;
 		}
-		Com_Error( ERR_FATAL, "Couldn't load default.cfg" );
+		Com_Error( ERR_FATAL, "Couldn't load default.cfg.\nIs your base folder set-up correctly?\n- base for Alice\n- fakk for FAKK2" );
 	}
 
 	// bk010116 - new check before safeMode

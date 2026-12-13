@@ -89,10 +89,11 @@ static world_t s_worldData;
 
 /* ---- lightmaps ------------------------------------------------------------- */
 
-/* Colour shift by tr.overbrightBits, scaled back when a channel overflows. */
+/* Colour shift by r_mapLightShift (R_SetColorMappings), scaled back when a
+ * channel overflows. */
 static void R_ColorShiftLightingBytes(const unsigned char in[4], unsigned char out[4])
 {
-    int shift = tr.overbrightBits & 31;
+    int shift = r_mapLightShift & 31;
     int r = in[0] << shift, g = in[1] << shift, b = in[2] << shift;
 
     if ((r | g | b) > 255) {

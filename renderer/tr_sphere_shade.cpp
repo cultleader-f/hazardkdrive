@@ -423,7 +423,7 @@ void __cdecl sphere_light_vertices(unsigned char *colors)
 
 void __cdecl sphere_exact_vertices(unsigned char *colors)
 {
-    float overbright=(float)(int32_t)(1u<<((unsigned)tr.overbrightBits&31));
+    float overbright=(float)(int32_t)(1u<<((unsigned)r_mapLightShift&31));
     int vertex,channel,i;
     for(vertex=0;vertex<tess.numVertices;vertex++){
         uint32_t raw[3];unsigned index[3];float magnitude[3];int result[3];
@@ -488,7 +488,7 @@ void __cdecl sphere_normalize_colors(void)
     float multiplier;
     int i,j;
     if(backEnd.sphereNoColorNormalize)return;
-    multiplier=(float)(int32_t)(1u<<((unsigned)tr.overbrightBits&31));
+    multiplier=(float)(int32_t)(1u<<((unsigned)r_mapLightShift&31));
     for(i=0;i<6;i++){
         float *color=backEnd.spherePointColors[i];
         for(j=0;j<3;j++)color[j]=(float)((double)color[j]*multiplier);

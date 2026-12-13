@@ -1080,6 +1080,8 @@ void __cdecl R_CreateBuiltinImages(void)
 
 /* ---- color mappings ------------------------------------------------------------ */
 
+int r_mapLightShift;
+
 void __cdecl R_SetColorMappings(void)
 {
     int i, j;
@@ -1106,6 +1108,21 @@ void __cdecl R_SetColorMappings(void)
     }
     if (tr.overbrightBits < 0)
         tr.overbrightBits = 0;
+
+    /* The shift for the map's baked lighting (lightmaps, vertex colours, the
+     * light grid) and for the sphere-lit models. Alice shifts by the overbright
+     * bits alone and registers r_mapOverBrightBits without reading it. FAKK2
+     * shifts by r_mapOverBrightBits - r_overBrightBits, with r_mapOverBrightBits
+     * 2 by default, so a window (no overbright) still gets the lighting x4 that
+     * fullscreen gets from the shift and the gamma ramp together. A positive
+     * r_mapOverBrightBits picks FAKK2's rule in either game (ref: 9c4a17e3). */
+    if (r_mapOverBrightBits && r_mapOverBrightBits->integer > 0) {
+        r_mapLightShift = r_mapOverBrightBits->integer - tr.overbrightBits;
+        if (r_mapLightShift < 0)
+            r_mapLightShift = 0;
+    } else {
+        r_mapLightShift = tr.overbrightBits;
+    }
 
     tr.identityLight = (float)(1.0 / (1 << tr.overbrightBits));
     tr.identityLightByte = (int)((double)tr.identityLight * 255.0);

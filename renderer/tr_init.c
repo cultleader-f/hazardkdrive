@@ -676,7 +676,11 @@ __declspec(noinline) void __cdecl R_Register(void)
     r_displayRefresh = ri.Cvar_Get("r_displayRefresh", "0", CVAR_LATCH);
     AssertCvarRange(r_displayRefresh, 0, 200, 1);
     r_fullbright = ri.Cvar_Get("r_fullbright", "0", CVAR_LATCH | CVAR_CHEAT);
-    r_mapOverBrightBits = ri.Cvar_Get("r_mapOverBrightBits", "0", CVAR_LATCH);
+    /* FAKK2 registers 2 and uses it, Alice 0 and never reads it (R_SetColorMappings) */
+    {
+        const cvar_t *game = (const cvar_t *)ri.Cvar_Get("com_game", "", CVAR_INIT);
+        r_mapOverBrightBits = ri.Cvar_Get("r_mapOverBrightBits", _stricmp(game->string, "fakk") ? "0" : "2", CVAR_LATCH);
+    }
     r_intensity = ri.Cvar_Get("r_intensity", "1", CVAR_LATCH);
     r_numdebuglines = ri.Cvar_Get("g_numdebuglines", "4096", CVAR_LATCH);
     r_singleShader = ri.Cvar_Get("r_singleShader", "0", CVAR_LATCH | CVAR_CHEAT);
