@@ -1864,16 +1864,62 @@ static void TIKI_ReadSkelBone( int version, const skelAnimHeader_t *sah, int fra
 	}
 }
 
+static void TIKI_QuatSlerp( const float from[4], const float to[4], float t, float out[4] )
+{
+	float cosom, abs_cosom, sinom, omega, scale0, scale1;
+	float to1[4];
+
+	cosom = from[0] * to[0] + from[1] * to[1] + from[2] * to[2] + from[3] * to[3];
+	if ( cosom < 0.0f )
+	{
+		abs_cosom = -cosom;
+		to1[0] = -to[0];
+		to1[1] = -to[1];
+		to1[2] = -to[2];
+		to1[3] = -to[3];
+	}
+	else
+	{
+		abs_cosom = cosom;
+		to1[0] = to[0];
+		to1[1] = to[1];
+		to1[2] = to[2];
+		to1[3] = to[3];
+	}
+
+	if ( ( 1.0f - abs_cosom ) > 0.0001f )
+	{
+		omega = (float)acos( (double)abs_cosom );
+		sinom = (float)sin( (double)omega );
+		scale0 = (float)sin( (double)( ( 1.0f - t ) * omega ) ) / sinom;
+		scale1 = (float)sin( (double)( t * omega ) ) / sinom;
+	}
+	else
+	{
+		scale0 = 1.0f - t;
+		scale1 = t;
+	}
+
+	out[0] = scale0 * from[0] + scale1 * to1[0];
+	out[1] = scale0 * from[1] + scale1 * to1[1];
+	out[2] = scale0 * from[2] + scale1 * to1[2];
+	out[3] = scale0 * from[3] + scale1 * to1[3];
+}
+
 static orientation_t TIKI_EvalTagOrientation( int handle, int anim, int frame, int tagnum, float scale,
                                               int *bone_tag, vec4_t *bone_quat,
+                                              int crossblend_anim, int crossblend_frame, float crossblend_lerp,
                                               qboolean uselegs, qboolean usetorso,
-                                              int torso_anim, int torso_frame )
+                                              int torso_anim, int torso_frame,
+                                              int torso_crossblend_anim, int torso_crossblend_frame,
+                                              float torso_crossblend_lerp )
 {
 	orientation_t out;
 	dtiki_t *dt = TIKI_GetTiki( handle );
-	const dtikianimdef_t *adLeg, *adTorso;
+	const dtikianimdef_t *adLeg, *adTorso, *adLegCB, *adTorsoCB;
 	const skelHeader_t *skel;
 	const skelAnimHeader_t *sahLeg = NULL, *sahTorso = NULL;
+	const skelAnimHeader_t *sahLegCB = NULL, *sahTorsoCB = NULL;
 	const skelBoneName_t *boneDefs;
 	int chain[TIKI_SKEL_MAXBONES], chainLen = 0, cur;
 	vec3_t curAxis[3], curOrigin;
@@ -1913,11 +1959,21 @@ static orientation_t TIKI_EvalTagOrientation( int handle, int anim, int frame, i
 	{
 		adLeg = TIKI_GetAnimDef( dt, anim >= 0 ? anim : 0 );
 		if ( adLeg ) sahLeg = (const skelAnimHeader_t *)TIKI_GetAnim( adLeg->handle );
+		if ( crossblend_lerp >= 0.0f && crossblend_lerp < 1.0f && crossblend_anim >= 0 )
+		{
+			adLegCB = TIKI_GetAnimDef( dt, crossblend_anim );
+			if ( adLegCB ) sahLegCB = (const skelAnimHeader_t *)TIKI_GetAnim( adLegCB->handle );
+		}
 	}
 	if ( usetorso )
 	{
 		adTorso = TIKI_GetAnimDef( dt, torso_anim >= 0 ? torso_anim : 0 );
 		if ( adTorso ) sahTorso = (const skelAnimHeader_t *)TIKI_GetAnim( adTorso->handle );
+		if ( torso_crossblend_lerp >= 0.0f && torso_crossblend_lerp < 1.0f && torso_crossblend_anim >= 0 )
+		{
+			adTorsoCB = TIKI_GetAnimDef( dt, torso_crossblend_anim );
+			if ( adTorsoCB ) sahTorsoCB = (const skelAnimHeader_t *)TIKI_GetAnim( adTorsoCB->handle );
+		}
 	}
 	if ( !sahLeg && !sahTorso ) return out;
 	if ( !sahLeg ) sahLeg = sahTorso;
@@ -1940,8 +1996,9 @@ static orientation_t TIKI_EvalTagOrientation( int handle, int anim, int frame, i
 	while ( chainLen > 0 )
 	{
 		int b = chain[--chainLen];
-		const skelAnimHeader_t *sah;
-		int useFrame;
+		const skelAnimHeader_t *sah, *sahCB;
+		int useFrame, useCBFrame;
+		float useCBLerp;
 		float q[4], offset[3], nextQuat[4];
 		vec3_t worldOff;
 		int k;
@@ -1950,14 +2007,28 @@ static orientation_t TIKI_EvalTagOrientation( int handle, int anim, int frame, i
 		{
 			sah = sahTorso;
 			useFrame = torso_frame;
+			sahCB = sahTorsoCB;
+			useCBFrame = torso_crossblend_frame;
+			useCBLerp = torso_crossblend_lerp;
 		}
 		else
 		{
 			sah = sahLeg;
 			useFrame = frame;
+			sahCB = sahLegCB;
+			useCBFrame = crossblend_frame;
+			useCBLerp = crossblend_lerp;
 		}
 
 		TIKI_ReadSkelBone( skel->version, sah, useFrame, b, q, offset );
+		if ( sahCB && useCBLerp >= 0.0f && useCBLerp < 1.0f )
+		{
+			float qCB[4], offsetCB[3], qBlend[4];
+			TIKI_ReadSkelBone( skel->version, sahCB, useCBFrame, b, qCB, offsetCB );
+			TIKI_QuatSlerp( qCB, q, useCBLerp, qBlend );
+			for ( k = 0; k < 4; k++ ) q[k] = qBlend[k];
+			for ( k = 0; k < 3; k++ ) offset[k] = offsetCB[k] + useCBLerp * ( offset[k] - offsetCB[k] );
+		}
 
 		if ( !hasParent )
 		{
@@ -2007,7 +2078,7 @@ orientation_t TIKI_Tag_Orientation( int handle, int anim, int frame, int tagnum,
                                     int *bone_tag, vec4_t *bone_quat )
 {
 	return TIKI_EvalTagOrientation( handle, anim, frame, tagnum, scale, bone_tag, bone_quat,
-	                                qtrue, qfalse, 0, 0 );
+	                                -1, 0, -1.0f, qtrue, qfalse, 0, 0, -1, 0, -1.0f );
 }
 
 orientation_t TIKI_Tag_OrientationEx( int handle, int anim, int frame, int tagnum, float scale,
@@ -2017,10 +2088,10 @@ orientation_t TIKI_Tag_OrientationEx( int handle, int anim, int frame, int tagnu
                                       int torso_crossblend_anim, int torso_crossblend_frame,
                                       float torso_crossblend_lerp )
 {
-	(void)crossblend_anim; (void)crossblend_frame; (void)crossblend_lerp;
-	(void)torso_crossblend_anim; (void)torso_crossblend_frame; (void)torso_crossblend_lerp;
 	return TIKI_EvalTagOrientation( handle, anim, frame, tagnum, scale, bone_tag, bone_quat,
-	                                uselegs, usetorso, torso_anim, torso_frame );
+	                                crossblend_anim, crossblend_frame, crossblend_lerp,
+	                                uselegs, usetorso, torso_anim, torso_frame,
+	                                torso_crossblend_anim, torso_crossblend_frame, torso_crossblend_lerp );
 }
 
 /* -------------------------------------------------------------------------
