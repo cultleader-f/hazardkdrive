@@ -1201,8 +1201,10 @@ static void FG_Sound( vec3_t *org, int entnum, int channel, const char *sound_na
 	{
 		return;
 	}
-	/* CHAN_DIALOG (5), CHAN_DIALOG_SECONDARY (6), or LEVEL_WIDE_MIN_DIST (10000) play unattenuated */
-	if ( channel == 5 || channel == 6 || attenuation >= 9000.0f )
+	/* CHAN_DIALOG (6), CHAN_DIALOG_SECONDARY (7), or LEVEL_WIDE_MIN_DIST (10000) play unattenuated.
+	   The game's channels run CHAN_AUTO, LOCAL, WEAPON, VOICE, ITEM, BODY (5), DIALOG...;
+	   BODY is playsound's default, a sound in the world like any other */
+	if ( channel == 6 || channel == 7 || attenuation >= 9000.0f )
 	{
 		S_StartLocalSound( sfx, CHAN_VOICE );
 	}
