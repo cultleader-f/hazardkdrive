@@ -142,12 +142,27 @@ UISlider
 ==============================================================================
 */
 
-static const float SLIDER_ARROW_WIDTH = 12.0f; // Alice's UISlider constructor (ref: 9197c7e5)
-static const float SLIDER_THUMB_WIDTH = 12.0f;
+// Alice's UISlider constructor (ref: 9197c7e5): 12-wide arrows and thumb;
+// FAKK2's UISlider (ref: 0d341bd9): 15-wide arrows and a 10-wide thumb
+#define SLIDER_ARROW_WIDTH ( ui.game == GAME_FAKK ? 15.0f : 12.0f )
+#define SLIDER_THUMB_WIDTH ( ui.game == GAME_FAKK ? 10.0f : 12.0f )
 
 UISlider::UISlider()
 	: UIWidget( "Slider" )
 {
+	if ( ui.game == GAME_FAKK )
+	{
+		// FAKK2's slider has no bar of its own: the track is the widget's
+		// shader (textures/menu/slider in the options menus)
+		m_leftShader = UI_RegisterShader( "textures/menu/arrow_left" );
+		m_leftPressedShader = UI_RegisterShader( "textures/menu/arrow_left_sel" );
+		m_rightShader = UI_RegisterShader( "textures/menu/arrow_right" );
+		m_rightPressedShader = UI_RegisterShader( "textures/menu/arrow_right_sel" );
+		m_thumbShader = UI_RegisterShader( "textures/menu/slider_thumb" );
+		m_thumbPressedShader = UI_RegisterShader( "textures/menu/slider_thumb_sel" );
+		m_barShader = 0;
+		return;
+	}
 	m_leftShader = UI_RegisterShader( "ui/control/hslider_prev" );
 	m_leftPressedShader = UI_RegisterShader( "ui/control/hslider_prev_pressed" );
 	m_rightShader = UI_RegisterShader( "ui/control/hslider_next" );
@@ -336,7 +351,10 @@ void UISlider::Draw( float alpha )
 	UIRect left = { m_rect.x, m_rect.y, SLIDER_ARROW_WIDTH, m_rect.h };
 	UIRect right = { m_rect.x + m_rect.w - SLIDER_ARROW_WIDTH, m_rect.y, SLIDER_ARROW_WIDTH, m_rect.h };
 
-	UI_DrawPic( bar, m_barShader, false, picAlpha );
+	if ( m_barShader )
+	{
+		UI_DrawPic( bar, m_barShader, false, picAlpha );
+	}
 	UI_DrawPic( thumb, m_part == PART_THUMB ? m_thumbPressedShader : m_thumbShader, false, picAlpha );
 	UI_DrawPic( left, m_part == PART_LEFT ? m_leftPressedShader : m_leftShader, false, picAlpha );
 	UI_DrawPic( right, m_part == PART_RIGHT ? m_rightPressedShader : m_rightShader, false, picAlpha );
