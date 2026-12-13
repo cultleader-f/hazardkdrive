@@ -932,14 +932,13 @@ static void FG_SetModel( fgame_gentity_t *ent, const char *name )
 		return;
 	}
 	ent->s.modelindex = FG_ModelIndex( name );
+	/* Clear bmodel and leave mins/maxs alone: the game takes the entity's size
+	 * from them right after setmodel; when they are zero it asks for the TIKI
+	 * bounds itself (ref: dfde1775). */
+	FG_EntTail( ent )->bmodel = qfalse;
 	if ( name && strstr( name, ".tik" ) )
 	{
-		int th = TIKI_RegisterTiki( name );
-		if ( th >= 0 )
-		{
-			fgame_gentity_tail_t *tail = FG_EntTail( ent );
-			TIKI_CalculateBounds( th, 1.0f, tail->mins, tail->maxs );
-		}
+		TIKI_RegisterTiki( name );
 	}
 }
 

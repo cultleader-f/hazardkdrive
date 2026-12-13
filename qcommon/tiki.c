@@ -1163,8 +1163,19 @@ int TIKI_RegisterTiki( const char *name )
 				any = qtrue;
 			}
 		}
+		/* A model with no geometry has empty frame bounds (+99999 / -99999),
+		 * which add up to a box the size of the world: Alice's TIKI_LoadTIKIfile
+		 * replaces any box with a diagonal over 100000 by -4..4. Without this the
+		 * eyestaff blast projectile spawned far above the map (ref: 6c1e9a42). */
 		if ( any )
 		{
+			vec3_t size;
+			VectorSubtract( bmaxs, bmins, size );
+			if ( VectorLength( size ) > 100000.0f )
+			{
+				VectorSet( bmins, -4.0f, -4.0f, -4.0f );
+				VectorSet( bmaxs, 4.0f, 4.0f, 4.0f );
+			}
 			VectorScale( bmins, ps->loadScale, dt->mins );
 			VectorScale( bmaxs, ps->loadScale, dt->maxs );
 		}
