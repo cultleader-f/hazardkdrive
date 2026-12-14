@@ -769,6 +769,8 @@ qboolean CL_UI_IsFullscreen( void )
 	return qfalse;
 }
 
+static int s_framesSinceMenuClosed = 0;
+
 void CL_UI_SetActiveMenu( uiMenuCommand_t menu )
 {
 	if( uie )
@@ -782,6 +784,10 @@ void CL_UI_SetActiveMenu( uiMenuCommand_t menu )
 			{
 				Cmd_ExecuteString( "screenshot save/current.tga 256 256" );
 			}
+			if( menu != UIMENU_NONE )
+			{
+				s_framesSinceMenuClosed = 0;
+			}
 			uie->SetActiveMenu( menu );
 		}
 	}
@@ -789,6 +795,7 @@ void CL_UI_SetActiveMenu( uiMenuCommand_t menu )
 
 void CL_UI_Refresh( int realtime )
 {
+	s_framesSinceMenuClosed = 0;
 	if( uie )
 	{
 		uie->Refresh( realtime );
@@ -810,6 +817,14 @@ void CL_UI_WidgetPrint( const char *widget, const char *text )
 /* the native UI's in-game HUD (Alice's AliceHud) */
 void CL_UI_DrawHUD( int realtime )
 {
+	if( !CL_UI_MenuOpen() && !( cls.keyCatchers & ( KEYCATCH_UI | KEYCATCH_CONSOLE ) ) )
+	{
+		if( s_framesSinceMenuClosed < 10 ) s_framesSinceMenuClosed++;
+	}
+	else
+	{
+		s_framesSinceMenuClosed = 0;
+	}
 	if( uie )
 	{
 		uie->DrawHUD( realtime );
@@ -855,7 +870,10 @@ qboolean CL_UI_MenuOpen( void )
 
 void CL_UpdateSaveThumbnail( void )
 {
-	if( cls.state == CA_ACTIVE && !( cls.keyCatchers & KEYCATCH_UI ) && !CL_UI_MenuOpen() )
+	if( cls.state == CA_ACTIVE &&
+	    !( cls.keyCatchers & ( KEYCATCH_UI | KEYCATCH_CONSOLE ) ) &&
+	    !CL_UI_MenuOpen() &&
+	    s_framesSinceMenuClosed >= 2 )
 	{
 		Cmd_ExecuteString( "screenshot save/current.tga 256 256" );
 	}
