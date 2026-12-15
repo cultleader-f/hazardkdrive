@@ -504,7 +504,7 @@ static void FG_Trace( fgame_trace_t *result, const vec3_t start, const vec3_t mi
 				{
 					continue;
 				}
-				if ( passOwnerNum >= 0 && touchTail->ownerNum == passOwnerNum )
+				if ( passOwnerNum >= 0 && ( touchNum == passOwnerNum || touchTail->ownerNum == passOwnerNum ) )
 				{
 					continue;
 				}
