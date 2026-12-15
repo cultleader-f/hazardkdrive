@@ -49,6 +49,9 @@ extern void CL_FCGame_DumpStats( void );
 extern void CL_UI_WidgetPrint( const char *widget, const char *text );
 static int FG_ModelIndex( const char *name );
 qboolean SV_FGame_GetSkyOrigin( vec3_t origin, vec3_t axis[3] );
+static void FGT_NoteSound( const char *sound_name );
+static void FGT_NoteWidget( const char *widget, const char *text );
+static void FGT_NoteConfigstring( int index, const char *val );
 
 static void SV_FGame_ConvertUserCmd( int clientNum, const usercmd_t *src, fgame_usercmd_t *dst )
 {
@@ -192,6 +195,7 @@ static void FG_SetConfigstring( int index, const char *val )
 	{
 		return;
 	}
+	FGT_NoteConfigstring( index, val );
 	if ( index < MAX_CONFIGSTRINGS )
 	{
 		SV_SetConfigstring( index, val ? val : "" );
@@ -1195,6 +1199,7 @@ static void FG_Sound( vec3_t *org, int entnum, int channel, const char *sound_na
 	{
 		return;
 	}
+	FGT_NoteSound( path );
 	sfx = S_RegisterSound( path, qfalse );
 	if ( !sfx )
 	{
@@ -1300,6 +1305,7 @@ static void FG_WidgetPrintf( const char *widget, const char *fmt, ... )
 	va_start( argptr, fmt );
 	Q_vsnprintf( msg, sizeof( msg ), fmt, argptr );
 	va_end( argptr );
+	FGT_NoteWidget( widget, msg );
 	if ( !com_dedicated || !com_dedicated->integer )
 	{
 		CL_UI_WidgetPrint( widget, msg );
@@ -1309,6 +1315,8 @@ static void FG_WidgetPrintf( const char *widget, const char *fmt, ... )
 static void FG_SetAllowSave( int allow ) { (void)allow; }
 static void FG_SetUIStatus( int status ) { (void)status; }
 static void FG_UpdateLoadingScreen( void ) {}
+
+#include "sv_fgame_trace.h"
 
 static void SV_FGame_InitImports( void )
 {
@@ -1573,8 +1581,19 @@ void SV_FGame_InitProgs( void )
 		Cmd_AddCommand( "fgame_dump", SV_FGame_Dump_f );
 		Cmd_RemoveCommand( "fgame_cmd" );
 		Cmd_AddCommand( "fgame_cmd", SV_FGame_Cmd_f );
+		Cmd_RemoveCommand( "fgame_record" );
+		Cmd_AddCommand( "fgame_record", SV_FGame_Record_f );
+		Cmd_RemoveCommand( "fgame_stop" );
+		Cmd_AddCommand( "fgame_stop", SV_FGame_Stop_f );
+		Cmd_RemoveCommand( "fgame_replay" );
+		Cmd_AddCommand( "fgame_replay", SV_FGame_Replay_f );
 	}
-	s_fge->Init( svs.time, Com_Milliseconds() );
+	{
+		const char *rec = Cvar_VariableString( "sv_fgame_record" );
+		int         seed = ( rec && rec[0] ) ? FGT_PINNED_SEED : Com_Milliseconds();
+		FGT_RecordInit( svs.time, seed );
+		s_fge->Init( svs.time, seed );
+	}
 	if ( s_fge->gentities )
 	{
 		FG_LocateGameData( s_fge->gentities, s_fge->num_entities, s_fge->gentitySize,
@@ -1587,6 +1606,7 @@ void SV_FGame_InitProgs( void )
 
 void SV_FGame_ShutdownProgs( void )
 {
+	FGT_StopRecording();
 	if ( s_fge )
 	{
 		if ( s_fge->Shutdown )
@@ -1616,6 +1636,7 @@ void SV_FGame_SpawnEntities( const char *mapname )
 		{
 			SV_SetConfigstring( FGAME_CS_MODELS + i, va( "*%i", i ) );
 		}
+		FGT_RecordSpawn( mapname, svs.time );
 		s_fge->SpawnEntities( mapname, CM_EntityString(), svs.time );
 	}
 }
@@ -1628,6 +1649,7 @@ char *SV_FGame_ClientConnect( int clientNum, qboolean firstTime )
 	}
 	if ( s_fge && s_fge->ClientConnect )
 	{
+		FGT_RecordConnect( clientNum, firstTime );
 		return s_fge->ClientConnect( clientNum, firstTime );
 	}
 	return NULL;
@@ -1640,6 +1662,7 @@ void SV_FGame_ClientBegin( int clientNum )
 	{
 		fgame_usercmd_t fcmd;
 		SV_FGame_ConvertUserCmd( clientNum, &svs.clients[clientNum].lastUsercmd, &fcmd );
+		FGT_RecordBegin( clientNum, &fcmd );
 		s_fge->ClientBegin( ent, &fcmd );
 		if ( clientNum == 0 && s_pendingPersistant[0] && s_fge->ReadPersistant )
 		{
@@ -1663,6 +1686,7 @@ void SV_FGame_ClientUserinfoChanged( int clientNum )
 	}
 	if ( s_fge && s_fge->ClientUserinfoChanged && ent )
 	{
+		FGT_RecordUserinfo( clientNum, svs.clients[clientNum].userinfo );
 		s_fge->ClientUserinfoChanged( ent, svs.clients[clientNum].userinfo );
 	}
 }
@@ -1681,6 +1705,7 @@ void SV_FGame_ClientCommand( int clientNum )
 	fgame_gentity_t *ent = SV_FGame_GentityNum( clientNum );
 	if ( s_fge && s_fge->ClientCommand && ent )
 	{
+		FGT_RecordClientCommand( clientNum );
 		s_fge->ClientCommand( ent );
 	}
 }
@@ -1692,6 +1717,7 @@ void SV_FGame_ClientThink( int clientNum, usercmd_t *cmd )
 	{
 		fgame_usercmd_t fcmd;
 		SV_FGame_ConvertUserCmd( clientNum, cmd, &fcmd );
+		FGT_RecordClientThink( clientNum, &fcmd );
 		s_fge->ClientThink( ent, &fcmd );
 	}
 }
@@ -1706,6 +1732,7 @@ void SV_FGame_RunFrame( int levelTime, int frameTime )
 	if ( s_fge->RunFrame )
 	{
 		s_fge->RunFrame( levelTime, frameTime );
+		FGT_RecordRunFrame( levelTime, frameTime );
 	}
 }
 
@@ -1713,7 +1740,12 @@ qboolean SV_FGame_ConsoleCommand( void )
 {
 	if ( s_fge && s_fge->ConsoleCommand )
 	{
-		return s_fge->ConsoleCommand();
+		qboolean ok = s_fge->ConsoleCommand();
+		if ( ok )
+		{
+			FGT_RecordConsoleCommand();
+		}
+		return ok;
 	}
 	return qfalse;
 }
