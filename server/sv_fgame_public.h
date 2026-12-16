@@ -29,6 +29,7 @@ version 2 or later (see COPYING.txt).
 #define FGAME_TIKI_CMD_MAX_CMDS 128
 #define FGAME_TIKI_CMD_MAX_ARGS 10
 #define ALICE_TIKI_CMD_MAX_ARGS 13
+#define FGAME_RF_DONTDRAW       ( 1 << 7 )
 #define FGAME_RF_SKYORIGIN      ( 1 << 13 )
 #define FGAME_RF_SKYENTITY      ( 1 << 14 )
 #define FGAME_PMF_CAMERA_VIEW   ( 1 << 8 )

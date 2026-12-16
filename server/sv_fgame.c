@@ -158,6 +158,45 @@ static int *FG_EntRenderfxPtr( fgame_gentity_t *ent )
 	return Com_TargetGame() == GAME_ALICE ? &( (alice_entityState_t *)&ent->s )->renderfx : &ent->s.renderfx;
 }
 
+/* The entity this one is attached to: s.parent, else bindparent; ENTITYNUM_NONE
+ * when neither is set (ref: 8e3b5d20). */
+static int FG_EntParentNum( fgame_gentity_t *ent )
+{
+	int parent, bindparent;
+
+	if ( Com_TargetGame() == GAME_ALICE )
+	{
+		const alice_entityState_t *as = (const alice_entityState_t *)&ent->s;
+		parent = as->parent;
+		bindparent = as->bindparent;
+	}
+	else
+	{
+		parent = ent->s.parent;
+		bindparent = ent->s.bindparent;
+	}
+	return parent != ENTITYNUM_NONE ? parent : bindparent;
+}
+
+/* The entity is attached to one that is not sent (SVF_NOCLIENT) or not drawn
+ * (RF_DONTDRAW): the original snapshot code leaves such an entity out. */
+static qboolean FG_ParentHidden( fgame_gentity_t *ent )
+{
+	fgame_gentity_t *parent;
+	int parentNum = FG_EntParentNum( ent );
+
+	if ( parentNum == ENTITYNUM_NONE )
+	{
+		return qfalse;
+	}
+	parent = SV_FGame_GentityNum( parentNum );
+	if ( !parent )
+	{
+		return qfalse;
+	}
+	return ( FG_EntTail( parent )->svFlags & FGAME_SVF_NOCLIENT ) || ( *FG_EntRenderfxPtr( parent ) & FGAME_RF_DONTDRAW );
+}
+
 static void SV_FGame_ClearExtraConfigstrings( void )
 {
 	int i;
@@ -2018,6 +2057,10 @@ int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNu
 		{
 			continue;
 		}
+		if ( !isSkyOrigin && i != skipClientNum && FG_ParentHidden( ent ) )
+		{
+			continue;
+		}
 		isPriority = ( i == skipClientNum ) || isSkyOrigin ||
 		             ( ( rfx & FGAME_RF_SKYENTITY ) != 0 ) ||
 		             ( ( tail->svFlags & FGAME_SVF_BROADCAST ) != 0 ) ||
@@ -2038,6 +2081,7 @@ int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNu
 		svEntity_t *svEnt;
 		qboolean inPlayerView = qtrue;
 		qboolean inSkyView = qfalse;
+		int parentNum;
 		if ( added[i] )
 		{
 			continue;
@@ -2056,7 +2100,25 @@ int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNu
 		{
 			continue;
 		}
+		/* An attached entity goes with its parent: not at all when the parent
+		 * is hidden, always when the parent is already in, and otherwise when
+		 * the parent's leaves are visible (ref: 8e3b5d20). */
+		if ( FG_ParentHidden( ent ) )
+		{
+			continue;
+		}
+		parentNum = FG_EntParentNum( ent );
 		svEnt = &sv.svEntities[i];
+		if ( parentNum != ENTITYNUM_NONE && parentNum >= 0 && parentNum < limit )
+		{
+			if ( added[parentNum] )
+			{
+				added[i] = 1;
+				outNums[count++] = i;
+				continue;
+			}
+			svEnt = &sv.svEntities[parentNum];
+		}
 		if ( clientarea >= 0 && svEnt->areanum >= 0 )
 		{
 			if ( !CM_AreasConnected( clientarea, svEnt->areanum ) &&
