@@ -62,6 +62,11 @@ SNDDMA_Shutdown
 void SNDDMA_Shutdown( void ) {
 	Com_DPrintf( "Shutting down sound system\n" );
 
+	if ( S_AL_Active() ) {
+		S_AL_Shutdown();
+		return;
+	}
+
 	if ( pDS ) {
 		Com_DPrintf( "Destroying DS buffers\n" );
 		if ( pDS )
@@ -118,6 +123,11 @@ qboolean SNDDMA_Init(void) {
 
 	memset ((void *)&dma, 0, sizeof (dma));
 	dsound_init = 0;
+
+	// OpenAL first; DirectSound when it is off or cannot be used
+	if ( S_AL_Init() ) {
+		return qtrue;
+	}
 
 	CoInitialize(NULL);
 
@@ -360,6 +370,10 @@ Also unlocks the dsound buffer
 ===============
 */
 void SNDDMA_Submit( void ) {
+	if ( S_AL_Active() ) {
+		S_AL_Submit();
+		return;
+	}
     // unlock the dsound buffer
 	if ( pDSBuf ) {
 		pDSBuf->lpVtbl->Unlock(pDSBuf, dma.buffer, locksize, NULL, 0);

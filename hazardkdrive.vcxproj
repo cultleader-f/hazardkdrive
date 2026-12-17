@@ -104,6 +104,8 @@
     <ClCompile Include="client\snd_dma.c" />
     <ClCompile Include="client\snd_mem.c" />
     <ClCompile Include="client\snd_mix.c" />
+    <ClCompile Include="client\snd_openal.c" />
+    <ClCompile Include="client\qal.c" />
     <ClCompile Include="client\snd_wavelet.c" />
     <!-- server -->
     <ClCompile Include="server\sv_ccmds.c" />

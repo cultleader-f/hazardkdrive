@@ -102,8 +102,8 @@ cvar_t                *s_doppler;
  * honour them. Until then only software and normal are supported: any other
  * value prints a notice and is set back (see S_CheckOutputCvars).
  *
- * Future work, an OpenAL output path (like ioquake3's snd_openal.c, using
- * OpenAL Soft):
+ * Future work for the OpenAL output (snd_openal.c, which so far only plays
+ * the mixer's stereo output):
  *   - room reverb: the game sends a room type (one of the 26 EAX
  *     environments listed in s_reverbNames) and a level through
  *     S_SetReverb whenever the player enters a reverb trigger; 25 of the
@@ -169,6 +169,7 @@ void S_SoundInfo_f( void )
 		Com_Printf( "%5d submission_chunk\n", dma.submission_chunk );
 		Com_Printf( "%5d speed\n", dma.speed );
 		Com_Printf( "0x%x dma buffer\n", dma.buffer );
+		S_AL_Info();
 		if( s_backgroundFile )
 		{
 			Com_Printf( "Background file: %s\n", s_backgroundLoop );
@@ -1703,6 +1704,13 @@ void S_GetSoundtime( void )
 	static int buffers;
 	static int oldsamplepos;
 	int fullsamples;
+
+	// an OpenAL stream says itself where the device is and where painting
+	// goes on (see snd_openal.c)
+	if( S_AL_StreamTimes( &s_soundtime, &s_paintedtime ))
+	{
+		return;
+	}
 
 	fullsamples = dma.samples / dma.channels;
 

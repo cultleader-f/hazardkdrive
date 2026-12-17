@@ -147,6 +147,15 @@ void SNDDMA_BeginPainting( void );
 
 void SNDDMA_Submit( void );
 
+// OpenAL output (snd_openal.c): the platform SNDDMA functions hand over to
+// these when S_AL_Init succeeds
+qboolean S_AL_Init( void );
+void S_AL_Shutdown( void );
+qboolean S_AL_Active( void );
+void S_AL_Submit( void );
+qboolean S_AL_StreamTimes( int *soundtime, int *paintedtime );
+void S_AL_Info( void );
+
 // ====================================================================
 
 #define MAX_CHANNELS 96
