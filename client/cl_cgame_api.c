@@ -336,12 +336,14 @@ static byte *FCG_GetLipAmplitudes( const char *name, int *num )
 	return resolved ? S_GetSoundAmplitudes( resolved, num ) : NULL;
 }
 
+/* the mouse and stick look offset for the third-person camera (ref: c7e90476);
+   the reset after centerview is reported once */
 static float *FCG_GetCameraOffset( qboolean *lookactive, qboolean *resetview )
 {
-	static vec3_t zero = { 0.0f, 0.0f, 0.0f };
-	if ( lookactive ) *lookactive = qfalse;
-	if ( resetview ) *resetview = qfalse;
-	return zero;
+	if ( resetview ) *resetview = cl_cameraResetView;
+	if ( lookactive ) *lookactive = in_cameralook.active;
+	cl_cameraResetView = qfalse;
+	return cl_cameraOffset;
 }
 
 /* -------------------------------------------------------------------------

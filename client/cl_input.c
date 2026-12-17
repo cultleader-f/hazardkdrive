@@ -51,6 +51,15 @@ kbutton_t in_left, in_right, in_forward, in_back;
 kbutton_t in_lookup, in_lookdown, in_moveleft, in_moveright;
 kbutton_t in_strafe, in_speed;
 kbutton_t in_up, in_down;
+kbutton_t in_cameralook;
+
+/* The third-person camera's look offset (ref: c7e90476): every mouse and
+   stick turn is added to it as well as to the view; the cgame adds its change
+   to the camera while the player state allows it (shimmying, sliding on a
+   wall) or while +cameralook is held, and +cameralook keeps the turn off the
+   view. centerview asks the cgame once to start over. */
+vec3_t   cl_cameraOffset;
+qboolean cl_cameraResetView;
 
 kbutton_t in_buttons[16];
 
@@ -331,6 +340,16 @@ void IN_SpeedUp( void )
 	IN_KeyUp( &in_speed );
 }
 
+void IN_CameraLookDown( void )
+{
+	IN_KeyDown( &in_cameralook );
+}
+
+void IN_CameraLookUp( void )
+{
+	IN_KeyUp( &in_cameralook );
+}
+
 void IN_StrafeDown( void )
 {
 	IN_KeyDown( &in_strafe );
@@ -513,6 +532,7 @@ void IN_ButtonUp( void )
 
 void IN_CenterView( void )
 {
+	cl_cameraResetView = qtrue;
 	cl.viewangles[PITCH] = -SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] );
 }
 
@@ -668,6 +688,7 @@ void CL_JoystickMove( usercmd_t *cmd )
 {
 	int   movespeed;
 	float anglespeed;
+	float yaw, pitch;
 
 	if( in_speed.active ^ cl_run->integer )
 	{
@@ -693,8 +714,15 @@ void CL_JoystickMove( usercmd_t *cmd )
 	cmd->upmove = ClampChar( cmd->upmove + cl.joystickAxis[AXIS_UP] );
 
 	// positive yaw turns right, positive pitch looks down
-	cl.viewangles[YAW] -= anglespeed * cl_yawspeed->value * cl.joystickAxis[AXIS_YAW] / 127.0f;
-	cl.viewangles[PITCH] += anglespeed * cl_pitchspeed->value * cl.joystickAxis[AXIS_PITCH] / 127.0f;
+	yaw = anglespeed * cl_yawspeed->value * cl.joystickAxis[AXIS_YAW] / 127.0f;
+	pitch = anglespeed * cl_pitchspeed->value * cl.joystickAxis[AXIS_PITCH] / 127.0f;
+	cl_cameraOffset[YAW] -= yaw;
+	cl_cameraOffset[PITCH] += pitch;
+	if( !in_cameralook.active )
+	{
+		cl.viewangles[YAW] -= yaw;
+		cl.viewangles[PITCH] += pitch;
+	}
 }
 
 /*
@@ -738,6 +766,13 @@ void CL_MouseMove( usercmd_t *cmd )
 	my *= accelSensitivity;
 
 	if( !mx && !my )
+	{
+		return;
+	}
+
+	cl_cameraOffset[YAW] -= m_yaw->value * mx;
+	cl_cameraOffset[PITCH] += m_pitch->value * my;
+	if( in_cameralook.active )
 	{
 		return;
 	}
@@ -1311,6 +1346,8 @@ void CL_InitInput( void )
 	Cmd_AddCommand( "-button14", IN_Button14Up );
 	Cmd_AddCommand( "+mlook", IN_MLookDown );
 	Cmd_AddCommand( "-mlook", IN_MLookUp );
+	Cmd_AddCommand( "+cameralook", IN_CameraLookDown );
+	Cmd_AddCommand( "-cameralook", IN_CameraLookUp );
 
 	cl_nodelta = Cvar_Get( "cl_nodelta", "0", 0 );
 	cl_debugMove = Cvar_Get( "cl_debugMove", "0", 0 );
