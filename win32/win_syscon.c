@@ -544,6 +544,25 @@ void Conbuf_AppendText( const char *pMsg )
 		{
 			i++;
 		}
+		else if ( ( (unsigned char)msg[i] & 0x80 ) && Sys_UTF8Paths() )
+		{
+			// the window reads UTF-8 (the process code page): a UTF-8
+			// sequence goes as it is, any other byte is Latin-1 game text
+			int len = Q_UTF8SequenceLength( &msg[i] );
+
+			if ( len )
+			{
+				memcpy( b, &msg[i], len );
+				b += len;
+				i += len - 1;
+			}
+			else
+			{
+				b[0] = (char)( 0xC0 | ( (unsigned char)msg[i] >> 6 ) );
+				b[1] = (char)( 0x80 | ( msg[i] & 0x3F ) );
+				b += 2;
+			}
+		}
 		else
 		{
 			*b= msg[i];

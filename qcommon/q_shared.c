@@ -841,6 +841,118 @@ int Q_PrintStrlen( const char *string )
 	return len;
 }
 
+/*
+==================
+UTF-8 and the engine's text
+
+The engine's text is one byte a character (the fonts draw Latin-1), while the
+system's paths are UTF-8 (win32/hazardkdrive.manifest, Linux). A byte starting a
+valid UTF-8 sequence is read as UTF-8, any other byte as Latin-1.
+==================
+*/
+
+// the length of the valid UTF-8 sequence s starts with (2 to 4), or 0 for a
+// byte under 0x80 or one that starts no valid sequence
+int Q_UTF8SequenceLength( const char *s )
+{
+	const unsigned char *u = (const unsigned char *)s;
+	int len, i;
+	unsigned int c;
+
+	if ( u[0] < 0xC2 )
+	{
+		return 0;	// ASCII, a continuation byte, or an overlong lead
+	}
+	if ( u[0] < 0xE0 )
+	{
+		len = 2; c = u[0] & 0x1F;
+	}
+	else if ( u[0] < 0xF0 )
+	{
+		len = 3; c = u[0] & 0x0F;
+	}
+	else if ( u[0] < 0xF5 )
+	{
+		len = 4; c = u[0] & 0x07;
+	}
+	else
+	{
+		return 0;
+	}
+	for ( i = 1; i < len; i++ )
+	{
+		if ( ( u[i] & 0xC0 ) != 0x80 )
+		{
+			return 0;
+		}
+		c = ( c << 6 ) | ( u[i] & 0x3F );
+	}
+	if ( ( len == 3 && c < 0x800 ) || ( len == 4 && ( c < 0x10000 || c > 0x10FFFF ) ) || ( c >= 0xD800 && c < 0xE000 ) )
+	{
+		return 0;	// overlong, past Unicode, or a surrogate
+	}
+	return len;
+}
+
+// the character at s as one byte, and in *used the bytes it took: a UTF-8
+// sequence up to U+00FF gives that byte, a longer character '?', any other
+// byte itself
+int Q_DecodeTextChar( const char *s, int *used )
+{
+	const unsigned char *u = (const unsigned char *)s;
+	int len = Q_UTF8SequenceLength( s );
+
+	if ( !len )
+	{
+		*used = 1;
+		return u[0];
+	}
+	*used = len;
+	if ( len == 2 && u[0] < 0xC4 )
+	{
+		return ( ( u[0] & 0x1F ) << 6 ) | ( u[1] & 0x3F );
+	}
+	return '?';
+}
+
+// src as valid UTF-8 in dst: its valid UTF-8 sequences as they are, every
+// other byte over 0x7F read as Latin-1; cut short to fit size
+void Q_TextToUTF8( char *dst, int size, const char *src )
+{
+	const unsigned char *s = (const unsigned char *)src;
+	int n = 0, len;
+
+	while ( *s && n < size - 1 )
+	{
+		len = Q_UTF8SequenceLength( (const char *)s );
+		if ( len )
+		{
+			if ( n + len > size - 1 )
+			{
+				break;
+			}
+			memcpy( dst + n, s, len );
+			n += len;
+			s += len;
+		}
+		else if ( *s >= 0x80 )
+		{
+			if ( n + 2 > size - 1 )
+			{
+				break;
+			}
+			dst[n++] = (char)( 0xC0 | ( *s >> 6 ) );
+			dst[n++] = (char)( 0x80 | ( *s & 0x3F ) );
+			s++;
+		}
+		else
+		{
+			dst[n++] = (char)*s++;
+		}
+	}
+	dst[n] = 0;
+}
+
 char *Q_CleanStr( char *string )
 {
 	char *d;

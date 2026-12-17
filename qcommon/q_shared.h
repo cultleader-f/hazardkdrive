@@ -839,6 +839,10 @@ void Q_strcat( char *dest, int size, const char *src );
 int Q_PrintStrlen( const char *string );
 // removes color sequences from string
 char *Q_CleanStr( char *string );
+// UTF-8 paths and the engine's one-byte (Latin-1) text, see q_shared.c
+int Q_UTF8SequenceLength( const char *s );
+int Q_DecodeTextChar( const char *s, int *used );
+void Q_TextToUTF8( char *dst, int size, const char *src );
 
 // =============================================
 

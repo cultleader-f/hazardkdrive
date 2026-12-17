@@ -514,6 +514,13 @@ char *FS_BuildOSPath( const char *base, const char *game, const char *qpath )
 	FS_ReplaceSeparators( temp );
 	Com_sprintf( ospath[toggle], sizeof( ospath[0] ), "%s%s", base, temp );
 
+	// the system takes UTF-8: a name typed in the game is Latin-1
+	if( Sys_UTF8Paths())
+	{
+		Q_strncpyz( temp, ospath[toggle], sizeof( temp ));
+		Q_TextToUTF8( ospath[toggle], sizeof( ospath[0] ), temp );
+	}
+
 	return ospath[toggle];
 }
 

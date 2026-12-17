@@ -76,6 +76,11 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup>
+    <Manifest>
+      <AdditionalManifestFiles>$(ProjectDir)win32\hazardkdrive.manifest;%(AdditionalManifestFiles)</AdditionalManifestFiles>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup>
     <ClCompile>
       <AdditionalIncludeDirectories>$(ProjectDir)extern\SDL3\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -150,6 +155,7 @@
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="win32\winquake.rc" />
+    <None Include="win32\hazardkdrive.manifest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="renderer\renderer.vcxproj">

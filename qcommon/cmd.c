@@ -493,8 +493,9 @@ void Cmd_TokenizeString( const char *text_in )
 
 		while( 1 )
 		{
-			// skip whitespace
-			while( *text && *text <= ' ' )
+			// skip whitespace (as unsigned: Quake 3 compared the signed char, so
+			// every byte over 0x7F, an accented letter, split the token)
+			while( *text && (unsigned char)*text <= ' ' )
 			{
 				text++;
 			}
@@ -553,7 +554,7 @@ void Cmd_TokenizeString( const char *text_in )
 		cmd_argc++;
 
 		// skip until whitespace, quote, or command
-		while( *text > ' ' )
+		while( (unsigned char)*text > ' ' )
 		{
 			if( text[0] == '"' )
 			{

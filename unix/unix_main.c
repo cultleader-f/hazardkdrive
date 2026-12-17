@@ -1166,6 +1166,18 @@ void Sys_AppActivate( void )
 {
 }
 
+/*
+===============
+Sys_UTF8Paths
+
+Linux's paths are UTF-8
+===============
+*/
+qboolean Sys_UTF8Paths( void )
+{
+	return qtrue;
+}
+
 char *Sys_GetClipboardData( void )
 {
 	return NULL;

@@ -156,6 +156,16 @@ void SCR_LoadConsoleFont( void )
 }
 
 /*
+** FAKK2's charset (gfx/2d/bigchars) is Quake 3's layout: its upper half
+** holds graphics and a second and a serif alphabet, no accented letters (a
+** Latin-1 'é', 0xE9, would draw the serif 'I'). The Latin-1 letters
+** 0xC0-0xFF draw as their base letter instead.
+*/
+static const char scr_latin1Base[64] =
+	"AAAAAAACEEEEIIII" "DNOOOOOxOUUUUYPs"
+	"aaaaaaaceeeeiiii" "dnooooo/ouuuuypy";
+
+/*
 ** SCR_DrawFontChar
 ** One character in a w x h cell at screen pixel (x, y). From the charset:
 ** its cell (16 x 16 grid, cell = code). From the font: scaled to the cell's
@@ -175,6 +185,10 @@ static void SCR_DrawFontChar( float x, float y, float w, float h, int ch )
 	}
 	if( cls.charSetShader )
 	{
+		if( ch >= 0xC0 )
+		{
+			ch = (unsigned char)scr_latin1Base[ch - 0xC0];
+		}
 		frow = ( ch >> 4 ) * 0.0625f;
 		fcol = ( ch & 15 ) * 0.0625f;
 		re.DrawStretchPic( x, y, w, h, fcol, frow, fcol + 0.0625f, frow + 0.0625f, cls.charSetShader );

@@ -941,6 +941,7 @@ char *Sys_GetCurrentUser( void );
 void QDECL Sys_Error( const char *error, ... );
 void Sys_Quit( void );
 char *Sys_GetClipboardData( void ); // note that this isn't journaled...
+qboolean Sys_UTF8Paths( void );     // the system's paths are UTF-8
 
 void Sys_Print( const char *msg );
 

@@ -157,6 +157,18 @@ void Sys_Quit( void ) {
 
 /*
 ==============
+Sys_UTF8Paths
+
+True when the process's code page is UTF-8 (win32/hazardkdrive.manifest, Windows
+10 1903 and later), so the narrow file calls take UTF-8 paths
+==============
+*/
+qboolean Sys_UTF8Paths( void ) {
+	return GetACP() == CP_UTF8;
+}
+
+/*
+==============
 Sys_Print
 ==============
 */
@@ -1025,6 +1037,13 @@ void Sys_Init( void ) {
 	// make sure the timer is high precision, otherwise
 	// NT gets 18ms resolution
 	timeBeginPeriod( 1 );
+
+	// paths are UTF-8 only with the manifest's code page (win32/hazardkdrive.manifest)
+	if ( Sys_UTF8Paths() ) {
+		Com_Printf( "Code page: UTF-8\n" );
+	} else {
+		Com_Printf( "Code page: %u, not UTF-8 (Windows older than 10 1903?): install paths with non-ASCII characters may not work\n", GetACP() );
+	}
 
 	Cmd_AddCommand ("in_restart", Sys_In_Restart_f);
 	Cmd_AddCommand ("net_restart", Sys_Net_Restart_f);

@@ -395,7 +395,14 @@ void CL_ConsolePrint( char *txt )
 
 		}
 
-		txt++;
+		// one glyph a character: a UTF-8 path's characters up to U+00FF as
+		// their Latin-1 glyph, longer ones as '?'
+		{
+			int used;
+
+			c = Q_DecodeTextChar( txt, &used );
+			txt += used;
+		}
 
 		switch( c )
 		{
