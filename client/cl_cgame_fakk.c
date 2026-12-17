@@ -665,6 +665,72 @@ static void FCG_GetGameState( fcgame_gameState_t *gs )
 	gs->dataCount = q3gs.dataCount;
 }
 
+/* Order the snapshot's entities so that every attached entity comes after its
+ * parent, as fakk2's and alice's CL_GetSnapshot do: the cgame adds
+ * entities in this order and attaches each one to its parent's render entity
+ * of this frame. Entities whose parent is not in the snapshot after eight
+ * passes are reported (developer) and left out (ref: 4a91c7e2).
+ * Returns the new entity count. */
+static int FCG_OrderByParent( void *entities, int count, int stride, int numberOfs, int parentOfs )
+{
+	static byte sorted[FCGAME_MAX_SNAP_ENTITIES * sizeof( alice_entityState_t )];
+	static int state[MAX_GENTITIES]; /* -1 not seen, -2 placed, else the parent it waits for */
+	byte *base = (byte *)entities;
+	int i, pass, out = 0;
+
+#define FCG_ENT_INT( idx, ofs ) ( *(const int *)( base + (idx) * stride + (ofs) ) )
+	if ( count <= 1 || stride > (int)sizeof( alice_entityState_t ) || count > FCGAME_MAX_SNAP_ENTITIES )
+	{
+		return count;
+	}
+	for ( i = 0; i < MAX_GENTITIES; i++ )
+	{
+		state[i] = -1;
+	}
+	for ( i = 0; i < count; i++ )
+	{
+		int num = FCG_ENT_INT( i, numberOfs ) & ( MAX_GENTITIES - 1 );
+		int parent = FCG_ENT_INT( i, parentOfs );
+		if ( parent == ENTITYNUM_NONE || ( parent >= 0 && parent < MAX_GENTITIES && state[parent] == -2 ) )
+		{
+			state[num] = -2;
+			Com_Memcpy( sorted + out++ * stride, base + i * stride, stride );
+		}
+		else
+		{
+			state[num] = parent & ( MAX_GENTITIES - 1 );
+		}
+	}
+	for ( pass = 0; pass < 8 && out < count; pass++ )
+	{
+		for ( i = 0; i < count; i++ )
+		{
+			int num = FCG_ENT_INT( i, numberOfs ) & ( MAX_GENTITIES - 1 );
+			if ( state[num] >= 0 && state[state[num]] == -2 )
+			{
+				state[num] = -2;
+				Com_Memcpy( sorted + out++ * stride, base + i * stride, stride );
+			}
+		}
+	}
+	if ( out < count )
+	{
+		Com_DPrintf( "CL_GetSnapshot: Not all children could find their parents.\n" );
+		for ( i = 0; i < count; i++ )
+		{
+			int num = FCG_ENT_INT( i, numberOfs ) & ( MAX_GENTITIES - 1 );
+			if ( state[num] >= 0 )
+			{
+				Com_DPrintf( "CL_GetSnapshot: entity %d with parent %d could not find parent.\n", num, state[num] );
+				state[num] = -2;
+			}
+		}
+	}
+#undef FCG_ENT_INT
+	Com_Memcpy( base, sorted, (size_t)out * stride );
+	return out;
+}
+
 static int FCG_GetSnapshot( int snapshotNumber, fcgame_snapshot_t *snapshot )
 {
 	snapshot_t q3snap;
@@ -737,52 +803,8 @@ static int FCG_GetSnapshot( int snapshotNumber, fcgame_snapshot_t *snapshot )
 			}
 		}
 
-		/* Sort snapshot entities so parent entities precede attached children
-		 * (e.g. Alice/Card Guards before their held weapons), matching Alice's CL_GetSnapshot. */
-		if ( asnap->numEntities > 1 )
-		{
-			static alice_entityState_t sorted[FCGAME_MAX_SNAP_ENTITIES];
-			byte emitted[FCGAME_MAX_SNAP_ENTITIES];
-			int outCount = 0, pass;
-			Com_Memset( emitted, 0, (size_t)asnap->numEntities );
-			for ( i = 0; i < asnap->numEntities; i++ )
-			{
-				if ( asnap->entities[i].parent == ENTITYNUM_NONE )
-				{
-					sorted[outCount++] = asnap->entities[i];
-					emitted[i] = 1;
-				}
-			}
-			for ( pass = 0; pass < 4 && outCount < asnap->numEntities; pass++ )
-			{
-				int added = 0;
-				for ( i = 0; i < asnap->numEntities; i++ )
-				{
-					int j, p;
-					if ( emitted[i] ) continue;
-					p = asnap->entities[i].parent;
-					for ( j = 0; j < outCount; j++ )
-					{
-						if ( sorted[j].number == p )
-						{
-							sorted[outCount++] = asnap->entities[i];
-							emitted[i] = 1;
-							added++;
-							break;
-						}
-					}
-				}
-				if ( !added ) break;
-			}
-			for ( i = 0; i < asnap->numEntities; i++ )
-			{
-				if ( !emitted[i] )
-				{
-					sorted[outCount++] = asnap->entities[i];
-				}
-			}
-			Com_Memcpy( asnap->entities, sorted, (size_t)outCount * sizeof( sorted[0] ) );
-		}
+		asnap->numEntities = FCG_OrderByParent( asnap->entities, asnap->numEntities, (int)sizeof( asnap->entities[0] ),
+			(int)offsetof( alice_entityState_t, number ), (int)offsetof( alice_entityState_t, parent ) );
 
 		asnap->numServerCommands = q3snap.numServerCommands;
 		asnap->serverCommandSequence = q3snap.serverCommandSequence;
@@ -856,6 +878,9 @@ static int FCG_GetSnapshot( int snapshotNumber, fcgame_snapshot_t *snapshot )
 			FCG_ConvertEntityState( q3e, fe );
 		}
 	}
+
+	snapshot->numEntities = FCG_OrderByParent( snapshot->entities, snapshot->numEntities, (int)sizeof( snapshot->entities[0] ),
+		(int)offsetof( fgame_entityState_t, number ), (int)offsetof( fgame_entityState_t, parent ) );
 
 	snapshot->numServerCommands = q3snap.numServerCommands;
 	snapshot->serverCommandSequence = q3snap.serverCommandSequence;
