@@ -36,6 +36,8 @@
     <OutDir>$(SolutionDir)build\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)build\intermediate\$(ProjectName)\$(Configuration)\</IntDir>
     <TargetName>kdrive</TargetName>
+    <OpenALSoftBin>$(ProjectDir)extern\openal-soft\bin\Win32\</OpenALSoftBin>
+    <OpenALSoftBin Condition="'$(Platform)'=='x64'">$(ProjectDir)extern\openal-soft\bin\Win64\</OpenALSoftBin>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
@@ -43,7 +45,7 @@
       <Optimization>Disabled</Optimization>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <PreprocessorDefinitions>_WIN32;WIN32;_DEBUG;_WINDOWS;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(ProjectDir)qcommon;$(ProjectDir)client;$(ProjectDir)server;$(ProjectDir)renderer;$(ProjectDir)win32;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)qcommon;$(ProjectDir)client;$(ProjectDir)server;$(ProjectDir)renderer;$(ProjectDir)win32;$(ProjectDir)extern\openal-soft\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DisableSpecificWarnings>4996;4244;4018;4101;4146;%(DisableSpecificWarnings)</DisableSpecificWarnings>
     </ClCompile>
     <Link>
@@ -58,7 +60,7 @@
       <Optimization>MaxSpeed</Optimization>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <PreprocessorDefinitions>_WIN32;WIN32;NDEBUG;_WINDOWS;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(ProjectDir)qcommon;$(ProjectDir)client;$(ProjectDir)server;$(ProjectDir)renderer;$(ProjectDir)win32;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)qcommon;$(ProjectDir)client;$(ProjectDir)server;$(ProjectDir)renderer;$(ProjectDir)win32;$(ProjectDir)extern\openal-soft\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DisableSpecificWarnings>4996;4244;4018;4101;4146;%(DisableSpecificWarnings)</DisableSpecificWarnings>
     </ClCompile>
     <Link>
@@ -138,4 +140,8 @@
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <!-- OpenAL Soft is loaded at run time, so it is copied next to the exe, not linked -->
+  <Target Name="CopyOpenALSoft" AfterTargets="Build">
+    <Copy SourceFiles="$(OpenALSoftBin)soft_oal.dll" DestinationFiles="$(OutDir)OpenAL32.dll" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

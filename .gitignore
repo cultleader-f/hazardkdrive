@@ -14,3 +14,5 @@ Debug/
 *.dll
 *.pdb
 *.lib
+!extern/**/*.dll
+!extern/**/*.lib
