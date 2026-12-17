@@ -436,6 +436,18 @@ void SV_SendMessageToClient( msg_t *msg, client_t *client )
 
 	// set nextSnapshotTime based on rate and requested number of updates
 
+	// the local client gets one snapshot per server frame once it is in the
+	// game, as in the originals (ref: 98f0a0f8). Quake 3 sent it one every
+	// engine frame, all with the frame's time; the FAKK2 and Alice games move
+	// entities between frames as well (a pushed crate moves when the player's
+	// command arrives), so the snapshots of one time differed and the cgame,
+	// which interpolates by time, drew the crate back and forth
+	if( client->netchan.remoteAddress.type == NA_LOOPBACK && client->state == CS_ACTIVE )
+	{
+		client->nextSnapshotTime = svs.time + 1000 / ( sv_fps->integer > 0 ? sv_fps->integer : 10 );
+		return;
+	}
+
 	// local clients get snapshots every frame
 	// TTimo - https://zerowing.idsoftware.com/bugzilla/show_bug.cgi?id=491
 	// added sv_lanForceRate check

@@ -228,6 +228,59 @@ cl.snap and saved in cl.snapshots[].  If the snapshot is invalid
 for any reason, no changes to the state will be made at all.
 ================
 */
+/*
+================
+CL_ShowSnapMoves
+
+cl_showSnapMoves 1 prints, for each snapshot, its server time, the player's
+origin and how far it moved since the last one, and every other entity whose
+origin changed, with its step: a debugging aid for jitter (pushed crates,
+movers). The step of something moving evenly is the same in every snapshot.
+================
+*/
+static void CL_ShowSnapMoves( void )
+{
+	static cvar_t *show;
+	static vec3_t lastOrigin[MAX_GENTITIES];
+	static int lastSnap[MAX_GENTITIES];
+	static vec3_t lastPlayer;
+	static int lastTime;
+	int i;
+
+	if( !show )
+	{
+		show = Cvar_Get( "cl_showSnapMoves", "0", CVAR_TEMP );
+	}
+	if( !show->integer )
+	{
+		return;
+	}
+
+	Com_Printf( "snap %d dt %d cmd %d player %.2f %.2f %.2f step %.2f\n", cl.snap.serverTime,
+	            cl.snap.serverTime - lastTime, cl.snap.ps.commandTime, cl.snap.ps.origin[0], cl.snap.ps.origin[1],
+	            cl.snap.ps.origin[2], Distance( cl.snap.ps.origin, lastPlayer ) );
+	VectorCopy( cl.snap.ps.origin, lastPlayer );
+	lastTime = cl.snap.serverTime;
+
+	for( i = 0; i < cl.snap.numEntities; i++ )
+	{
+		const entityState_t *es = &cl.parseEntities[( cl.snap.parseEntitiesNum + i ) & ( MAX_PARSE_ENTITIES - 1 )];
+		int n = es->number;
+
+		if( n < 0 || n >= MAX_GENTITIES || n == cl.snap.ps.clientNum )
+		{
+			continue;
+		}
+		if( lastSnap[n] && lastSnap[n] == cl.snap.messageNum - 1 && !VectorCompare( es->origin, lastOrigin[n] ))
+		{
+			Com_Printf( "  ent %d %.2f %.2f %.2f step %.2f\n", n, es->origin[0], es->origin[1], es->origin[2],
+			            Distance( es->origin, lastOrigin[n] ) );
+		}
+		VectorCopy( es->origin, lastOrigin[n] );
+		lastSnap[n] = cl.snap.messageNum;
+	}
+}
+
 void CL_ParseSnapshot( msg_t *msg )
 {
 	int len;
@@ -360,6 +413,8 @@ void CL_ParseSnapshot( msg_t *msg )
 		Com_Printf( "   snapshot:%i  delta:%i  ping:%i\n", cl.snap.messageNum,
 			    cl.snap.deltaNum, cl.snap.ping );
 	}
+
+	//CL_ShowSnapMoves();
 
 	cl.newSnapshots = qtrue;
 }
