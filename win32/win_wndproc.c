@@ -20,6 +20,9 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 
+/* the Win32 build; with USE_SDL sdl/sdl_input.c replaces this file */
+#ifndef USE_SDL
+
 #include "../client/client.h"
 #include "win_local.h"
 
@@ -454,3 +457,8 @@ LONG WINAPI MainWndProc (
     return DefWindowProc( hWnd, uMsg, wParam, lParam );
 }
 
+
+#else
+/* keeps the translation unit from being empty */
+typedef int win_wndproc_unused_t;
+#endif

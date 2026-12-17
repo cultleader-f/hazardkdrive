@@ -16,6 +16,15 @@ version 2 or later (see COPYING.txt).
 int qglTextureEnvCombineExists = 0;
 float gl_maxAnisotropy = 1.0f;
 
+/* the SDL build looks the extension functions up through SDL, sets
+ * the swap interval through SDL (sdl_glimp.c) and has no 3Dfx gamma */
+#ifdef USE_SDL
+#include <SDL3/SDL.h>
+#define GLW_GetProcAddress(name) SDL_GL_GetProcAddress(name)
+#else
+#define GLW_GetProcAddress(name) qwglGetProcAddress(name)
+#endif
+
 #pragma warning(push)
 #pragma warning(disable:4191)
 void GLW_InitExtensions(void)
@@ -33,15 +42,19 @@ void GLW_InitExtensions(void)
         if (r_ext_texture_env_add->integer) { glConfig.textureEnvAddAvailable = 1; ri.Printf(0, "...using GL_EXT_texture_env_add\n"); }
         else ri.Printf(0, "...ignoring GL_EXT_texture_env_add\n");
     } else ri.Printf(0, "...GL_EXT_texture_env_add not found\n");
+#ifdef USE_SDL
+    ri.Printf(0, "...using SDL_GL_SetSwapInterval\n"); r_swapInterval->modified = 1;
+#else
     qwglSwapIntervalEXT = (int (WINAPI *)(int))qwglGetProcAddress("wglSwapIntervalEXT");
     if (qwglSwapIntervalEXT) { ri.Printf(0, "...using WGL_EXT_swap_control\n"); r_swapInterval->modified = 1; }
     else ri.Printf(0, "...WGL_EXT_swap_control not found\n");
+#endif
     qglMultiTexCoord2fARB = NULL; qglActiveTextureARB = NULL; qglClientActiveTextureARB = NULL;
     if (strstr(glConfig.extensions_string, "GL_ARB_multitexture")) {
         if (r_ext_multitexture->integer) {
-            qglMultiTexCoord2fARB = (void (APIENTRY *)(GLenum,GLfloat,GLfloat))qwglGetProcAddress("glMultiTexCoord2fARB");
-            qglActiveTextureARB = (void (APIENTRY *)(GLenum))qwglGetProcAddress("glActiveTextureARB");
-            qglClientActiveTextureARB = (void (APIENTRY *)(GLenum))qwglGetProcAddress("glClientActiveTextureARB");
+            qglMultiTexCoord2fARB = (void (APIENTRY *)(GLenum,GLfloat,GLfloat))GLW_GetProcAddress("glMultiTexCoord2fARB");
+            qglActiveTextureARB = (void (APIENTRY *)(GLenum))GLW_GetProcAddress("glActiveTextureARB");
+            qglClientActiveTextureARB = (void (APIENTRY *)(GLenum))GLW_GetProcAddress("glClientActiveTextureARB");
             if (qglActiveTextureARB) {
                 qglGetIntegerv(0x84e2, &glConfig.maxActiveTextures);
                 if (glConfig.maxActiveTextures > 1) ri.Printf(0, "...using GL_ARB_multitexture\n");
@@ -62,12 +75,13 @@ void GLW_InitExtensions(void)
     if (strstr(glConfig.extensions_string, "GL_EXT_compiled_vertex_array") && glConfig.hardwareType != 2) {
         if (r_ext_compiled_vertex_array->integer) {
             ri.Printf(0, "...using GL_EXT_compiled_vertex_array\n");
-            qglLockArraysEXT = (void (APIENTRY *)(GLint,GLsizei))qwglGetProcAddress("glLockArraysEXT");
-            qglUnlockArraysEXT = (void (APIENTRY *)(void))qwglGetProcAddress("glUnlockArraysEXT");
+            qglLockArraysEXT = (void (APIENTRY *)(GLint,GLsizei))GLW_GetProcAddress("glLockArraysEXT");
+            qglUnlockArraysEXT = (void (APIENTRY *)(void))GLW_GetProcAddress("glUnlockArraysEXT");
             if (!qglLockArraysEXT || !qglUnlockArraysEXT) ri.Error(0, "bad getprocaddress");
         } else ri.Printf(0, "...ignoring GL_EXT_compiled_vertex_array\n");
     } else ri.Printf(0, "...GL_EXT_compiled_vertex_array not found\n");
     qwglGetDeviceGammaRamp3DFX = NULL; qwglSetDeviceGammaRamp3DFX = NULL;
+#ifndef USE_SDL
     if (strstr(glConfig.extensions_string, "WGL_3DFX_gamma_control")) {
         if (!r_ignorehwgamma->integer && r_ext_gamma_control->integer) {
             qwglGetDeviceGammaRamp3DFX = (BOOL (WINAPI *)(HDC,LPVOID))qwglGetProcAddress("wglGetDeviceGammaRamp3DFX");
@@ -76,6 +90,7 @@ void GLW_InitExtensions(void)
             else { qwglGetDeviceGammaRamp3DFX = NULL; qwglSetDeviceGammaRamp3DFX = NULL; }
         } else ri.Printf(0, "...ignoring WGL_3DFX_gamma_control\n");
     } else ri.Printf(0, "...WGL_3DFX_gamma_control not found\n");
+#endif
     if (strstr(glConfig.extensions_string, "GL_EXT_texture_filter_anisotropic") ||
         strstr(glConfig.extensions_string, "GL_ARB_texture_filter_anisotropic")) {
         float hwMax = 1.0f;

@@ -27,6 +27,9 @@
     <CharacterSet>MultiByte</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(MSBuildThisFileDirectory)..\hazardkdrive.props" />
+  </ImportGroup>
   <PropertyGroup>
     <OutDir>$(SolutionDir)build\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)build\intermediate\$(ProjectName)\$(Configuration)\</IntDir>
@@ -44,6 +47,11 @@
       <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)..\extern\SDL3\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="tr_surface.c">
       <AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions>
@@ -57,9 +65,12 @@
     <ClCompile Include="tr_ghost.cpp">
       <AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
+    <!-- with USE_SDL sdl_glimp.c replaces these three (each file compiles to
+         nothing in the other build) -->
     <ClCompile Include="win_glimp_mode.c" />
     <ClCompile Include="win_glimp_thread.c" />
     <ClCompile Include="win_glimp_frame.c" />
+    <ClCompile Include="sdl_glimp.c" />
     <ClCompile Include="win_glimp_start.c" />
     <ClCompile Include="win_glimp_extensions.c">
       <AdditionalOptions>/arch:IA32 %(AdditionalOptions)</AdditionalOptions>

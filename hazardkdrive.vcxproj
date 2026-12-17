@@ -32,6 +32,9 @@
     <CharacterSet>MultiByte</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(MSBuildThisFileDirectory)hazardkdrive.props" />
+  </ImportGroup>
   <PropertyGroup>
     <OutDir>$(SolutionDir)build\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)build\intermediate\$(ProjectName)\$(Configuration)\</IntDir>
@@ -70,6 +73,14 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <AdditionalDependencies>winmm.lib;wsock32.lib;user32.lib;gdi32.lib;advapi32.lib;ole32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir)extern\SDL3\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>$(ProjectDir)extern\SDL3\$(ExternPlatform)\SDL3.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -128,6 +139,9 @@
     <ClCompile Include="win32\win_snd.c" />
     <ClCompile Include="win32\win_syscon.c" />
     <ClCompile Include="win32\win_wndproc.c" />
+    <!-- sdl: with USE_SDL these replace win_wndproc.c and win_input.c (each
+         file compiles to nothing in the other build) -->
+    <ClCompile Include="sdl\sdl_input.c" />
     <!-- renderer_lib glue -->
     <ClCompile Include="renderer\renderer_glue.c" />
   </ItemGroup>
@@ -146,5 +160,9 @@
   <!-- OpenAL Soft is loaded at run time, so it is copied next to the exe, not linked -->
   <Target Name="CopyOpenALSoft" AfterTargets="Build">
     <Copy SourceFiles="$(OpenALSoftBin)soft_oal.dll" DestinationFiles="$(OutDir)OpenAL32.dll" SkipUnchangedFiles="true" />
+  </Target>
+  <!-- the USE_SDL build loads SDL3.dll at start-up -->
+  <Target Name="CopySDL3" AfterTargets="Build">
+    <Copy SourceFiles="$(ProjectDir)extern\SDL3\$(ExternPlatform)\SDL3.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
 </Project>

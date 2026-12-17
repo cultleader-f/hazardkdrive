@@ -1033,6 +1033,8 @@ extern cvar_t *r_textureMode;
 extern cvar_t *r_ext_max_anisotropy;
 extern cvar_t *r_simpleMipMaps;
 extern cvar_t *r_skyportal_nocull;
+
+/* sdl_glimp.c, or win_glimp_mode.c in a build without USE_SDL */
 extern cvar_t *r_allowSoftwareGL;
 extern cvar_t *r_maskMinidriver;
 

@@ -62,6 +62,9 @@ void	IN_DeactivateWin32Mouse( void);
 
 void	IN_Activate (qboolean active);
 void	IN_Frame (void);
+#ifdef USE_SDL
+qboolean IN_PumpEvents (void);	// sdl/sdl_input.c
+#endif
 
 // window procedure
 LONG WINAPI MainWndProc (

@@ -9,8 +9,16 @@ version 2 or later (see COPYING.txt).
 /*
 ** win_qgl.c: binds the qgl/qwgl function pointers to opengl32 and
 ** implements r_logFile's GL call logging.
+**
+** in the SDL build (USE_SDL) QGL_Init loads the library with
+** SDL_GL_LoadLibrary and binds the gl functions with SDL_GL_GetProcAddress;
+** the qwgl pointers stay NULL (sdl_glimp.c does what they did).
 */
 #include <windows.h>
+#ifdef USE_SDL
+#include <SDL3/SDL.h>
+static int qglSDLLoaded;   // SDL_GL_LoadLibrary succeeded
+#endif
 #include <GL/gl.h>
 #include <stdio.h>
 #include <string.h>
@@ -2803,11 +2811,20 @@ void QGL_Shutdown( void )
 {
     ri.Printf( PRINT_ALL, "...shutting down QGL\n" );
 
+#ifdef USE_SDL
+    if ( qglSDLLoaded )
+    {
+        ri.Printf( PRINT_ALL, "...unloading OpenGL DLL\n" );
+        SDL_GL_UnloadLibrary();
+        qglSDLLoaded = qfalse;
+    }
+#else
     if ( glw_state.hinstOpenGL )
     {
         ri.Printf( PRINT_ALL, "...unloading OpenGL DLL\n" );
         FreeLibrary( glw_state.hinstOpenGL );
     }
+#endif
 
     glw_state.hinstOpenGL = NULL;
 
@@ -3172,6 +3189,7 @@ void QGL_Shutdown( void )
     qwglSwapBuffers              = NULL;
 }
 
+#ifndef USE_SDL
 static qboolean GlideIsValid( void )
 {
     HMODULE hGlide;
@@ -3186,6 +3204,7 @@ static qboolean GlideIsValid( void )
 }
 
 #    define GPA( a ) GetProcAddress( glw_state.hinstOpenGL, a )
+#endif
 
 /*
 ** QGL_Init
@@ -3196,6 +3215,35 @@ static qboolean GlideIsValid( void )
 */
 qboolean QGL_Init( const char *dllname )
 {
+#ifdef USE_SDL
+    // r_glDriver: "opengl32" is SDL's default (the system's OpenGL), any
+    // other name, with or without the '!' prefix, is loaded as given
+    const char *path = dllname[0] == '!' ? dllname + 1 : dllname;
+
+    ri.Printf( PRINT_ALL, "...initializing QGL\n" );
+
+    if ( strstr( path, _3DFX_DRIVER_NAME ) )
+    {
+        ri.Printf( PRINT_ALL, "...the 3Dfx standalone driver is not supported with SDL\n" );
+        return qfalse;
+    }
+    if ( !strcmp( path, "opengl32" ) || !strcmp( path, "opengl32.dll" ) )
+    {
+        path = NULL;
+    }
+
+    ri.Printf( PRINT_ALL, "...calling SDL_GL_LoadLibrary( '%s' ): ", path ? path : "default" );
+
+    if ( !SDL_GL_LoadLibrary( path ) )
+    {
+        ri.Printf( PRINT_ALL, "failed: %s\n", SDL_GetError() );
+        return qfalse;
+    }
+    qglSDLLoaded = qtrue;
+    ri.Printf( PRINT_ALL, "succeeded\n" );
+
+#    define GPA( a ) (void *)SDL_GL_GetProcAddress( a )
+#else
     char systemDir[1024];
     char libName[1024];
 
@@ -3230,6 +3278,7 @@ qboolean QGL_Init( const char *dllname )
         return qfalse;
     }
     ri.Printf( PRINT_ALL, "succeeded\n" );
+#endif
 
     qglAccum                     = dllAccum                     = GPA( "glAccum" );
     qglAlphaFunc                 = dllAlphaFunc                 = GPA( "glAlphaFunc" );
@@ -3567,6 +3616,7 @@ qboolean QGL_Init( const char *dllname )
     qglVertex4sv                 = dllVertex4sv                 = GPA( "glVertex4sv" );
     qglVertexPointer             = dllVertexPointer             = GPA( "glVertexPointer" );
     qglViewport                  = dllViewport                  = GPA( "glViewport" );
+#ifndef USE_SDL
     qwglCopyContext              = GPA( "wglCopyContext" );
     qwglCreateContext            = GPA( "wglCreateContext" );
     qwglCreateLayerContext       = GPA( "wglCreateLayerContext" );
@@ -3588,6 +3638,7 @@ qboolean QGL_Init( const char *dllname )
     qwglGetPixelFormat           = GPA( "wglGetPixelFormat" );
     qwglSetPixelFormat           = GPA( "wglSetPixelFormat" );
     qwglSwapBuffers              = GPA( "wglSwapBuffers" );
+#endif
 
     qwglSwapIntervalEXT = 0;
     qglActiveTextureARB = 0;

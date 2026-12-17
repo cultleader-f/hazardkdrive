@@ -497,6 +497,9 @@ void FS_FreeFileList( char **list );
 
 qboolean FS_FileExists( const char *file );
 
+char *FS_BuildOSPath( const char *base, const char *game, const char *qpath );
+// base/game/qpath as an OS path (in a static buffer)
+
 void FS_HomeRemove( const char *qpath );
 // deletes a file of the current gamedir in the home path (a save's files)
 void FS_HomeRemoveDir( const char *qpath );

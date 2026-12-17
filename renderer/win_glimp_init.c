@@ -17,7 +17,6 @@ version 2 or later (see COPYING.txt).
 
 extern uint32_t g_wv[];
 
-
 void GLimp_Init(void)
 {
     cvar_t *lastRenderer, *value;
@@ -25,11 +24,17 @@ void GLimp_Init(void)
     char renderer[1024];
     lastRenderer = (cvar_t *)ri.Cvar_Get("r_lastValidRenderer", "(uninitialized)", 1);
     ri.Printf(0, "Initializing OpenGL subsystem\n");
+#ifdef USE_SDL
+    /* the SDL build makes the window with SDL (sdl_glimp.c) */
+    (void)value;
+    if (!GLimp_StartSDL()) ri.Error(0, "GLimp_Init() - could not initialize SDL video\n");
+#else
     if (!GLW_CheckOSVersion()) ri.Error(0, "GLimp_Init() - incorrect operating system\n");
     value = (cvar_t *)ri.Cvar_Get("win_hinstance", "", 0);
     sscanf(value->string, "%i", (int *)(void *)&g_wv[3]);
     value = (cvar_t *)ri.Cvar_Get("win_wndproc", "", 0);
     sscanf(value->string, "%i", (int *)&glw_state.wndproc);
+#endif
     r_allowSoftwareGL = (cvar_t *)ri.Cvar_Get("r_allowSoftwareGL", "0", 32);
     r_maskMinidriver = (cvar_t *)ri.Cvar_Get("r_maskMinidriver", "0", 32);
     GLW_StartOpenGL();

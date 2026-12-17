@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- hazardkdrive.props: the build's switches, imported by hazardkdrive.vcxproj and
+     renderer/renderer.vcxproj, so both always agree.
+
+     USE_SDL: the window, the OpenGL context and the input go through SDL3
+     (renderer/sdl_glimp.c, sdl/sdl_input.c) instead of Win32; the build then
+     needs SDL3.dll next to kdrive.exe (it is copied to the output folder).
+     To turn it on, add USE_SDL to the definitions below: in a text editor,
+     or in Visual Studio's Property Manager (open hazardkdrive.props under either
+     project, C/C++ > Preprocessor > Preprocessor Definitions), or for one
+     command-line build: msbuild hazardkdrive.sln -p:LNDDefines=USE_SDL
+     A waf build passes the same define (-DUSE_SDL). -->
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ImportGroup Label="PropertySheets" />
+  <PropertyGroup Label="UserMacros" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>USE_SDL;$(LNDDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup />
+</Project>

@@ -1003,6 +1003,13 @@ sysEvent_t Sys_GetEvent( void ) {
 		return eventQue[ ( eventTail - 1 ) & MASK_QUED_EVENTS ];
 	}
 
+#ifdef USE_SDL
+	// SDL reads the window's events (and dispatches the Win32 messages of
+	// the other windows, such as the console's); before its video starts,
+	// the loop below does
+	if ( !IN_PumpEvents() )
+#endif
+	{
 	// pump the message loop
 	while (PeekMessage (&msg, NULL, 0, 0, PM_NOREMOVE)) {
 		if ( !GetMessage (&msg, NULL, 0, 0) ) {
@@ -1014,6 +1021,7 @@ sysEvent_t Sys_GetEvent( void ) {
 
 		TranslateMessage (&msg);
       	DispatchMessage (&msg);
+	}
 	}
 
 	// check for console commands
@@ -1141,7 +1149,9 @@ void Sys_Init( void ) {
 
 	// save out a couple things in rom cvars for the renderer to access
 	Cvar_Get( "win_hinstance", va("%i", (int)g_wv.hInstance), CVAR_ROM );
+#ifndef USE_SDL
 	Cvar_Get( "win_wndproc", va("%i", (int)MainWndProc), CVAR_ROM );
+#endif
 
 	//
 	// figure out our CPU

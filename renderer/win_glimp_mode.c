@@ -6,7 +6,8 @@ version 2 or later (see COPYING.txt).
 =============================================================================
 */
 
-
+/* the Win32 build; with USE_SDL sdl_glimp.c replaces this file */
+#ifndef USE_SDL
 /* First independently testable portion of the Alice Win32 GL implementation.
  * The original checks r_mode against the device-mode count (every mode at
  * every refresh rate and depth) while indexing the shorter, deduplicated
@@ -110,3 +111,8 @@ int GLW_GetModeInfo(int *width, int *height, float *aspect, int mode)
     *aspect = 1.0f;
     return 1;
 }
+
+#else
+/* keeps the translation unit from being empty */
+typedef int win_glimp_mode_unused_t;
+#endif

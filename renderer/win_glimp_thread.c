@@ -6,7 +6,8 @@ version 2 or later (see COPYING.txt).
 =============================================================================
 */
 
-
+/* the Win32 build; with USE_SDL sdl_glimp.c replaces this file */
+#ifndef USE_SDL
 #include <Windows.h>
 #include <stdint.h>
 #include "tr_local.h"
@@ -77,3 +78,8 @@ void GLimp_WakeRenderer(void *data)
     SetEvent(renderCommandsEvent);
     WaitForSingleObject(renderActiveEvent, INFINITE);
 }
+
+#else
+/* keeps the translation unit from being empty */
+typedef int win_glimp_thread_unused_t;
+#endif

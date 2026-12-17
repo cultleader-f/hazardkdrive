@@ -19,6 +19,10 @@ along with Foobar; if not, write to the Free Software
 Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
+
+/* the Win32 build; with USE_SDL sdl/sdl_input.c replaces this file */
+#ifndef USE_SDL
+
 // win_input.c -- win32 mouse and joystick code
 // 02/21/97 JCB Added extended DirectInput code to support external controllers.
 
@@ -1148,3 +1152,8 @@ static void IN_ShutdownMIDI( void )
 	Com_Memset( &s_midiInfo, 0, sizeof( s_midiInfo ) );
 }
 
+
+#else
+/* keeps the translation unit from being empty */
+typedef int win_input_unused_t;
+#endif

@@ -6,7 +6,8 @@ version 2 or later (see COPYING.txt).
 =============================================================================
 */
 
-
+/* the Win32 build; with USE_SDL sdl_glimp.c replaces this file */
+#ifndef USE_SDL
 #include <Windows.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -472,3 +473,8 @@ void GLimp_LogComment(const char *comment)
     if (glw_state.log_fp)
         fprintf(glw_state.log_fp, "%s", comment);
 }
+
+#else
+/* keeps the translation unit from being empty */
+typedef int win_glimp_frame_unused_t;
+#endif
