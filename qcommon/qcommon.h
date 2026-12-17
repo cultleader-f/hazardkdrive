@@ -918,6 +918,8 @@ void Sys_Init( void );
 void *QDECL Sys_LoadDll( const char *name, char *fqpath, int( QDECL * *entryPoint )( int, ... ),
 			 int( QDECL * systemcalls )( int, ... ));
 void Sys_UnloadDll( void *dllHandle );
+// a game or cgame DLL by file name, under fs_basepath first; path gets the file loaded
+void *Sys_LoadGameLibrary( const char *name, char *path, int pathSize );
 
 void Sys_UnloadGame( void );
 void *Sys_GetGameAPI( void *parms );

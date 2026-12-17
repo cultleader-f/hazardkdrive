@@ -1519,7 +1519,6 @@ void SV_FGame_InitProgs( void )
 {
 #ifdef _WIN32
 	GetGameApi_t getGameApi;
-	const char *gamedirs[3];
 	const char *dllNames[2];
 	const char *loadedName = NULL;
 	char dllPath[MAX_OSPATH];
@@ -1542,32 +1541,12 @@ void SV_FGame_InitProgs( void )
 		break;
 	}
 
-	gamedirs[0] = Cvar_VariableString( "fs_game" );
-	gamedirs[1] = Cvar_VariableString( "fs_basegame" );
-	gamedirs[2] = Com_BaseGame();
-
 	for ( j = 0; j < 2 && !s_fgameDll; j++ )
 	{
-		for ( i = 0; i < 3 && !s_fgameDll; i++ )
+		s_fgameDll = (HMODULE)Sys_LoadGameLibrary( dllNames[j], dllPath, sizeof( dllPath ) );
+		if ( s_fgameDll )
 		{
-			if ( !gamedirs[i] || !gamedirs[i][0] )
-			{
-				continue;
-			}
-			Com_sprintf( dllPath, sizeof( dllPath ), "%s\\%s", gamedirs[i], dllNames[j] );
-			s_fgameDll = LoadLibraryA( dllPath );
-			if ( s_fgameDll )
-			{
-				loadedName = dllPath;
-			}
-		}
-		if ( !s_fgameDll )
-		{
-			s_fgameDll = LoadLibraryA( dllNames[j] );
-			if ( s_fgameDll )
-			{
-				loadedName = dllNames[j];
-			}
+			loadedName = dllPath;
 		}
 	}
 	if ( !s_fgameDll )

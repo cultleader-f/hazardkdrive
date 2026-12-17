@@ -1372,58 +1372,27 @@ void CL_FCGame_Init( void )
 {
 #ifdef _WIN32
 	GetCGameAPI_t getCGameApi = NULL;
-	const char *gamedirs[3];
 	const char *loadedName = NULL;
 	char dllPath[MAX_OSPATH];
-	int i;
+	HMODULE mod;
 
 	if ( s_fcge )
 	{
 		CL_FCGame_Shutdown();
 	}
 
-	gamedirs[0] = Cvar_VariableString( "fs_game" );
-	gamedirs[1] = Cvar_VariableString( "fs_basegame" );
-	gamedirs[2] = Com_BaseGame();
-
-	for ( i = 0; i < 3 && !getCGameApi; i++ )
+	mod = (HMODULE)Sys_LoadGameLibrary( "cgamex86.dll", dllPath, sizeof( dllPath ) );
+	if ( mod )
 	{
-		HMODULE mod;
-		if ( !gamedirs[i] || !gamedirs[i][0] )
+		getCGameApi = (GetCGameAPI_t)GetProcAddress( mod, "GetCGameAPI" );
+		if ( getCGameApi )
 		{
-			continue;
+			s_fcgameDll = mod;
+			loadedName = dllPath;
 		}
-		Com_sprintf( dllPath, sizeof( dllPath ), "%s\\cgamex86.dll", gamedirs[i] );
-		mod = LoadLibraryA( dllPath );
-		if ( mod )
+		else
 		{
-			getCGameApi = (GetCGameAPI_t)GetProcAddress( mod, "GetCGameAPI" );
-			if ( getCGameApi )
-			{
-				s_fcgameDll = mod;
-				loadedName = dllPath;
-			}
-			else
-			{
-				FreeLibrary( mod );
-			}
-		}
-	}
-	if ( !getCGameApi )
-	{
-		HMODULE mod = LoadLibraryA( "cgamex86.dll" );
-		if ( mod )
-		{
-			getCGameApi = (GetCGameAPI_t)GetProcAddress( mod, "GetCGameAPI" );
-			if ( getCGameApi )
-			{
-				s_fcgameDll = mod;
-				loadedName = "cgamex86.dll";
-			}
-			else
-			{
-				FreeLibrary( mod );
-			}
+			FreeLibrary( mod );
 		}
 	}
 	if ( !s_fcgameDll || !getCGameApi )
