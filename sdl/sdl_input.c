@@ -28,7 +28,11 @@ version 2 or later (see COPYING.txt).
 // Different:
 //   - the mouse is read in SDL's relative mode (raw input on Windows, without
 //     the desktop's pointer acceleration), with buttons 4 and 5;
-//   - no joystick or MIDI input yet (the gamepad comes with SDL_Gamepad).
+//   - gamepads instead of the winmm joystick (in_gamepad, on by default):
+//     any gamepad SDL knows, plugged in at any time; its buttons are the keys
+//     PAD_A ... PAD_RT (keycodes.h), bound like any key; the sticks move,
+//     strafe, turn and look (see IN_PadAxes; j_*_axis picks the axes);
+//   - no MIDI input.
 
 #include "../client/client.h"
 #ifdef _WIN32
@@ -48,6 +52,11 @@ WinVars_t	g_wv;
 cvar_t		*vid_xpos;			// window position (client area)
 cvar_t		*vid_ypos;
 static cvar_t	*in_mouse;
+static cvar_t	*in_gamepad;
+static cvar_t	*in_padDeadzone;
+static cvar_t	*in_padMoveSnap;
+static cvar_t	*j_forward_axis, *j_side_axis, *j_yaw_axis, *j_pitch_axis;
+static cvar_t	*j_forward, *j_side, *j_yaw, *j_pitch;
 static cvar_t	*in_fullscreen;		// r_fullscreen
 
 static qboolean		in_sdlStarted;
@@ -56,6 +65,15 @@ static SDL_Window	*in_window;
 static qboolean		in_focused, in_minimized, in_appactive;
 static qboolean		in_mouseActive;
 static float		in_mouseX, in_mouseY;	// motion not posted yet
+
+static qboolean		in_gamepadStarted;
+static qboolean		in_padDown[K_PAD_RT - K_PAD_A + 1];	// the PAD_ keys held
+
+#define	PAD_TRIGGER_PRESS	16384	// of 32767: a trigger is pressed past half way
+#define	PAD_TRIGGER_RELEASE	12288	// and released below this
+
+static float		in_padAxis[SDL_GAMEPAD_AXIS_COUNT];	// the gamepad's axes, -1..1 (triggers 0..1)
+static int			in_padSent[MAX_JOYSTICK_AXIS];		// the values last sent to the client
 
 /*
 ============================================================
@@ -273,6 +291,8 @@ static void IN_AppActivate( void )
 	Com_DPrintf( "IN_AppActivate: %i\n", in_appactive );
 
 	Key_ClearStates();
+	Com_Memset( in_padDown, 0, sizeof( in_padDown ) );	// Key_ClearStates released them
+	Com_Memset( in_padAxis, 0, sizeof( in_padAxis ) );	// SDL sends no axis events in the background
 	if ( !in_appactive ) {
 		IN_DeactivateMouse();
 	}
@@ -347,6 +367,244 @@ static void IN_MouseWheel( const SDL_MouseWheelEvent *e )
 }
 
 /*
+============================================================
+
+GAMEPAD
+
+============================================================
+*/
+
+static void IN_PadKey( int key, qboolean down )
+{
+	qboolean *held = &in_padDown[key - K_PAD_A];
+
+	if ( *held == down ) {
+		return;
+	}
+	*held = down;
+	Sys_QueEvent( 0, SE_KEY, key, down, 0, NULL );
+}
+
+static void IN_ReleasePadKeys( void )
+{
+	int i;
+
+	for ( i = 0; i <= K_PAD_RT - K_PAD_A; i++ ) {
+		IN_PadKey( K_PAD_A + i, qfalse );
+	}
+	Com_Memset( in_padAxis, 0, sizeof( in_padAxis ) );	// IN_PadAxes then stops the movement
+}
+
+/*
+===============
+IN_PadStick
+
+One gamepad axis after the dead zone, -1..1. A stick's dead zone is round
+(both of its axes together), and the deflection past it is stretched back to
+0..1, so the movement starts gently at its edge.
+===============
+*/
+static float IN_PadStick( int axis )
+{
+	float deadzone = in_padDeadzone->value;
+	float x, y, length, scale;
+
+	if ( axis < 0 || axis >= SDL_GAMEPAD_AXIS_COUNT ) {
+		return 0.0f;
+	}
+	if ( deadzone < 0.0f ) {
+		deadzone = 0.0f;
+	} else if ( deadzone > 0.9f ) {
+		deadzone = 0.9f;
+	}
+
+	if ( axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER ) {
+		x = in_padAxis[axis];
+		return x <= deadzone ? 0.0f : ( x - deadzone ) / ( 1.0f - deadzone );
+	}
+
+	// the stick's two axes: left 0 and 1, right 2 and 3
+	x = in_padAxis[axis & ~1];
+	y = in_padAxis[axis | 1];
+	length = sqrtf( x * x + y * y );
+	if ( length <= deadzone ) {
+		return 0.0f;
+	}
+	scale = ( length > 1.0f ? 1.0f : length ) - deadzone;
+	scale /= ( 1.0f - deadzone ) * length;
+	return in_padAxis[axis] * scale;
+}
+
+static void IN_PadSend( int axis, float value )
+{
+	int v = (int)( value * 127.0f );
+
+	if ( v != in_padSent[axis] ) {
+		in_padSent[axis] = v;
+		Sys_QueEvent( 0, SE_JOYSTICK_AXIS, axis, v, 0, NULL );
+	}
+}
+
+/*
+===============
+IN_PadAxes
+
+Sends the client the four movement axes (CL_JoystickMove). j_forward_axis,
+j_side_axis, j_yaw_axis and j_pitch_axis pick the gamepad axis of each (SDL's
+numbers: 0 left stick x, 1 left stick y, 2 right stick x, 3 right stick y,
+4 left trigger, 5 right trigger; -1 none); j_forward, j_side, j_yaw and
+j_pitch scale them, a negative value inverts. With the defaults the left
+stick moves and strafes, the right one turns and looks, pushing up looks up.
+Nothing moves while a menu or the console is open.
+===============
+*/
+static void IN_PadAxes( void )
+{
+	float forward, side, length;
+	qboolean idle = !in_gamepadStarted || !in_appactive ||
+		( cls.keyCatchers & ( KEYCATCH_UI | KEYCATCH_CONSOLE ) );
+
+	if ( idle ) {
+		IN_PadSend( AXIS_FORWARD, 0.0f );
+		IN_PadSend( AXIS_SIDE, 0.0f );
+		IN_PadSend( AXIS_YAW, 0.0f );
+		IN_PadSend( AXIS_PITCH, 0.0f );
+		return;
+	}
+	// a stick's y grows downwards: pushing up moves forward and looks up
+	forward = -IN_PadStick( j_forward_axis->integer );
+	side = IN_PadStick( j_side_axis->integer );
+
+	// Snap the move to straight forward, back, left or right when the stick
+	// points within in_padMoveSnap degrees of it, keeping the speed. A stick
+	// is never pushed exactly straight, and the games read any sideways move
+	// as a strafe: Julie's jumps, walks and runs have diagonal versions
+	// (global/julie_legs.st) that a small rightmove picks.
+	length = sqrtf( forward * forward + side * side );
+	if ( length > 0.0f && in_padMoveSnap->value > 0.0f ) {
+		float limit = sinf( DEG2RAD( in_padMoveSnap->value < 45.0f ? in_padMoveSnap->value : 45.0f ) ) * length;
+
+		if ( fabsf( side ) <= limit ) {
+			side = 0.0f;
+			forward = forward < 0.0f ? -length : length;
+		} else if ( fabsf( forward ) <= limit ) {
+			forward = 0.0f;
+			side = side < 0.0f ? -length : length;
+		}
+	}
+	IN_PadSend( AXIS_FORWARD, forward * j_forward->value );
+	IN_PadSend( AXIS_SIDE, side * j_side->value );
+	IN_PadSend( AXIS_YAW, IN_PadStick( j_yaw_axis->integer ) * j_yaw->value );
+	IN_PadSend( AXIS_PITCH, IN_PadStick( j_pitch_axis->integer ) * j_pitch->value );
+}
+
+static void IN_PadButton( Uint8 button, qboolean down )
+{
+	int key;
+
+	switch ( button ) {
+	case SDL_GAMEPAD_BUTTON_SOUTH:			key = K_PAD_A; break;
+	case SDL_GAMEPAD_BUTTON_EAST:			key = K_PAD_B; break;
+	case SDL_GAMEPAD_BUTTON_WEST:			key = K_PAD_X; break;
+	case SDL_GAMEPAD_BUTTON_NORTH:			key = K_PAD_Y; break;
+	case SDL_GAMEPAD_BUTTON_BACK:			key = K_PAD_BACK; break;
+	case SDL_GAMEPAD_BUTTON_GUIDE:			key = K_PAD_GUIDE; break;
+	case SDL_GAMEPAD_BUTTON_START:			key = K_PAD_START; break;
+	case SDL_GAMEPAD_BUTTON_LEFT_STICK:		key = K_PAD_LS; break;
+	case SDL_GAMEPAD_BUTTON_RIGHT_STICK:	key = K_PAD_RS; break;
+	case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:	key = K_PAD_LB; break;
+	case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:	key = K_PAD_RB; break;
+	case SDL_GAMEPAD_BUTTON_DPAD_UP:		key = K_PAD_UP; break;
+	case SDL_GAMEPAD_BUTTON_DPAD_DOWN:		key = K_PAD_DOWN; break;
+	case SDL_GAMEPAD_BUTTON_DPAD_LEFT:		key = K_PAD_LEFT; break;
+	case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:		key = K_PAD_RIGHT; break;
+	default:								return;	// paddles, touchpad, ...
+	}
+	IN_PadKey( key, down );
+}
+
+static void IN_PadAxis( Uint8 axis, Sint16 value )
+{
+	int key;
+
+	if ( axis < SDL_GAMEPAD_AXIS_COUNT ) {
+		in_padAxis[axis] = value / 32767.0f;
+		if ( in_padAxis[axis] < -1.0f ) {
+			in_padAxis[axis] = -1.0f;
+		}
+	}
+
+	switch ( axis ) {
+	case SDL_GAMEPAD_AXIS_LEFT_TRIGGER:		key = K_PAD_LT; break;
+	case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER:	key = K_PAD_RT; break;
+	default:								return;	// the sticks: IN_PadAxes
+	}
+	if ( value > PAD_TRIGGER_PRESS ) {
+		IN_PadKey( key, qtrue );
+	} else if ( value < PAD_TRIGGER_RELEASE ) {
+		IN_PadKey( key, qfalse );
+	}
+}
+
+static void IN_PadAdded( SDL_JoystickID id )
+{
+	SDL_Gamepad *pad;
+
+	if ( !in_gamepadStarted || SDL_GetGamepadFromID( id ) ) {
+		return;
+	}
+	pad = SDL_OpenGamepad( id );
+	if ( !pad ) {
+		Com_Printf( "Could not open gamepad %u: %s\n", (unsigned)id, SDL_GetError() );
+		return;
+	}
+	Com_Printf( "Gamepad connected: %s\n", SDL_GetGamepadName( pad ) ? SDL_GetGamepadName( pad ) : "(unnamed)" );
+}
+
+static void IN_PadRemoved( SDL_JoystickID id )
+{
+	SDL_Gamepad *pad = SDL_GetGamepadFromID( id );
+
+	if ( !pad ) {
+		return;
+	}
+	Com_Printf( "Gamepad disconnected: %s\n", SDL_GetGamepadName( pad ) ? SDL_GetGamepadName( pad ) : "(unnamed)" );
+	SDL_CloseGamepad( pad );
+	IN_ReleasePadKeys();
+}
+
+/*
+===============
+IN_StartupGamepad
+
+SDL then reports every gamepad, those already plugged in included, with an
+added event, which opens it. All open gamepads drive the same PAD_ keys.
+===============
+*/
+static void IN_StartupGamepad( void )
+{
+	if ( in_gamepadStarted || !in_gamepad->integer || !in_sdlStarted ) {
+		return;
+	}
+	if ( !SDL_InitSubSystem( SDL_INIT_GAMEPAD ) ) {
+		Com_Printf( "Gamepad initialization failed: %s\n", SDL_GetError() );
+		return;
+	}
+	in_gamepadStarted = qtrue;
+	Com_Printf( "Gamepad: on (SDL_Gamepad)\n" );
+}
+
+static void IN_ShutdownGamepad( void )
+{
+	if ( !in_gamepadStarted ) {
+		return;
+	}
+	IN_ReleasePadKeys();
+	SDL_QuitSubSystem( SDL_INIT_GAMEPAD );	// closes the open gamepads
+	in_gamepadStarted = qfalse;
+}
+
+/*
 ===============
 IN_PumpEvents
 
@@ -392,6 +650,24 @@ qboolean IN_PumpEvents( void )
 			IN_MouseWheel( &e.wheel );
 			break;
 
+		case SDL_EVENT_GAMEPAD_ADDED:
+			IN_PadAdded( e.gdevice.which );
+			break;
+		case SDL_EVENT_GAMEPAD_REMOVED:
+			IN_PadRemoved( e.gdevice.which );
+			break;
+		case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+		case SDL_EVENT_GAMEPAD_BUTTON_UP:
+			if ( in_gamepadStarted ) {
+				IN_PadButton( e.gbutton.button, e.gbutton.down );
+			}
+			break;
+		case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+			if ( in_gamepadStarted ) {
+				IN_PadAxis( e.gaxis.axis, e.gaxis.value );
+			}
+			break;
+
 		case SDL_EVENT_WINDOW_FOCUS_GAINED:
 		case SDL_EVENT_WINDOW_FOCUS_LOST:
 			if ( e.window.windowID == in_windowID ) {
@@ -426,6 +702,8 @@ qboolean IN_PumpEvents( void )
 		}
 	}
 
+	IN_PadAxes();
+
 	// one mouse event for all the motion read, keeping the fractions
 	if ( in_mouseActive ) {
 		dx = (int)in_mouseX;
@@ -456,6 +734,17 @@ void IN_Init( void ) {
 	Com_Printf( "\n------- Input Initialization -------\n" );
 
 	in_mouse		= Cvar_Get( "in_mouse",		"-1",	CVAR_ARCHIVE|CVAR_LATCH );
+	in_gamepad		= Cvar_Get( "in_gamepad",	"1",	CVAR_ARCHIVE );
+	in_padDeadzone	= Cvar_Get( "in_padDeadzone", "0.2", CVAR_ARCHIVE );
+	in_padMoveSnap	= Cvar_Get( "in_padMoveSnap", "20", CVAR_ARCHIVE );
+	j_forward_axis	= Cvar_Get( "j_forward_axis", "1",	CVAR_ARCHIVE );
+	j_side_axis		= Cvar_Get( "j_side_axis",	"0",	CVAR_ARCHIVE );
+	j_yaw_axis		= Cvar_Get( "j_yaw_axis",	"2",	CVAR_ARCHIVE );
+	j_pitch_axis	= Cvar_Get( "j_pitch_axis",	"3",	CVAR_ARCHIVE );
+	j_forward		= Cvar_Get( "j_forward",	"1",	CVAR_ARCHIVE );
+	j_side			= Cvar_Get( "j_side",		"1",	CVAR_ARCHIVE );
+	j_yaw			= Cvar_Get( "j_yaw",		"1",	CVAR_ARCHIVE );
+	j_pitch			= Cvar_Get( "j_pitch",		"1",	CVAR_ARCHIVE );
 	in_fullscreen	= Cvar_Get( "r_fullscreen",	"1",	CVAR_ARCHIVE|CVAR_LATCH );
 	vid_xpos		= Cvar_Get( "vid_xpos",		"3",	CVAR_ARCHIVE );
 	vid_ypos		= Cvar_Get( "vid_ypos",		"22",	CVAR_ARCHIVE );
@@ -479,6 +768,11 @@ void IN_Init( void ) {
 	} else {
 		Com_Printf( "Mouse: SDL relative mode\n" );
 	}
+	IN_StartupGamepad();
+	if ( !in_gamepadStarted ) {
+		Com_Printf( "Gamepad: off\n" );
+	}
+	in_gamepad->modified = qfalse;
 	Com_Printf( "------------------------------------\n" );
 }
 
@@ -489,6 +783,7 @@ IN_Shutdown
 */
 void IN_Shutdown( void ) {
 	IN_DeactivateMouse();
+	IN_ShutdownGamepad();
 	if ( in_window ) {
 		SDL_StopTextInput( in_window );
 	}
@@ -523,6 +818,17 @@ void IN_Frame( void ) {
 		return;
 	}
 	IN_CheckWindow();
+
+	// in_gamepad applies at once
+	if ( in_gamepad->modified ) {
+		in_gamepad->modified = qfalse;
+		if ( in_gamepad->integer ) {
+			IN_StartupGamepad();
+		} else {
+			IN_ShutdownGamepad();
+			Com_Printf( "Gamepad: off\n" );
+		}
+	}
 
 	if ( !in_window || !in_mouse->integer ) {
 		IN_DeactivateMouse();

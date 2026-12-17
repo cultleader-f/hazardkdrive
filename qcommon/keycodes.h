@@ -152,6 +152,27 @@ typedef enum
 	K_AUX15,
 	K_AUX16,
 
+	// gamepad buttons (SDL_Gamepad, the USE_SDL build), named after
+	// the Xbox layout by position: PAD_A is the bottom face button on every
+	// gamepad (Cross on a PlayStation pad), PAD_Y the top one
+	K_PAD_A,
+	K_PAD_B,
+	K_PAD_X,
+	K_PAD_Y,
+	K_PAD_BACK,
+	K_PAD_GUIDE,
+	K_PAD_START,
+	K_PAD_LS,		// left stick pressed
+	K_PAD_RS,		// right stick pressed
+	K_PAD_LB,		// shoulder buttons
+	K_PAD_RB,
+	K_PAD_UP,		// D-pad
+	K_PAD_DOWN,
+	K_PAD_LEFT,
+	K_PAD_RIGHT,
+	K_PAD_LT,		// triggers, pressed past half way
+	K_PAD_RT,
+
 	K_LAST_KEY // this had better be <256!
 } keyNum_t;
 

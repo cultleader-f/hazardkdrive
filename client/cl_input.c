@@ -653,6 +653,15 @@ void CL_JoystickEvent( int axis, int value, int time )
 /*
 =================
 CL_JoystickMove
+
+the axes come from the gamepad (sdl/sdl_input.c, the USE_SDL build;
+the Win32 joystick code never sent any). AXIS_FORWARD and AXIS_SIDE move
+(-127..127, the stick's deflection is the speed), AXIS_YAW and AXIS_PITCH
+turn and look at up to cl_yawspeed / cl_pitchspeed degrees a second (127 is
+full speed; the j_yaw and j_pitch scales can go past it). Quake 3 turned with
+AXIS_SIDE unless +strafe was held and looked with AXIS_FORWARD under +mlook,
+multiplying the speed by the raw axis value (127 times too fast); a gamepad
+strafes and moves with its left stick and turns with its right one instead.
 =================
 */
 void CL_JoystickMove( usercmd_t *cmd )
@@ -679,25 +688,13 @@ void CL_JoystickMove( usercmd_t *cmd )
 		anglespeed = 0.001 * cls.frametime;
 	}
 
-	if( !in_strafe.active )
-	{
-		cl.viewangles[YAW] += anglespeed * cl_yawspeed->value * cl.joystickAxis[AXIS_SIDE];
-	}
-	else
-	{
-		cmd->rightmove = ClampChar( cmd->rightmove + cl.joystickAxis[AXIS_SIDE] );
-	}
-
-	if( in_mlooking )
-	{
-		cl.viewangles[PITCH] += anglespeed * cl_pitchspeed->value * cl.joystickAxis[AXIS_FORWARD];
-	}
-	else
-	{
-		cmd->forwardmove = ClampChar( cmd->forwardmove + cl.joystickAxis[AXIS_FORWARD] );
-	}
-
+	cmd->rightmove = ClampChar( cmd->rightmove + cl.joystickAxis[AXIS_SIDE] );
+	cmd->forwardmove = ClampChar( cmd->forwardmove + cl.joystickAxis[AXIS_FORWARD] );
 	cmd->upmove = ClampChar( cmd->upmove + cl.joystickAxis[AXIS_UP] );
+
+	// positive yaw turns right, positive pitch looks down
+	cl.viewangles[YAW] -= anglespeed * cl_yawspeed->value * cl.joystickAxis[AXIS_YAW] / 127.0f;
+	cl.viewangles[PITCH] += anglespeed * cl_pitchspeed->value * cl.joystickAxis[AXIS_PITCH] / 127.0f;
 }
 
 /*
