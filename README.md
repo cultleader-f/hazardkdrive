@@ -11,9 +11,9 @@ engine todo:
 - [x] support FAKK2 BSP version 12 maps
 - [x] support Alice BSP version 42 maps
 - [x] (huge) add tiki model support (`qcommon/tiki.c`: `.tik`, `.skb`, `.ska`, `.tan`, anims, tags, aliases)
-- [x] (tedious) direct native DLL ABI (`GetGameAPI` / `GetCGameAPI` via `sv_fgame 1` / `cl_fgame 1`, coexisting with Q3A VM fallback)
+- [x] (tedious) direct native DLL ABI (`GetGameAPI` / `GetCGameAPI`: `server/sv_game_api.c`, `client/cl_cgame_api.c`)
 - [x] (huge) integrate fakk2-sdk DLLs (`fgamex86.dll` + `cgamex86.dll` running live with cutscenes, doors/triggers, `gamemap` transitions, MP3/ADPCM audio)
-- [ ] drop the Q3A harness: Q3A game/cgame/UI, the VM, Q3A assets
+- [x] drop the Q3A harness: Q3A game/cgame/UI, the VM, Q3A assets
 - [ ] get rid of legacy unix/win32/macos code, port to SDL3
 
 renderer todo:
@@ -28,8 +28,13 @@ UI todo:
 - [x] native `.urc` UI (`uilib/`, modeled on OpenMOHAA's uilib): Alice and FAKK2 menus, HUDs, FAKK2 inventory
 
 ## How to run:
-What I basically do at this point is copy selected files from FAKK2 or Alice game data into Q3A folder,
-this way I don't have to implement all stuff at once by relying on Q3A assets temporarily.
+Copy `kdrive.exe` into a FAKK2 or an Alice install and start it with the game on the command line:<br>
+- `kdrive.exe +set com_game fakk` (game folder `fakk`)
+or
+- `kdrive.exe +set com_game alice` (game folder `base`)
+
+hazardkdrive keeps its own config, `kdrive.cfg`, so the original's config is left alone.<br>
+For FAKK2, use the game DLLs built from the FAKK2 SDK.
 
 ## Third-Party Libraries & Disclaimer
 

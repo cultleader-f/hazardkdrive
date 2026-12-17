@@ -1187,7 +1187,7 @@ WinMain
 
 static LONG WINAPI EngineUnhandledExceptionFilter( EXCEPTION_POINTERS *ep )
 {
-	HANDLE hFile = CreateFileA( "hazard_crash.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
+	HANDLE hFile = CreateFileA( "kdrive_crash.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
 	if ( hFile != INVALID_HANDLE_VALUE )
 	{
 		char buf[1024];

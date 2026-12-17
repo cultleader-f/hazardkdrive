@@ -1,5 +1,5 @@
 /*
- * ui_fakk.cpp -- FAKK2's HUD: UIFakkLabel and the four HUD menus
+ * ui_fakklabel.cpp -- FAKK2's HUD: UIFakkLabel and the four HUD menus
  *
  * FAKK2 draws its HUD in the engine, with .urc menus whose Labels read the
  * player's state (ref: 6b3e91d4):

@@ -9,7 +9,7 @@ version 2 or later (see COPYING.txt).
 /*
  * sv_fgame_trace.h — Record/Replay Differential Testing Harness for fgamex86.dll
  *
- * Included directly by sv_fgame.c so no build-project file changes are required.
+ * Included directly by sv_game_api.c so no build-project file changes are required.
  *
  * Usage:
  *   1. Record under retail fgamex86.dll (e.g. +set com_maxfps 30):

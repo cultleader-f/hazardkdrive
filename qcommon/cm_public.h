@@ -84,7 +84,7 @@ int CM_ModelPlaneMarkFragments( clipHandle_t model, const vec3_t origin, const v
                                 int maxFragments, int numFragments, cmPlaneFragment_t *fragmentBuffer,
                                 qboolean *full );
 
-// cl_cgame_fakk.c: Alice's engine mark fragments, world and brush models;
+// cl_cgame_api.c: Alice's engine mark fragments, world and brush models;
 // the renderer's projected shadows call it too
 int CM_MarkFragments( int numPoints, const vec3_t *points, const vec3_t projection, int maxPoints,
                       vec3_t pointBuffer, int maxFragments, cmPlaneFragment_t *fragmentBuffer );

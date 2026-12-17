@@ -1,7 +1,7 @@
 /*
  * ui_inventory.h -- FAKK2's inventory script (global/inventory.scr), shared by
  * the inventory screen (ui_inventory.cpp) and the HUD's weapon models
- * (ui_fakk.cpp)
+ * (ui_fakklabel.cpp)
  */
 #pragma once
 

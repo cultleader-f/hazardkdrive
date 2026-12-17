@@ -7,7 +7,7 @@ version 2 or later (see COPYING.txt).
 */
 
 /*
- * cl_cgame_fakk.c -- Native GetCGameAPI (FAKK2 / Alice) client bridge.
+ * cl_cgame_api.c -- Native GetCGameAPI (FAKK2 / Alice) client bridge.
  * The only cgame the client runs: FAKK2's or Alice's, as com_game chose.
  */
 
@@ -18,7 +18,7 @@ version 2 or later (see COPYING.txt).
 
 #include <stdarg.h>
 #include "client.h"
-#include "cl_cgame_fakk_public.h"
+#include "cg_public.h"
 #include "../qcommon/tiki.h"
 
 /* Existing helpers in cl_cgame.c */
@@ -33,7 +33,7 @@ extern void CL_AddCgameCommand( const char *cmdName );
 extern qboolean CL_GetServerCommand( int serverCommandNumber );
 extern void CL_CM_LoadMap( const char *mapname );
 
-/* Listen-server raw state helpers in server/sv_fgame.c */
+/* Listen-server raw state helpers in server/sv_game_api.c */
 extern qboolean SV_FGame_Active( void );
 extern void *SV_FGame_GetAliceSharedData( void );
 extern const char *SV_FGame_GetConfigstringByIndex( int index );

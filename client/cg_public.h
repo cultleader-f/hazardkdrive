@@ -14,7 +14,7 @@ version 2 or later (see COPYING.txt).
  * Prefixed with fcgame_ so they can coexist with the engine's q_shared.h structs.
  */
 
-#include "../server/sv_fgame_public.h"
+#include "../server/g_public.h"
 #include "../qcommon/tr_types.h"
 
 #define FCGAME_IMPORT_API_VERSION  3

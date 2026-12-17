@@ -61,7 +61,7 @@
     <ClCompile Include="ui_autoscroll.cpp" />
     <ClCompile Include="ui_loadsave.cpp" />
     <ClCompile Include="ui_draw.cpp" />
-    <ClCompile Include="ui_fakk.cpp" />
+    <ClCompile Include="ui_fakklabel.cpp" />
     <ClCompile Include="ui_pulldown.cpp" />
     <ClCompile Include="ui_mledit.cpp" />
     <ClCompile Include="ui_vertscroll.cpp" />

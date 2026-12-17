@@ -7,7 +7,7 @@ version 2 or later (see COPYING.txt).
 */
 
 /*
- * sv_fgame.c -- Native GetGameApi (FAKK2 / Alice) server bridge.
+ * sv_game_api.c -- Native GetGameApi (FAKK2 / Alice) server bridge.
  * The only game the server runs: FAKK2's or Alice's, as com_game chose.
  */
 
@@ -18,7 +18,7 @@ version 2 or later (see COPYING.txt).
 
 #include <stdarg.h>
 #include "server.h"
-#include "sv_fgame_public.h"
+#include "g_public.h"
 #include "../qcommon/tiki.h"
 #include "../client/snd_public.h"
 

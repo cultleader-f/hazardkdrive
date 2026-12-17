@@ -23,7 +23,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "../qcommon/q_shared.h"
 #include "../qcommon/qcommon.h"
-#include "sv_fgame_public.h"
+#include "g_public.h"
 
 // =============================================================================
 
@@ -325,7 +325,7 @@ void SV_GameSendServerCommand( int clientNum, const char *text );
 qboolean SV_inPVS( const vec3_t p1, const vec3_t p2 );
 qboolean SV_inPVSIgnorePortals( const vec3_t p1, const vec3_t p2 );
 
-// sv_fgame.c (native GetGameApi bridge for FAKK2's or Alice's game)
+// sv_game_api.c (native GetGameApi bridge for FAKK2's or Alice's game)
 qboolean SV_FGame_Active( void );
 fgame_gentity_t *SV_FGame_GentityNum( int num );
 void SV_FGame_InitProgs( void );

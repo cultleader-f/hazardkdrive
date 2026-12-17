@@ -88,7 +88,7 @@
     <ClCompile Include="qcommon\unzip.c" />
     <!-- client -->
     <ClCompile Include="client\cl_cgame.c" />
-    <ClCompile Include="client\cl_cgame_fakk.c" />
+    <ClCompile Include="client\cl_cgame_api.c" />
     <ClCompile Include="client\cl_cin.c" />
     <ClCompile Include="client\cl_console.c" />
     <ClCompile Include="client\cl_input.c" />
@@ -97,7 +97,7 @@
     <ClCompile Include="client\cl_net_chan.c" />
     <ClCompile Include="client\cl_parse.c" />
     <ClCompile Include="client\cl_scrn.c" />
-    <ClCompile Include="client\cl_fakk_ui.c" />
+    <ClCompile Include="client\cl_ui.c" />
     <ClCompile Include="client\snd_adpcm.c" />
     <ClCompile Include="client\snd_dma.c" />
     <ClCompile Include="client\snd_mem.c" />
@@ -106,7 +106,7 @@
     <!-- server -->
     <ClCompile Include="server\sv_ccmds.c" />
     <ClCompile Include="server\sv_client.c" />
-    <ClCompile Include="server\sv_fgame.c" />
+    <ClCompile Include="server\sv_game_api.c" />
     <ClCompile Include="server\sv_game.c" />
     <ClCompile Include="server\sv_init.c" />
     <ClCompile Include="server\sv_main.c" />

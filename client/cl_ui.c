@@ -1,12 +1,12 @@
 /*
- * cl_fakk_ui.c -- the client's UI dispatcher and the native uilib bridge
+ * cl_ui.c -- the client's UI dispatcher and the native uilib bridge
  *
  * The client reaches the UI only through the CL_UI_* functions here. They
  * run the native .urc UI (uilib, ../uilib/ui_public.h) of the game com_game
  * chose.
  */
 #include "client.h"
-#include "cl_cgame_fakk_public.h"
+#include "cg_public.h"
 #include "../qcommon/tiki.h"
 #include "../uilib/ui_public.h"
 

@@ -2,7 +2,7 @@
  * ui_public.h -- interface between the engine and the native .urc UI library
  *
  * uilib is the lean C++ re-implementation of Ritual's `uilib` that Alice and
- * FAKK2 embed in their executables. The engine (client/cl_fakk_ui.c) fills a
+ * FAKK2 embed in their executables. The engine (client/cl_ui.c) fills a
  * uiimport_t with its services and gets a uiexport_t back from UILib_GetAPI.
  *
  * This header is plain C and includes no engine header but q_game.h, so uilib

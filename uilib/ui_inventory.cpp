@@ -19,7 +19,7 @@
  * closes itself 5 seconds after the last change, at once after a use from
  * the keyboard, or with Escape.
  *
- * The HUD's weapon models come from the same script (ui_fakk.cpp).
+ * The HUD's weapon models come from the same script (ui_fakklabel.cpp).
  */
 #include "ui_local.h"
 #include "ui_widget.h"

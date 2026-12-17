@@ -371,7 +371,7 @@ void __cdecl R_SepiaScreenShot(char *fileName, int width, int height)
     size = (width * height + 6) * 3;
     buffer = TgaHeader(width, height, size);
     /* the frame on screen: the client takes the save thumbnail as a menu
-     * opens, before the menu is drawn (realice: client/cl_fakk_ui.c) */
+     * opens, before the menu is drawn (client/cl_ui.c) */
     qglReadBuffer(0x0404 /* GL_FRONT */);
     ReadScreenPixels(0, 0, glConfig.vidWidth, glConfig.vidHeight, source);
     qglReadBuffer(0x0405 /* GL_BACK */);

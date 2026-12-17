@@ -302,7 +302,7 @@ protected:
 //   and their _flash shaders, drawn over the bar fading out 750 ms after a change
 //   itemstat <n>: the name of the item in activeItems[n]
 //   invmodelrender <n>: the HUD model of the item in activeItems[n]
-// (ui_fakk.cpp)
+// (ui_fakklabel.cpp)
 class UIFakkLabel : public UILabel
 {
 public:

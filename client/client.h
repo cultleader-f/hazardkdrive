@@ -536,7 +536,7 @@ void CIN_CloseAllVideos( void );
 //
 void CL_InitCGame( void );
 
-// cl_cgame_fakk.c (native GetCGameAPI bridge for FAKK2's or Alice's cgame)
+// cl_cgame_api.c (native GetCGameAPI bridge for FAKK2's or Alice's cgame)
 qboolean CL_FCGame_Active( void );
 qboolean CL_FGame_InCinematic( void );
 void CL_FGame_DrawViewBlends( void );
@@ -554,7 +554,7 @@ void CL_FirstSnapshot( void );
 void CL_ShaderStateChanged( void );
 
 //
-// cl_fakk_ui.c (UI dispatcher: the native uilib)
+// cl_ui.c (UI dispatcher: the native uilib)
 //
 void CL_UI_Init( void );
 void CL_UI_Shutdown( void );

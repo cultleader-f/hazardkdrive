@@ -109,7 +109,7 @@ void  UI_DrawHUD( int realtime );
 void  UI_WidgetPrint( const char *widget, const char *text );
 void  UI_Hud_f( void );
 
-/* ui_fakk.cpp: FAKK2's HUD menus and the inventory's HUD models */
+/* ui_fakklabel.cpp: FAKK2's HUD menus and the inventory's HUD models */
 void  UI_InitFakkHud( void );
 void  UI_ShutdownFakkHud( void );
 void  UI_DrawFakkHud( void );

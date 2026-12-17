@@ -228,7 +228,7 @@ const HudWeapon s_hudWeapons[] =
 };
 const int HUD_NUM_WEAPONS = (int)( sizeof( s_hudWeapons ) / sizeof( s_hudWeapons[0] ) );
 
-/* the shared block's fields (sv_fgame.c s_aliceSharedData, filled by the game) */
+/* the shared block's fields (sv_game_api.c s_aliceSharedData, filled by the game) */
 struct HudShared
 {
 	float itemTime;  // 0x20: the active item's time left
