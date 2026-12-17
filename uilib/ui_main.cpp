@@ -466,12 +466,45 @@ static void UIE_DrawHUD( int realtime )
 	UI_DrawHUD( realtime );
 }
 
+// FAKK2's screen until the game is entered (ref: 76155677): black, and while
+// a map loads its "loading" picture (256x256, its shader pulses) centred.
+// fakk2 draws it at its own size in screen pixels; we scale it as
+// the menus (the 640x480 screen's scale), so it keeps its size at any resolution
+static void UI_DrawFakkLoading( void )
+{
+	char server[256];
+
+	UI_BeginFrame();
+	UI_FillScreen( UIColor{ 0.0f, 0.0f, 0.0f, 1.0f } );
+	if ( uii.Client_GetLoadingInfo( server, sizeof( server ) ) < 0 )
+	{
+		return;
+	}
+
+	int shader = UI_RegisterShader( "textures/menu/loading" );
+	if ( !shader )
+	{
+		return;
+	}
+	float scale, offsetX, offsetY;
+	UI_ScreenTransform( &scale, &offsetX, &offsetY );
+	float w = uii.Rend_GetShaderWidth( shader ) * scale;
+	float h = uii.Rend_GetShaderHeight( shader ) * scale;
+	uii.Rend_SetColor( nullptr );
+	uii.Rend_DrawStretchPic( ( ui.vidWidth - w ) * 0.5f, ( ui.vidHeight - h ) * 0.5f, w, h, 0.0f, 0.0f, 1.0f, 1.0f,
+	                         shader );
+}
+
 static void UIE_DrawConnectScreen( int overlay )
 {
 	(void)overlay;
 	if ( ui.game == GAME_ALICE )
 	{
 		UI_DrawWorldMap();
+	}
+	else
+	{
+		UI_DrawFakkLoading();
 	}
 }
 
