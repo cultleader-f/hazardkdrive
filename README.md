@@ -29,11 +29,8 @@ UI todo:
 - [x] native `.urc` UI (`uilib/`, modeled on OpenMOHAA's uilib): Alice and FAKK2 menus, HUDs, FAKK2 inventory
 
 ## How to run:
-Copy `kdrive.exe` and `OpenAL32.dll` (both in `build/`) into a FAKK2 or an Alice install and start it with the game on the command line:<br>
-- `kdrive.exe +set com_game fakk` (game folder `fakk`)
-or
-- `kdrive.exe +set com_game alice` (game folder `base`)
-
+Copy `kdrive.exe` and `OpenAL32.dll` (both in `build/`) into a FAKK2 or an Alice install and start it.<br>
+`kdrive.exe`  finds the game from the install's folders (`fakk` for FAKK2, `base` for Alice); to choose it yourself, start it with `+set com_game fakk` or `+set com_game alice`.<br>
 hazardkdrive keeps its own config, `kdrive.cfg`, so the original's config is left alone.<br>
 For FAKK2, use the game DLLs built from the FAKK2 SDK.
 

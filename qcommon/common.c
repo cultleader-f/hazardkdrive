@@ -2546,17 +2546,73 @@ char cl_cdkey[34] = "123456789";
 =================
 Com_InitTargetGame
 
-com_game chooses the game, once, from the command line: nothing else
-decides it, and it cannot change while the engine runs. There is no default
-and no guess from the folder: without it execution stops here, before the
+com_game chooses the game, once, at startup: fakk or alice from the command
+line, or auto (the default), which looks for the games' first pak in the
+install folder (fs_basepath): fakk/pak0.pk3 is FAKK2, base/pak0.pk3 Alice.
+auto is then replaced by the game found, so everything after reads fakk or
+alice. The game cannot change while the engine runs. When auto finds both or
+neither, or com_game is something else, the engine stops here, before the
 file system, the renderer or a game DLL starts.
 =================
 */
 static gameType_t com_targetGame = GAME_NONE;
 
+static qboolean Com_GameFileExists( const char *basepath, const char *game )
+{
+	FILE *f = fopen( FS_BuildOSPath( basepath, game, "pak0.pk3" ), "rb" );
+
+	if( !f )
+	{
+		return qfalse;
+	}
+	fclose( f );
+	return qtrue;
+}
+
+static void Com_DetectTargetGame( cvar_t *game )
+{
+	const char *basepath;
+	qboolean   fakk, alice;
+
+	// fs_basepath from the command line, else where the file system will
+	// look (FS_Startup)
+	basepath = Cvar_VariableString( "fs_basepath" );
+	if( !basepath[0] )
+	{
+		basepath = Sys_DefaultInstallPath();
+	}
+
+	fakk = Com_GameFileExists( basepath, "fakk" );
+	alice = Com_GameFileExists( basepath, "base" );
+
+	if( fakk && !alice )
+	{
+		Com_Printf( "com_game auto: found fakk/pak0.pk3 in %s, running FAKK2\n", basepath );
+		Cvar_Set( "com_game", "fakk" );
+	}
+	else if( alice && !fakk )
+	{
+		Com_Printf( "com_game auto: found base/pak0.pk3 in %s, running Alice\n", basepath );
+		Cvar_Set( "com_game", "alice" );
+	}
+	else if( fakk && alice )
+	{
+		Com_Printf( "com_game auto: %s has both fakk/pak0.pk3 (FAKK2) and base/pak0.pk3 (Alice)\n", basepath );
+	}
+	else
+	{
+		Com_Printf( "com_game auto: %s has neither fakk/pak0.pk3 (FAKK2) nor base/pak0.pk3 (Alice)\n", basepath );
+	}
+}
+
 static void Com_InitTargetGame( void )
 {
-	cvar_t *game = Cvar_Get( "com_game", "", CVAR_INIT );
+	cvar_t *game = Cvar_Get( "com_game", "auto", CVAR_INIT );
+
+	if( !Q_stricmp( game->string, "auto" ))
+	{
+		Com_DetectTargetGame( game );
+	}
 
 	if( !Q_stricmp( game->string, "fakk" ))
 	{
