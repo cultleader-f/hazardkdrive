@@ -504,6 +504,13 @@ private:
 	int m_barShader;
 };
 
+// menu fixes: for a cvar whose items the original menus list for
+// the original engine, the items we have (value, text); nullptr for the
+// others. s_milesdriver: the originals list Miles providers (FAKK2: Software,
+// EAX, EAX2, A3D; Alice: miles, dolby, a3d, a3d2, eax, eax2); we have
+// software and openal.
+const std::vector<std::pair<std::string, std::string>> *UI_LNDItems( const std::string &cvar );
+
 // List (Alice's UIListBox): one row showing the linkcvar's item; the
 // arrows, a click on either half or Enter step through the items. r_mode
 // lists the display's resolutions when the menu gives no items.
@@ -585,6 +592,7 @@ private:
 		int shader = 0;
 		int selShader = 0;
 		bool modeList = false; // its entries set r_mode: listed from the display instead
+		bool driverList = false; // its entries set s_milesdriver: our drivers instead
 		std::vector<Entry> entries;
 		UIColor fg, bg, highlightFg, highlightBg; // the popup's
 	};

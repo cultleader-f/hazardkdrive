@@ -93,29 +93,30 @@ cvar_t                *s_separation;
 cvar_t                *s_doppler;
 
 /*
- * FAKK2's options menus set two sound cvars that this mixer has no use
- * for yet:
- *   s_milesdriver   software, eax, eax2 or a3d (the Miles provider the
- *                   original game picked);
- *   s_speaker_type  0 normal, 1 headphones, 3 surround, 4 quad.
- * Both are kept so the menus show a value and so a later output path can
- * honour them. Until then only software and normal are supported: any other
- * value prints a notice and is set back (see S_CheckOutputCvars).
+ * The sound options of the FAKK2 and Alice menus (archived; they apply at
+ * the next snd_restart, which the menus' Apply runs):
+ *   s_milesdriver   the output: "openal" (the default) or "software".
+ *                   The originals picked a Miles provider here (software,
+ *                   eax, eax2, a3d, and Alice's miles, dolby, a3d2); hazardkdrive
+ *                   has OpenAL Soft, which does all of it in software, or
+ *                   the mixer on its own. Any other value counts as openal
+ *                   (S_CheckOutputCvars). OpenAL falls back to software when it
+ *                   cannot start; the cvar keeps saying openal.
+ *   s_speaker_type  0 normal speakers, 1 headphones, 3 surround (5.1),
+ *                   4 quad; asked of OpenAL when it opens the device
+ *                   (snd_openal.c): HRTF on for headphones only.
+ * With software both only keep their value; s_info says so. The menus show
+ * the driver choices hazardkdrive has (uilib's menu fixes).
  *
- * Future work for the OpenAL output (snd_openal.c, which so far only plays
- * the mixer's stereo output):
- *   - room reverb: the game sends a room type (one of the 26 EAX
- *     environments listed in s_reverbNames) and a level through
- *     S_SetReverb whenever the player enters a reverb trigger; 25 of the
- *     shipped levels place them. OpenAL Soft's EFX presets
+ * Future work for the OpenAL output:
+ *   - room reverb (s_reverb, its own switch): the game sends a room type
+ *     (one of the 26 EAX environments listed in s_reverbNames) and a level
+ *     through S_SetReverb whenever the player enters a reverb trigger; 25 of
+ *     the shipped levels place them. OpenAL Soft's EFX presets
  *     (EFX_REVERB_PRESET_GENERIC ... _PSYCHOTIC, efx-presets.h) cover the same
  *     26 environments under the same names, so the type maps straight onto a
- *     preset and the level onto the effect slot's gain. That is what
- *     s_milesdriver eax/eax2 would select.
- *   - headphones: OpenAL Soft's HRTF gives 3D sound on headphones, which is
- *     what A3D did; s_speaker_type 1 (and s_milesdriver a3d) would turn it on.
- *     Surround and quad map onto OpenAL Soft's multichannel output.
- * EAX/A3D emulator DLLs (ALchemy, DSOAL, A3D-Live!) cannot help this mixer:
+ *     preset and the level onto the effect slot's gain.
+ * EAX/A3D emulator DLLs (ALchemy, DSOAL, A3D-Live!) cannot help the mixer:
  * they translate DirectSound3D calls, and the mixer only ever hands Windows
  * one finished stereo stream.
  */
@@ -184,6 +185,34 @@ void S_SoundInfo_f( void )
 }
 
 /*
+=================
+S_CheckOutputCvars
+
+At each start of the sound: a driver other than software is openal (the
+originals' Miles providers, from older configs), and a speaker type the
+menus do not offer is normal
+=================
+*/
+static void S_CheckOutputCvars( void )
+{
+	int type;
+
+	if( Q_stricmp( s_milesdriver->string, "software" ) && Q_stricmp( s_milesdriver->string, "openal" ))
+	{
+		Com_Printf( "Sound driver \"%s\" is not one hazardkdrive has, using openal.\n", s_milesdriver->string );
+		Cvar_Set( "s_milesdriver", "openal" );
+	}
+
+	type = s_speaker_type->integer;
+	if( type != 0 && type != 1 && type != 3 && type != 4 )
+	{
+		Com_Printf( "Speaker type \"%s\" is not one of 0 (normal), 1 (headphones), 3 (surround), 4 (quad); using normal.\n",
+		            s_speaker_type->string );
+		Cvar_Set( "s_speaker_type", "0" );
+	}
+}
+
+/*
 ================
 S_Init
 ================
@@ -205,10 +234,9 @@ void S_Init( void )
 	s_mixPreStep = Cvar_Get( "s_mixPreStep", "0.05", CVAR_ARCHIVE );
 	s_show = Cvar_Get( "s_show", "0", CVAR_CHEAT );
 	s_testsound = Cvar_Get( "s_testsound", "0", CVAR_CHEAT );
-	s_milesdriver = Cvar_Get( "s_milesdriver", "software", CVAR_ARCHIVE );
-	s_speaker_type = Cvar_Get( "s_speaker_type", "0", CVAR_ARCHIVE );
-	s_milesdriver->modified = qtrue;	// check archived values once
-	s_speaker_type->modified = qtrue;
+	s_milesdriver = Cvar_Get( "s_milesdriver", "openal", CVAR_ARCHIVE | CVAR_LATCH );
+	s_speaker_type = Cvar_Get( "s_speaker_type", "0", CVAR_ARCHIVE | CVAR_LATCH );
+	S_CheckOutputCvars();
 
 	cv = Cvar_Get( "s_initsound", "1", 0 );
 	if( !cv->integer )
@@ -545,17 +573,18 @@ min_dist <= 0 uses legacy Q3A linear falloff; min_dist > 0 uses FAKK2/Miles
 inverse-distance rolloff with smooth cutoff.
 =================
 */
-static void S_SpatializeOriginEx( vec3_t origin, int master_vol, float min_dist, int *left_vol, int *right_vol )
-{
-	vec_t  dot;
-	vec_t  dist;
-	vec_t  lscale, rscale, atten;
-	vec3_t source_vec;
-	vec3_t vec;
+/*
+=================
+S_Attenuation
 
-	// calculate stereo separation and distance attenuation
-	VectorSubtract( origin, listener_origin, source_vec );
-	dist = VectorNormalize( source_vec );
+The distance falloff, 1 down to 0. min_dist <= 0 uses legacy Q3A linear
+falloff; min_dist > 0 uses FAKK2/Miles inverse-distance rolloff with smooth
+cutoff.
+=================
+*/
+static float S_Attenuation( float dist, float min_dist )
+{
+	float atten;
 
 	if( min_dist <= 0.0f )
 	{
@@ -588,6 +617,21 @@ static void S_SpatializeOriginEx( vec3_t origin, int master_vol, float min_dist,
 			atten = ( min_dist / dist ) * fade;
 		}
 	}
+	return atten;
+}
+
+static void S_SpatializeOriginEx( vec3_t origin, int master_vol, float min_dist, int *left_vol, int *right_vol )
+{
+	vec_t  dot;
+	vec_t  dist;
+	vec_t  lscale, rscale, atten;
+	vec3_t source_vec;
+	vec3_t vec;
+
+	// calculate stereo separation and distance attenuation
+	VectorSubtract( origin, listener_origin, source_vec );
+	dist = VectorNormalize( source_vec );
+	atten = S_Attenuation( dist, min_dist );
 
 	if( atten <= 0.0f || master_vol <= 0 )
 	{
@@ -794,6 +838,7 @@ void S_StartSoundEx( vec3_t origin, int entityNum, int entchannel, sfxHandle_t s
 	ch->startSample = START_SAMPLE_IMMEDIATE;
 	ch->entchannel = entchannel;
 	ch->doppler = qfalse;
+	ch->output = CH_OUTPUT_UNDECIDED;
 
 	if( ch->entnum == listener_number )
 	{
@@ -886,6 +931,7 @@ void S_ClearSoundBuffer( void )
 		return;
 
 	// stop looping sounds
+	S_AL_StopAll();
 	Com_Memset( loopSounds, 0, MAX_GENTITIES * sizeof( loopSound_t ));
 	Com_Memset( loop_channels, 0, MAX_CHANNELS * sizeof( channel_t ));
 	numLoopChannels = 0;
@@ -1554,41 +1600,6 @@ Called once each time through the main loop
 */
 /*
 =================
-S_CheckOutputCvars
-
-Sets s_milesdriver and s_speaker_type back to the only output this mixer
-has, with a notice, when a menu or the console picks another one.
-=================
-*/
-static void S_CheckOutputCvars( void )
-{
-	if( s_milesdriver && s_milesdriver->modified )
-	{
-		s_milesdriver->modified = qfalse;
-		if( Q_stricmp( s_milesdriver->string, "software" ))
-		{
-			Com_Printf( "Sound driver \"%s\" is not supported yet, using software.\n",
-			            s_milesdriver->string );
-			Cvar_Set( "s_milesdriver", "software" );
-			s_milesdriver->modified = qfalse;
-		}
-	}
-
-	if( s_speaker_type && s_speaker_type->modified )
-	{
-		s_speaker_type->modified = qfalse;
-		if( s_speaker_type->integer != 0 || s_speaker_type->string[0] != '0' )
-		{
-			Com_Printf( "Speaker type \"%s\" is not supported yet, using normal.\n",
-			            s_speaker_type->string );
-			Cvar_Set( "s_speaker_type", "0" );
-			s_speaker_type->modified = qfalse;
-		}
-	}
-}
-
-/*
-=================
 S_SetReverb
 
 The game's room reverb: an EAX environment index and a level from 0 to 1.
@@ -1658,13 +1669,154 @@ float S_FadeFraction( void )
 	return frac > 1.0f ? 1.0f : frac;
 }
 
+/*
+=================
+S_ListenerPosition
+
+A world position as OpenAL sees it from the listener: x right, y up,
+z back, in metres (a game unit is about an inch)
+=================
+*/
+#define AL_UNITS_TO_METRES 0.0254f
+
+static void S_ListenerPosition( const vec3_t origin, vec3_t out )
+{
+	vec3_t delta, local;
+
+	VectorSubtract( origin, listener_origin, delta );
+	VectorRotate( delta, listener_axis, local );    // forward, left, up
+	out[0] = -local[1] * AL_UNITS_TO_METRES;
+	out[1] = local[2] * AL_UNITS_TO_METRES;
+	out[2] = -local[0] * AL_UNITS_TO_METRES;
+}
+
+/*
+=================
+S_AL_UpdateWorld
+
+With OpenAL sources on (snd_openal.c), gives each new channel its output:
+the listener's own sounds stay in the mix, the others start on a source.
+Every frame it places and sets the volume of the sources and of the looping
+sounds.
+
+The gain is what the mixer gives: the distance falloff times the sound's
+volume, s_volume and the fade. The mixer pans linearly, so a sound in front
+gets half its volume in each ear and the same sound at the side all of it in
+one ear; OpenAL pans at constant power, about 0.7 of it in each ear in
+front. AL_WORLD_GAIN matches the two in front. Then the mixer's scale: a
+full volume sample comes out at about half its value (S_PaintChannelFrom16
+with leftvol 127, snd_vol 255).
+=================
+*/
+#define AL_WORLD_GAIN ( 0.494f * 0.5f / 0.707f )
+
+static void S_AL_UpdateWorld( void )
+{
+	channel_t   *ch;
+	loopSound_t *loop;
+	vec3_t      origin, pos;
+	float       volume, gain;
+	int         i;
+	static qboolean wasOn;
+
+	if( !S_AL_SourcesOn())
+	{
+		if( wasOn )
+		{
+			// s_alSources was turned off: the mixer takes over the sounds
+			// playing, from where they are
+			S_AL_StopAll();
+			for( i = 0, ch = s_channels; i < MAX_CHANNELS; i++, ch++ )
+			{
+				ch->output = CH_OUTPUT_MIXER;
+			}
+			wasOn = qfalse;
+		}
+		return;
+	}
+	wasOn = qtrue;
+
+	volume = s_volume->value * S_FadeFraction() * AL_WORLD_GAIN;
+
+	for( i = 0, ch = s_channels; i < MAX_CHANNELS; i++, ch++ )
+	{
+		if( !ch->thesfx )
+		{
+			S_AL_ReleaseChannel( i, qfalse );
+			continue;
+		}
+		if( ch->output == CH_OUTPUT_MIXER )
+		{
+			continue;
+		}
+
+		if( ch->fixed_origin )
+		{
+			VectorCopy( ch->origin, origin );
+		}
+		else
+		{
+			VectorCopy( loopSounds[ ch->entnum ].origin, origin );
+		}
+		S_ListenerPosition( origin, pos );
+		gain = volume * ch->master_vol / 127.0f *
+		       S_Attenuation( Distance( origin, listener_origin ), ch->min_dist );
+
+		if( ch->output == CH_OUTPUT_UNDECIDED )
+		{
+			if( ch->entnum == listener_number ||
+			    !S_AL_StartChannel( i, ch->thesfx, pos, gain ))
+			{
+				S_AL_ReleaseChannel( i, qfalse );
+				ch->output = CH_OUTPUT_MIXER;
+				continue;
+			}
+			ch->output = CH_OUTPUT_OPENAL;
+		}
+		else
+		{
+			S_AL_PlaceChannel( i, pos, gain );
+		}
+	}
+
+	S_AL_BeginLoops();
+	for( i = 0, loop = loopSounds; i < MAX_GENTITIES; i++, loop++ )
+	{
+		if( !loop->active || !loop->sfx )
+		{
+			continue;
+		}
+		// as S_AddLoopSounds: 127 for a 3d loop, 90 for a sphere
+		gain = volume * ( loop->kill ? 1.0f : 90.0f / 127.0f ) *
+		       S_Attenuation( Distance( loop->origin, listener_origin ), 0.0f );
+		if( gain > 0.0f )
+		{
+			S_ListenerPosition( loop->origin, pos );
+			S_AL_AddLoop( loop->sfx, loop->origin, pos, gain );
+		}
+	}
+	for( i = 0, loop = s_fakkLoopSounds; i < s_numFakkLoopSounds; i++, loop++ )
+	{
+		if( !loop->active || !loop->sfx )
+		{
+			continue;
+		}
+		gain = volume * loop->master_vol / 127.0f *
+		       S_Attenuation( Distance( loop->origin, listener_origin ), loop->min_dist );
+		if( gain > 0.0f )
+		{
+			S_ListenerPosition( loop->origin, pos );
+			S_AL_AddLoop( loop->sfx, loop->origin, pos, gain );
+		}
+	}
+	S_AL_EndLoops();
+}
+
 void S_Update( void )
 {
 	int i;
 	int total;
 	channel_t *ch;
-
-	S_CheckOutputCvars();
 
 	if( !s_soundStarted || s_soundMuted )
 	{
@@ -1779,6 +1931,9 @@ void S_Update_( void )
 	// clear any sound effects that end before the current time,
 	// and start any new sounds
 	S_ScanChannelStarts();
+
+	// hand the world sounds to OpenAL before the mixer paints
+	S_AL_UpdateWorld();
 
 	sane = thisTime - lastTime;
 	if( sane < 11 )
@@ -2199,6 +2354,8 @@ void S_FreeOldestSound()
 	sfx = &s_knownSfx[used];
 
 	Com_DPrintf( "S_FreeOldestSound: freeing sound %s\n", sfx->soundName );
+
+	S_AL_FreeSfx( sfx );
 
 	buffer = sfx->soundData;
 	while( buffer != NULL )

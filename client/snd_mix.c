@@ -437,6 +437,7 @@ void S_PaintChannels( int endtime )
 
 
 	int       fade;
+	qboolean  loopsOnAL = S_AL_SourcesOn();
 
 	// FAKK2's fadesound: the channels and the stream fade together
 	fade = (int)( S_FadeFraction() * 256 );
@@ -495,6 +496,10 @@ void S_PaintChannels( int endtime )
 			{
 				continue;
 			}
+			if( ch->output == CH_OUTPUT_OPENAL )
+			{
+				continue; // on an OpenAL source of its own
+			}
 
 			ltime = s_paintedtime;
 			sc = ch->thesfx;
@@ -527,9 +532,9 @@ void S_PaintChannels( int endtime )
 			}
 		}
 
-		// paint in the looped channels.
+		// paint in the looped channels, unless OpenAL plays them
 		ch = loop_channels;
-		for( i = 0; i < numLoopChannels; i++, ch++ )
+		for( i = 0; i < ( loopsOnAL ? 0 : numLoopChannels ); i++, ch++ )
 		{
 			if( !ch->thesfx || ( !ch->leftvol && !ch->rightvol ))
 			{

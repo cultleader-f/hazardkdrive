@@ -63,6 +63,7 @@ typedef struct sfx_s
 	char         soundName[MAX_QPATH];
 	int lastTimeUsed;
 	struct sfx_s *next;
+	unsigned int alBuffer;                                  // OpenAL buffer, 0 until it plays on a source
 } sfx_t;
 
 typedef struct
@@ -109,7 +110,14 @@ typedef struct
 	sfx_t    *thesfx;      // sfx structure
 	qboolean doppler;
 	float    min_dist;     // <=0: legacy Q3A linear falloff; >0: FAKK2/Miles 3D min_dist
+	int      output;       // CH_OUTPUT_*: who plays it
 } channel_t;
+
+// channel_t.output: a new sound is undecided until S_AL_UpdateWorld gives it
+// to an OpenAL source or to the mixer; the mixer paints all but the first
+#define CH_OUTPUT_UNDECIDED 0
+#define CH_OUTPUT_OPENAL    1
+#define CH_OUTPUT_MIXER     2
 
 
 #define WAV_FORMAT_PCM 1
@@ -155,6 +163,17 @@ qboolean S_AL_Active( void );
 void S_AL_Submit( void );
 qboolean S_AL_StreamTimes( int *soundtime, int *paintedtime );
 void S_AL_Info( void );
+
+// OpenAL world sound sources (snd_openal.c), driven by snd_dma.c
+qboolean S_AL_SourcesOn( void );
+void S_AL_FreeSfx( sfx_t *sfx );
+void S_AL_StopAll( void );
+qboolean S_AL_StartChannel( int channel, sfx_t *sfx, const vec3_t pos, float gain );
+void S_AL_PlaceChannel( int channel, const vec3_t pos, float gain );
+void S_AL_ReleaseChannel( int channel, qboolean stop );
+void S_AL_BeginLoops( void );
+void S_AL_AddLoop( sfx_t *sfx, const vec3_t origin, const vec3_t pos, float gain );
+void S_AL_EndLoops( void );
 
 // ====================================================================
 

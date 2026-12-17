@@ -8,9 +8,11 @@ version 2 or later (see COPYING.txt).
 
 // snd_openal.c -- OpenAL output
 //
-// With s_useOpenAL 1 the mixer's output goes to the OpenAL device instead
-// of the platform's (DirectSound on Windows); without the library, or when
-// the device cannot be opened, the platform output is used as before.
+// With s_milesdriver openal the mixer's output goes to the OpenAL device
+// instead of the platform's (DirectSound on Windows); without the library,
+// or when the device cannot be opened, the platform output is used as
+// before, as with s_milesdriver software. s_speaker_type picks HRTF or the
+// speaker layout when the device opens.
 //
 // The mixer keeps working as it always has: it paints into dma.buffer, a
 // ring of 16-bit stereo samples. What OpenAL changes is how the painted
@@ -20,6 +22,15 @@ version 2 or later (see COPYING.txt).
 // buffers, which cannot be changed once queued. So here every painted sample
 // is queued at once, and the mixer is told to go on painting from the end
 // of what is queued (S_AL_StreamTimes), never over it.
+//
+// World sounds (s_alSources 1, the default) are not mixed: each one plays
+// on an OpenAL source of its own, placed around the listener, so OpenAL
+// can render it in 3D (HRTF on headphones). snd_dma.c keeps the channels
+// as before and decides which go here (S_AL_UpdateWorld): the sounds of the
+// listener's own entity, the menus, the music and the movies stay in the
+// mix. The volume is computed as the mixer does (distance falloff, the
+// sound's volume, s_volume, the fade); OpenAL only places it, so its own
+// distance model is off.
 
 #include "snd_local.h"
 #include "qal.h"
@@ -29,11 +40,13 @@ version 2 or later (see COPYING.txt).
 #define AL_NUM_BUFFERS       64
 #define AL_MIN_SUBMIT_FRAMES 256        // ~12 ms: smaller paints wait for the next frame
 
-cvar_t *s_useOpenAL;
+extern cvar_t *s_milesdriver;
+extern cvar_t *s_speaker_type;
 cvar_t *s_alDriver;
 cvar_t *s_alDevice;
 
 static qboolean   al_active;
+static char       al_failure[128];      // why OpenAL is not the output, for s_info
 static ALCdevice  *al_device;
 static ALCcontext *al_context;
 static ALuint     al_source;
@@ -53,6 +66,39 @@ static int    al_playedFrames;          // frames of the unqueued (played) buffe
 
 static short  al_ring[AL_RING_FRAMES * 2];
 static short  al_submit[AL_RING_FRAMES * 2];
+
+// ---------------------------------------------------------------------------
+// world sound sources
+
+#define AL_MAX_SOURCES 128
+
+typedef enum
+{
+	SRC_FREE,
+	SRC_CHANNEL,    // plays s_channels[channel]
+	SRC_LOOP,       // a looping sound, matched again every frame
+	SRC_FINISHING   // its channel ended or was reused: plays out, then free
+} alSrcOwner_t;
+
+typedef struct
+{
+	ALuint       source;
+	alSrcOwner_t owner;
+	int          channel;
+	sfx_t        *sfx;
+	vec3_t       origin;    // loops: where it was last frame, for matching
+	qboolean     matched;   // loops: found again this frame
+} alSrc_t;
+
+static alSrc_t al_srcs[AL_MAX_SOURCES];
+static int     al_numSrcs;
+static int     al_channelSrc[MAX_CHANNELS];     // index in al_srcs, or -1
+static qboolean al_sourcesWereOn;
+
+cvar_t *s_alSources;
+
+extern sfx_t s_knownSfx[];
+extern int   s_numSfx;
 
 /*
 =================
@@ -121,6 +167,78 @@ static void S_AL_ListDevices( const char *current )
 
 /*
 =================
+S_AL_CreateSources
+
+As many as the device gives, up to AL_MAX_SOURCES
+=================
+*/
+static void S_AL_CreateSources( void )
+{
+	int i;
+
+	s_alSources = Cvar_Get( "s_alSources", "1", CVAR_ARCHIVE );
+
+	// the volume is the mixer's (S_AL_UpdateWorld): no distance model, no
+	// doppler
+	qalDistanceModel( AL_NONE );
+	qalDopplerFactor( 0.0f );
+
+	Com_Memset( al_srcs, 0, sizeof( al_srcs ));
+	for( al_numSrcs = 0; al_numSrcs < AL_MAX_SOURCES; al_numSrcs++ )
+	{
+		qalGetError();
+		qalGenSources( 1, &al_srcs[al_numSrcs].source );
+		if( qalGetError() != AL_NO_ERROR )
+		{
+			break;
+		}
+		qalSourcei( al_srcs[al_numSrcs].source, AL_SOURCE_RELATIVE, AL_TRUE );
+	}
+	for( i = 0; i < MAX_CHANNELS; i++ )
+	{
+		al_channelSrc[i] = -1;
+	}
+	al_sourcesWereOn = qfalse;
+	Com_Printf( "OpenAL: %i sources for world sounds\n", al_numSrcs );
+}
+
+/*
+=================
+S_AL_DeleteSources
+
+The sources and every sound's buffer
+=================
+*/
+static void S_AL_DeleteSources( void )
+{
+	int i;
+
+	for( i = 0; i < al_numSrcs; i++ )
+	{
+		qalSourceStop( al_srcs[i].source );
+		qalSourcei( al_srcs[i].source, AL_BUFFER, 0 );
+		qalDeleteSources( 1, &al_srcs[i].source );
+	}
+	al_numSrcs = 0;
+	Com_Memset( al_srcs, 0, sizeof( al_srcs ));
+	for( i = 0; i < MAX_CHANNELS; i++ )
+	{
+		al_channelSrc[i] = -1;
+	}
+
+	for( i = 0; i < s_numSfx; i++ )
+	{
+		if( s_knownSfx[i].alBuffer )
+		{
+			qalDeleteBuffers( 1, &s_knownSfx[i].alBuffer );
+			s_knownSfx[i].alBuffer = 0;
+		}
+	}
+	qalGetError();
+}
+
+/*
+=================
 S_AL_Shutdown
 =================
 */
@@ -128,6 +246,7 @@ void S_AL_Shutdown( void )
 {
 	if( al_context )
 	{
+		S_AL_DeleteSources();
 		if( al_source )
 		{
 			qalSourceStop( al_source );
@@ -159,6 +278,84 @@ void S_AL_Shutdown( void )
 
 /*
 =================
+S_AL_ContextAttributes
+
+What s_speaker_type asks of the device: 0 normal speakers (stereo), 1
+headphones (stereo with HRTF), 3 surround (5.1), 4 quad. HRTF is on only
+for headphones, so the choice is the player's, not OpenAL Soft's own
+headphone detection. A device without these extensions gets its defaults.
+=================
+*/
+static void S_AL_ContextAttributes( ALCint *attribs )
+{
+	int     n = 0;
+	int     type = s_speaker_type->integer;
+	ALCint  mode;
+
+	if( qalcIsExtensionPresent( al_device, "ALC_SOFT_HRTF" ))
+	{
+		attribs[n++] = ALC_HRTF_SOFT;
+		attribs[n++] = ( type == 1 ) ? ALC_TRUE : ALC_FALSE;
+	}
+	if( qalcIsExtensionPresent( al_device, "ALC_SOFT_output_mode" ))
+	{
+		switch( type )
+		{
+		case 1:  mode = ALC_STEREO_HRTF_SOFT; break;
+		case 3:  mode = ALC_SURROUND_5_1_SOFT; break;
+		case 4:  mode = ALC_QUAD_SOFT; break;
+		default: mode = ALC_STEREO_BASIC_SOFT; break;
+		}
+		attribs[n++] = ALC_OUTPUT_MODE_SOFT;
+		attribs[n++] = mode;
+	}
+	attribs[n] = 0;
+}
+
+static const char *S_AL_OutputModeName( ALCint mode )
+{
+	switch( mode )
+	{
+	case ALC_MONO_SOFT:          return "mono";
+	case ALC_STEREO_SOFT:        return "stereo";
+	case ALC_STEREO_BASIC_SOFT:  return "stereo";
+	case ALC_STEREO_UHJ_SOFT:    return "stereo (UHJ)";
+	case ALC_STEREO_HRTF_SOFT:   return "headphones (HRTF)";
+	case ALC_QUAD_SOFT:          return "quad";
+	case ALC_SURROUND_5_1_SOFT:  return "5.1 surround";
+	case ALC_SURROUND_6_1_SOFT:  return "6.1 surround";
+	case ALC_SURROUND_7_1_SOFT:  return "7.1 surround";
+	default:                     return "unknown";
+	}
+}
+
+static const char *S_AL_HrtfStatusName( ALCint status )
+{
+	switch( status )
+	{
+	case ALC_HRTF_DISABLED_SOFT:           return "off";
+	case ALC_HRTF_ENABLED_SOFT:            return "on";
+	case ALC_HRTF_DENIED_SOFT:             return "off, denied by the OpenAL Soft config (alsoft.ini)";
+	case ALC_HRTF_REQUIRED_SOFT:           return "on, required by the OpenAL Soft config (alsoft.ini)";
+	case ALC_HRTF_HEADPHONES_DETECTED_SOFT: return "on, headphones detected";
+	case ALC_HRTF_UNSUPPORTED_FORMAT_SOFT: return "off, the output is not stereo";
+	default:                               return "unknown";
+	}
+}
+
+static const char *S_AL_SpeakerTypeName( int type )
+{
+	switch( type )
+	{
+	case 1:  return "headphones";
+	case 3:  return "surround";
+	case 4:  return "quad";
+	default: return "normal";
+	}
+}
+
+/*
+=================
 S_AL_Init
 
 Opens the OpenAL device and sets dma up as the mixer's ring.
@@ -169,13 +366,14 @@ platform's output.
 qboolean S_AL_Init( void )
 {
 	const ALCchar *deviceName;
+	ALCint        attribs[8];
 	int i;
 
-	s_useOpenAL = Cvar_Get( "s_useOpenAL", "1", CVAR_ARCHIVE | CVAR_LATCH );
 	s_alDriver = Cvar_Get( "s_alDriver", "OpenAL32.dll", CVAR_ARCHIVE | CVAR_LATCH );
 	s_alDevice = Cvar_Get( "s_alDevice", "", CVAR_ARCHIVE | CVAR_LATCH );
 
-	if( !s_useOpenAL->integer )
+	al_failure[0] = 0;
+	if( Q_stricmp( s_milesdriver->string, "openal" ))
 	{
 		return qfalse;
 	}
@@ -185,6 +383,7 @@ qboolean S_AL_Init( void )
 	if( !QAL_Init( s_alDriver->string ))
 	{
 		Com_Printf( "OpenAL: not available, using the default output\n" );
+		Com_sprintf( al_failure, sizeof( al_failure ), "%s could not be loaded", s_alDriver->string );
 		return qfalse;
 	}
 
@@ -201,14 +400,17 @@ qboolean S_AL_Init( void )
 	{
 		Com_Printf( "OpenAL: could not open a device, using the default output\n" );
 		S_AL_Shutdown();
+		Q_strncpyz( al_failure, "no device could be opened", sizeof( al_failure ));
 		return qfalse;
 	}
 
-	al_context = qalcCreateContext( al_device, NULL );
+	S_AL_ContextAttributes( attribs );
+	al_context = qalcCreateContext( al_device, attribs );
 	if( !al_context || !qalcMakeContextCurrent( al_context ))
 	{
 		Com_Printf( "OpenAL: could not create a context, using the default output\n" );
 		S_AL_Shutdown();
+		Q_strncpyz( al_failure, "no context could be created", sizeof( al_failure ));
 		return qfalse;
 	}
 
@@ -251,6 +453,8 @@ qboolean S_AL_Init( void )
 	dma.submission_chunk = 1;
 	dma.buffer = (byte *)al_ring;
 
+	S_AL_CreateSources();
+
 	al_active = qtrue;
 
 	Com_Printf( "OpenAL device: %s\n", qalcGetString( al_device, ALC_ALL_DEVICES_SPECIFIER ));
@@ -267,11 +471,20 @@ The OpenAL lines of s_info
 */
 void S_AL_Info( void )
 {
-	ALCint hrtf = 0;
+	ALCint value;
 
 	if( !al_active )
 	{
-		Com_Printf( "output: platform default\n" );
+		if( al_failure[0] )
+		{
+			Com_Printf( "output: software (s_milesdriver openal, but %s)\n", al_failure );
+		}
+		else
+		{
+			Com_Printf( "output: software (s_milesdriver software)\n" );
+		}
+		Com_Printf( "speakers: s_speaker_type %s applies with OpenAL only\n",
+		            S_AL_SpeakerTypeName( s_speaker_type->integer ));
 		return;
 	}
 
@@ -279,12 +492,36 @@ void S_AL_Info( void )
 	Com_Printf( "device: %s\n", qalcGetString( al_device, ALC_ALL_DEVICES_SPECIFIER ));
 	Com_Printf( "devices (s_alDevice \"<name>\", then snd_restart):\n" );
 	S_AL_ListDevices( qalcGetString( al_device, ALC_ALL_DEVICES_SPECIFIER ));
+	Com_Printf( "speakers: s_speaker_type %s", S_AL_SpeakerTypeName( s_speaker_type->integer ));
+	if( qalcIsExtensionPresent( al_device, "ALC_SOFT_output_mode" ))
+	{
+		value = 0;
+		qalcGetIntegerv( al_device, ALC_OUTPUT_MODE_SOFT, 1, &value );
+		Com_Printf( ", output %s", S_AL_OutputModeName( value ));
+	}
+	Com_Printf( "\n" );
 	if( qalcIsExtensionPresent( al_device, "ALC_SOFT_HRTF" ))
 	{
-		qalcGetIntegerv( al_device, ALC_HRTF_SOFT, 1, &hrtf );
-		Com_Printf( "HRTF: %s\n", hrtf ? "on" : "off" );
+		value = 0;
+		qalcGetIntegerv( al_device, ALC_HRTF_STATUS_SOFT, 1, &value );
+		Com_Printf( "HRTF: %s\n", S_AL_HrtfStatusName( value ));
 	}
 	Com_Printf( "queued: %i frames in %i buffers\n", al_queuedEnd - al_playedFrames, al_queueCount );
+	if( S_AL_SourcesOn())
+	{
+		int i, used[SRC_FINISHING + 1] = { 0 };
+
+		for( i = 0; i < al_numSrcs; i++ )
+		{
+			used[al_srcs[i].owner]++;
+		}
+		Com_Printf( "world sources: %i sounds, %i loops, %i finishing, %i free\n",
+		            used[SRC_CHANNEL], used[SRC_LOOP], used[SRC_FINISHING], used[SRC_FREE] );
+	}
+	else
+	{
+		Com_Printf( "world sources: off (s_alSources 0), mixed\n" );
+	}
 }
 
 /*
@@ -412,5 +649,341 @@ void S_AL_Submit( void )
 	if( state != AL_PLAYING )
 	{
 		qalSourcePlay( al_source );
+	}
+}
+
+/*
+=================
+S_AL_SourcesOn
+
+qtrue when world sounds play on sources of their own
+=================
+*/
+qboolean S_AL_SourcesOn( void )
+{
+	return al_active && al_numSrcs > 0 && s_alSources && s_alSources->integer;
+}
+
+/*
+=================
+S_AL_SfxBuffer
+
+The sound as an OpenAL buffer, made the first time it plays.
+0 when it cannot be made: the mixer plays it.
+=================
+*/
+static ALuint S_AL_SfxBuffer( sfx_t *sfx )
+{
+	sndBuffer *chunk;
+	short     *pcm;
+	int       done, n;
+
+	if( sfx->alBuffer )
+	{
+		return sfx->alBuffer;
+	}
+	if( !sfx->soundData || sfx->soundLength <= 0 || sfx->soundCompressionMethod != 0 )
+	{
+		return 0;
+	}
+
+	pcm = Z_Malloc( sfx->soundLength * sizeof( short ));
+	done = 0;
+	for( chunk = sfx->soundData; chunk && done < sfx->soundLength; chunk = chunk->next )
+	{
+		n = sfx->soundLength - done;
+		if( n > SND_CHUNK_SIZE )
+		{
+			n = SND_CHUNK_SIZE;
+		}
+		Com_Memcpy( pcm + done, chunk->sndChunk, n * sizeof( short ));
+		done += n;
+	}
+
+	qalGetError();
+	qalGenBuffers( 1, &sfx->alBuffer );
+	if( qalGetError() == AL_NO_ERROR )
+	{
+		qalBufferData( sfx->alBuffer, AL_FORMAT_MONO16, pcm, done * sizeof( short ), dma.speed );
+		if( !S_AL_CheckError( sfx->soundName ))
+		{
+			qalDeleteBuffers( 1, &sfx->alBuffer );
+			sfx->alBuffer = 0;
+		}
+	}
+	else
+	{
+		sfx->alBuffer = 0;
+	}
+	Z_Free( pcm );
+	return sfx->alBuffer;
+}
+
+/*
+=================
+S_AL_StopSource
+=================
+*/
+static void S_AL_StopSource( alSrc_t *src )
+{
+	qalSourceStop( src->source );
+	qalSourcei( src->source, AL_BUFFER, 0 );
+	src->owner = SRC_FREE;
+	src->sfx = NULL;
+	src->channel = -1;
+}
+
+/*
+=================
+S_AL_FreeSfx
+
+The sound's data is about to be freed (S_FreeOldestSound)
+=================
+*/
+void S_AL_FreeSfx( sfx_t *sfx )
+{
+	int i;
+
+	if( !al_active || !sfx->alBuffer )
+	{
+		return;
+	}
+	for( i = 0; i < al_numSrcs; i++ )
+	{
+		if( al_srcs[i].owner != SRC_FREE && al_srcs[i].sfx == sfx )
+		{
+			if( al_srcs[i].owner == SRC_CHANNEL )
+			{
+				al_channelSrc[al_srcs[i].channel] = -1;
+			}
+			S_AL_StopSource( &al_srcs[i] );
+		}
+	}
+	qalDeleteBuffers( 1, &sfx->alBuffer );
+	sfx->alBuffer = 0;
+	qalGetError();
+}
+
+/*
+=================
+S_AL_StopAll
+
+Every world sound, at once (S_ClearSoundBuffer)
+=================
+*/
+void S_AL_StopAll( void )
+{
+	int i;
+
+	if( !al_active )
+	{
+		return;
+	}
+	for( i = 0; i < al_numSrcs; i++ )
+	{
+		if( al_srcs[i].owner != SRC_FREE )
+		{
+			S_AL_StopSource( &al_srcs[i] );
+		}
+	}
+	for( i = 0; i < MAX_CHANNELS; i++ )
+	{
+		al_channelSrc[i] = -1;
+	}
+}
+
+/*
+=================
+S_AL_AllocSource
+=================
+*/
+static alSrc_t *S_AL_AllocSource( void )
+{
+	alSrc_t *src;
+	ALint   state;
+	int     i;
+
+	for( i = 0, src = al_srcs; i < al_numSrcs; i++, src++ )
+	{
+		if( src->owner == SRC_FINISHING )
+		{
+			qalGetSourcei( src->source, AL_SOURCE_STATE, &state );
+			if( state != AL_PLAYING )
+			{
+				S_AL_StopSource( src );
+			}
+		}
+		if( src->owner == SRC_FREE )
+		{
+			return src;
+		}
+	}
+	return NULL;
+}
+
+static void S_AL_Place( alSrc_t *src, const vec3_t pos, float gain )
+{
+	qalSource3f( src->source, AL_POSITION, pos[0], pos[1], pos[2] );
+	qalSourcef( src->source, AL_GAIN, gain );
+}
+
+static qboolean S_AL_Play( alSrc_t *src, sfx_t *sfx, qboolean loop, const vec3_t pos, float gain )
+{
+	ALuint buffer = S_AL_SfxBuffer( sfx );
+
+	if( !buffer )
+	{
+		return qfalse;
+	}
+	qalGetError();
+	qalSourcei( src->source, AL_BUFFER, buffer );
+	qalSourcei( src->source, AL_LOOPING, loop ? AL_TRUE : AL_FALSE );
+	S_AL_Place( src, pos, gain );
+	qalSourcePlay( src->source );
+	if( qalGetError() != AL_NO_ERROR )
+	{
+		S_AL_StopSource( src );
+		return qfalse;
+	}
+	src->sfx = sfx;
+	return qtrue;
+}
+
+/*
+=================
+S_AL_ReleaseChannel
+
+The channel ended (it plays out) or its sound is cut (stop)
+=================
+*/
+void S_AL_ReleaseChannel( int channel, qboolean stop )
+{
+	alSrc_t *src;
+
+	if( al_channelSrc[channel] < 0 )
+	{
+		return;
+	}
+	src = &al_srcs[al_channelSrc[channel]];
+	al_channelSrc[channel] = -1;
+	if( stop )
+	{
+		S_AL_StopSource( src );
+	}
+	else
+	{
+		src->owner = SRC_FINISHING;
+		src->channel = -1;
+	}
+}
+
+/*
+=================
+S_AL_StartChannel
+
+Starts the channel's new sound on a source. A sound the channel played
+before plays out on its own source. qfalse when there is no source or the
+sound cannot be made a buffer: the mixer plays it.
+=================
+*/
+qboolean S_AL_StartChannel( int channel, sfx_t *sfx, const vec3_t pos, float gain )
+{
+	alSrc_t *src;
+
+	S_AL_ReleaseChannel( channel, qfalse );
+
+	src = S_AL_AllocSource();
+	if( !src || !S_AL_Play( src, sfx, qfalse, pos, gain ))
+	{
+		return qfalse;
+	}
+	src->owner = SRC_CHANNEL;
+	src->channel = channel;
+	al_channelSrc[channel] = src - al_srcs;
+	return qtrue;
+}
+
+/*
+=================
+S_AL_PlaceChannel
+=================
+*/
+void S_AL_PlaceChannel( int channel, const vec3_t pos, float gain )
+{
+	if( al_channelSrc[channel] >= 0 )
+	{
+		S_AL_Place( &al_srcs[al_channelSrc[channel]], pos, gain );
+	}
+}
+
+/*
+=================
+S_AL_BeginLoops, S_AL_AddLoop, S_AL_EndLoops
+
+The looping sounds are given again every frame, without a name to know
+them by: each one takes the source that played the same sound nearest to
+it last frame, so it keeps playing; the sources not taken stop.
+=================
+*/
+void S_AL_BeginLoops( void )
+{
+	int i;
+
+	for( i = 0; i < al_numSrcs; i++ )
+	{
+		al_srcs[i].matched = qfalse;
+	}
+}
+
+void S_AL_AddLoop( sfx_t *sfx, const vec3_t origin, const vec3_t pos, float gain )
+{
+	alSrc_t *src, *best;
+	float   d, bestDist;
+	int     i;
+
+	best = NULL;
+	bestDist = 0;
+	for( i = 0, src = al_srcs; i < al_numSrcs; i++, src++ )
+	{
+		if( src->owner != SRC_LOOP || src->matched || src->sfx != sfx )
+		{
+			continue;
+		}
+		d = DistanceSquared( src->origin, origin );
+		if( !best || d < bestDist )
+		{
+			best = src;
+			bestDist = d;
+		}
+	}
+
+	if( best )
+	{
+		S_AL_Place( best, pos, gain );
+	}
+	else
+	{
+		best = S_AL_AllocSource();
+		if( !best || !S_AL_Play( best, sfx, qtrue, pos, gain ))
+		{
+			return;
+		}
+		best->owner = SRC_LOOP;
+		best->channel = -1;
+	}
+	VectorCopy( origin, best->origin );
+	best->matched = qtrue;
+}
+
+void S_AL_EndLoops( void )
+{
+	int i;
+
+	for( i = 0; i < al_numSrcs; i++ )
+	{
+		if( al_srcs[i].owner == SRC_LOOP && !al_srcs[i].matched )
+		{
+			S_AL_StopSource( &al_srcs[i] );
+		}
 	}
 }

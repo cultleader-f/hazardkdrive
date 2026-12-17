@@ -27,6 +27,8 @@
  *   - A menu whose entries set r_mode lists the display's resolutions instead
  *     (at its refresh rate, 640x480 and up), with our own mode numbers:
  *     the .urc's carry FAKK2's.
+ *   - A menu whose entries set s_milesdriver lists our drivers instead
+ *     (UI_LNDItems): the .urc's are FAKK2's Miles providers.
  *   - A popup taller than the screen is cut to the screen's height and
  *     scrolls: arrows at its top and bottom, scrolling while the cursor is on
  *     them or beyond, and with the mouse wheel. fakk2's popups never
@@ -175,6 +177,23 @@ bool UIPulldownMenuContainer::Command( const std::string &keyword, const UIArgs 
 				entry.type = ENTRY_NONE;
 			}
 			Pulldown *pulldown = FindPulldown( menu, true );
+			if ( entry.type == ENTRY_COMMAND && ContainsNoCase( entry.data, "s_milesdriver" ) )
+			{
+				// the first one brings our list, the others are dropped
+				if ( !pulldown->driverList )
+				{
+					pulldown->driverList = true;
+					for ( const auto &item : *UI_LNDItems( "s_milesdriver" ) )
+					{
+						Entry driver;
+						driver.type = ENTRY_COMMAND;
+						driver.title = item.second;
+						driver.data = "set s_milesdriver " + item.first;
+						pulldown->entries.push_back( driver );
+					}
+				}
+				return true;
+			}
 			pulldown->entries.push_back( entry );
 			if ( entry.type == ENTRY_COMMAND && ContainsNoCase( entry.data, "r_mode" ) )
 			{

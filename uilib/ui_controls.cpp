@@ -387,8 +387,29 @@ bool UIListBox::Command( const std::string &keyword, const UIArgs &args )
 	return UIWidget::Command( keyword, args );
 }
 
+const std::vector<std::pair<std::string, std::string>> *UI_LNDItems( const std::string &cvar )
+{
+	static const std::vector<std::pair<std::string, std::string>> drivers =
+	{
+		{ "software", "Software" },
+		{ "openal", "OpenAL" },
+	};
+
+	if ( !_stricmp( cvar.c_str(), "s_milesdriver" ) )
+	{
+		return &drivers;
+	}
+	return nullptr;
+}
+
 const std::vector<std::pair<std::string, std::string>> &UIListBox::Items( void )
 {
+	const std::vector<std::pair<std::string, std::string>> *lnditems = UI_LNDItems( m_linkCvar );
+	if ( lnditems )
+	{
+		return *lnditems;
+	}
+
 	// the menus' additem lines for r_mode carry Alice's mode numbers;
 	// engine numbers its modes from the display's own list
 	if ( _stricmp( m_linkCvar.c_str(), "r_mode" ) )
