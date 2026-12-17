@@ -36,8 +36,9 @@
     <OutDir>$(SolutionDir)build\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)build\intermediate\$(ProjectName)\$(Configuration)\</IntDir>
     <TargetName>kdrive</TargetName>
-    <OpenALSoftBin>$(ProjectDir)extern\openal-soft\bin\Win32\</OpenALSoftBin>
-    <OpenALSoftBin Condition="'$(Platform)'=='x64'">$(ProjectDir)extern\openal-soft\bin\Win64\</OpenALSoftBin>
+    <ExternPlatform>windows-x86</ExternPlatform>
+    <ExternPlatform Condition="'$(Platform)'=='x64'">windows-x64</ExternPlatform>
+    <OpenALSoftBin>$(ProjectDir)extern\openal-soft\$(ExternPlatform)\</OpenALSoftBin>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>

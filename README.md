@@ -41,6 +41,7 @@ This repository includes the following third-party libraries:
   - `client/dr_mp3.h` — MP3 audio decoding (used for dialog and sound playback)
   - `client/dr_wav.h` — WAV audio decoding (including MS-ADPCM / IMA-ADPCM and stereo downmixing)
 - [OpenAL Soft](https://openal-soft.org/) 1.25.2 by Chris Robinson and contributors, LGPL 2 or later: headers and the official Windows binaries in `extern/openal-soft/` (see its `README.md`); the build copies `soft_oal.dll` next to `kdrive.exe` as `OpenAL32.dll`, loaded at run time
+- [SDL](https://libsdl.org/) 3.4.22 by Sam Lantinga and contributors, zlib licence: headers and the official Windows binaries in `extern/SDL3/` (see its `README.md`), for the planned SDL3 port; not used by the build yet
 
 ## AI Tools disclaimer:
 AI was shamelessly and repeatedly fed to the green orb to produce this patchwork contraption.<br>
