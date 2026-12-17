@@ -289,7 +289,22 @@ static void FCG_S_AddLoopingSound( const vec3_t origin, const vec3_t velocity, s
 
 static void FCG_S_Respatialize( int entityNum, vec3_t origin, vec3_t axis[3] )
 {
-	S_Respatialize( entityNum, origin, axis, qfalse );
+	vec3_t listenerAxis[3];
+	int    i, j;
+
+	// The cgame negates the view yaw for the sound axis (the originals hand
+	// it to Miles), and the originals read it by columns, which undoes the
+	// negation. Do the same, or left and right swap as the view turns
+	// (ref: 1d6b7e04).
+	for( i = 0; i < 3; i++ )
+	{
+		for( j = 0; j < 3; j++ )
+		{
+			listenerAxis[i][j] = axis[j][i];
+		}
+	}
+
+	S_Respatialize( entityNum, origin, listenerAxis, qfalse );
 }
 
 static sfxHandle_t FCG_S_RegisterSound( const char *sample )
