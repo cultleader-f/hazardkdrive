@@ -45,6 +45,21 @@ qboolean key_overstrikeMode;
 qboolean anykeydown;
 qkey_t   keys[MAX_KEYS];
 
+/*
+   FAKK2's Alt and Ctrl bindings (ref: 6c034b7c): with cl_altbindings set, a
+   key pressed while Alt is held runs its altbind binding instead of its bind
+   one, and likewise cl_ctrlbindings with Ctrl and ctrlbind (Alt first). The
+   game's default.cfg puts the weapon groups on Alt+0..9 and saveweaps on
+   Ctrl+0..9; the advanced options menu has the two checkboxes. A key's down
+   in these tables means it was pressed with the modifier, so its release
+   ends the same command.
+*/
+static qkey_t   altKeys[MAX_KEYS];
+static qkey_t   ctrlKeys[MAX_KEYS];
+static qboolean altHeld, ctrlHeld;
+static cvar_t   *cl_altbindings;
+static cvar_t   *cl_ctrlbindings;
+
 
 typedef struct
 {
@@ -891,6 +906,27 @@ char *Key_KeynumToString( int keynum )
 Key_SetBinding
 ===================
 */
+static void Key_SetTableBinding( qkey_t *table, int keynum, const char *binding )
+{
+	if( keynum < 0 || keynum >= MAX_KEYS )
+	{
+		return;
+	}
+
+	// free old bindings
+	if( table[ keynum ].binding )
+	{
+		Z_Free( table[ keynum ].binding );
+	}
+
+	// allocate memory for new binding
+	table[keynum].binding = CopyString( binding );
+
+	// consider this like modifying an archived cvar, so the
+	// file write will be triggered at the next oportunity
+	cvar_modifiedFlags |= CVAR_ARCHIVE;
+}
+
 void Key_SetBinding( int keynum, const char *binding )
 {
 	if( keynum == -1 )
@@ -1054,6 +1090,14 @@ void Key_WriteBindings( fileHandle_t f )
 			FS_Printf( f, "bind %s \"%s\"\n", Key_KeynumToString( i ), keys[i].binding );
 
 		}
+		if( altKeys[i].binding && altKeys[i].binding[0] )
+		{
+			FS_Printf( f, "altbind %s \"%s\"\n", Key_KeynumToString( i ), altKeys[i].binding );
+		}
+		if( ctrlKeys[i].binding && ctrlKeys[i].binding[0] )
+		{
+			FS_Printf( f, "ctrlbind %s \"%s\"\n", Key_KeynumToString( i ), ctrlKeys[i].binding );
+		}
 
 	}
 }
@@ -1079,6 +1123,84 @@ void Key_Bindlist_f( void )
 
 /*
 ===================
+FAKK2's altbind, ctrlbind and their unbind and list commands (ref: 6c034b7c)
+===================
+*/
+static void Key_TableBind( qkey_t *table, const char *name )
+{
+	int  i, c, b;
+	char cmd[1024];
+
+	c = Cmd_Argc();
+	if( c < 2 )
+	{
+		Com_Printf( "%s <key> [command] : attach a command to a key\n", name );
+		return;
+	}
+	b = Key_StringToKeynum( Cmd_Argv( 1 ));
+	if( b == -1 )
+	{
+		Com_Printf( "\"%s\" isn't a valid key\n", Cmd_Argv( 1 ));
+		return;
+	}
+	if( c == 2 )
+	{
+		if( table[b].binding && table[b].binding[0] )
+			Com_Printf( "\"%s\" = \"%s\"\n", Cmd_Argv( 1 ), table[b].binding );
+		else
+			Com_Printf( "\"%s\" is not bound\n", Cmd_Argv( 1 ));
+		return;
+	}
+	cmd[0] = 0;
+	for( i = 2; i < c; i++ )
+	{
+		Q_strcat( cmd, sizeof( cmd ), Cmd_Argv( i ));
+		if( i != ( c - 1 ))
+			Q_strcat( cmd, sizeof( cmd ), " " );
+	}
+	Key_SetTableBinding( table, b, cmd );
+}
+
+static void Key_TableUnbind( qkey_t *table, const char *name )
+{
+	int b;
+
+	if( Cmd_Argc() != 2 )
+	{
+		Com_Printf( "%s <key> : remove commands from a key\n", name );
+		return;
+	}
+	b = Key_StringToKeynum( Cmd_Argv( 1 ));
+	if( b == -1 )
+	{
+		Com_Printf( "\"%s\" isn't a valid key\n", Cmd_Argv( 1 ));
+		return;
+	}
+	Key_SetTableBinding( table, b, "" );
+}
+
+static void Key_TableList( qkey_t *table )
+{
+	int i;
+
+	for( i = 0; i < 256; i++ )
+	{
+		if( table[i].binding && table[i].binding[0] )
+		{
+			Com_Printf( "%s \"%s\"\n", Key_KeynumToString( i ), table[i].binding );
+		}
+	}
+}
+
+static void Key_AltBind_f( void ) { Key_TableBind( altKeys, "altbind" ); }
+static void Key_CtrlBind_f( void ) { Key_TableBind( ctrlKeys, "ctrlbind" ); }
+static void Key_AltUnbind_f( void ) { Key_TableUnbind( altKeys, "unaltbind" ); }
+static void Key_CtrlUnbind_f( void ) { Key_TableUnbind( ctrlKeys, "unctrlbind" ); }
+static void Key_AltBindlist_f( void ) { Key_TableList( altKeys ); }
+static void Key_CtrlBindlist_f( void ) { Key_TableList( ctrlKeys ); }
+
+/*
+===================
 CL_InitKeyCommands
 ===================
 */
@@ -1087,8 +1209,16 @@ void CL_InitKeyCommands( void )
 	// register our functions
 	Cmd_AddCommand( "bind", Key_Bind_f );
 	Cmd_AddCommand( "unbind", Key_Unbind_f );
-	Cmd_AddCommand( "unbindall", Key_Unbindall_f );
+	Cmd_AddCommand( "unbindall", Key_Unbindall_f ); // leaves altbind and ctrlbind, as FAKK2's
 	Cmd_AddCommand( "bindlist", Key_Bindlist_f );
+	Cmd_AddCommand( "altbind", Key_AltBind_f );
+	Cmd_AddCommand( "unaltbind", Key_AltUnbind_f );
+	Cmd_AddCommand( "altbindlist", Key_AltBindlist_f );
+	Cmd_AddCommand( "ctrlbind", Key_CtrlBind_f );
+	Cmd_AddCommand( "unctrlbind", Key_CtrlUnbind_f );
+	Cmd_AddCommand( "ctrlbindlist", Key_CtrlBindlist_f );
+	cl_altbindings = Cvar_Get( "cl_altbindings", "0", CVAR_ARCHIVE );
+	cl_ctrlbindings = Cvar_Get( "cl_ctrlbindings", "0", CVAR_ARCHIVE );
 }
 
 /*
@@ -1157,7 +1287,19 @@ static void CL_KeyBinding( int key, unsigned time )
 	char *kb;
 	char cmd[1024];
 
-	kb = keys[key].binding;
+	// pressed with Alt or Ctrl: that binding, if the key has one
+	if( altKeys[key].down && altKeys[key].binding && altKeys[key].binding[0] )
+	{
+		kb = altKeys[key].binding;
+	}
+	else if( ctrlKeys[key].down && ctrlKeys[key].binding && ctrlKeys[key].binding[0] )
+	{
+		kb = ctrlKeys[key].binding;
+	}
+	else
+	{
+		kb = keys[key].binding;
+	}
 	if( !kb )
 	{
 		if( key >= 200 )
@@ -1247,6 +1389,28 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 		if( anykeydown < 0 )
 		{
 			anykeydown = 0;
+		}
+	}
+
+	// Alt and Ctrl choose FAKK2's altbind and ctrlbind bindings while their
+	// cvars are set; the key pressed with them remembers it (ref: 6c034b7c)
+	if( key == K_ALT )
+	{
+		altHeld = down && cl_altbindings && cl_altbindings->integer;
+	}
+	else if( key == K_CTRL )
+	{
+		ctrlHeld = down && cl_ctrlbindings && cl_ctrlbindings->integer;
+	}
+	else if( down )
+	{
+		if( altHeld )
+		{
+			altKeys[key].down = qtrue;
+		}
+		if( ctrlHeld )
+		{
+			ctrlKeys[key].down = qtrue;
 		}
 	}
 
@@ -1380,6 +1544,18 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 	//
 	if( !down )
 	{
+		// a key pressed with Alt or Ctrl also ends that binding's command
+		if( altKeys[key].down )
+		{
+			altKeys[key].down = qfalse;
+			CL_AddKeyUpCommands( key, altKeys[key].binding );
+		}
+		if( ctrlKeys[key].down )
+		{
+			ctrlKeys[key].down = qfalse;
+			CL_AddKeyUpCommands( key, ctrlKeys[key].binding );
+		}
+
 		kb = keys[key].binding;
 
 		CL_AddKeyUpCommands( key, kb );
@@ -1469,6 +1645,7 @@ void Key_ClearStates( void )
 	int i;
 
 	anykeydown = qfalse;
+	altHeld = ctrlHeld = qfalse;
 
 	for( i = 0; i < MAX_KEYS; i++ )
 	{
