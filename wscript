@@ -1,41 +1,111 @@
 #! /usr/bin/env python
 # encoding: utf-8
-# a1batross, 2026
+# hazardkdrive with waf: the Linux build (SDL3), with the game SDKs' cgame and fgame.
+# Windows builds with hazardkdrive.sln (MSBuild).
+#
+#   ./waf configure [--sdl3=<SDL3 prefix>]
+#   ./waf build
+#   ./waf install --destdir=<folder>
+#
+# install puts hazardkdrive in <folder>, FAKK2's cgame.so and fgame.so in
+# <folder>/fakk and Alice's in <folder>/base, the layout of the games'
+# folders. Without --sdl3, SDL3 comes from pkg-config.
 
-VERSION = '0.0'
-APPNAME = 'noname'
+from waflib import Logs
+import os
+
+VERSION = '0.1'
+APPNAME = 'kdrive'
 top = '.'
+default_prefix = '/'
+
+# the game SDKs (git submodules); a missing one is skipped
+GAME_SDKS = [
+	'game_sdks/fakk2_sdk/source/source/cgame',
+	'game_sdks/fakk2_sdk/source/source/fgame',
+	'game_sdks/alice_sdk/cgame',
+	'game_sdks/alice_sdk/fgame',
+]
+
+def game_sdks(ctx):
+	return [d for d in GAME_SDKS if os.path.isfile(os.path.join(ctx.path.abspath(), d, 'wscript'))]
 
 def options(opt):
-	opt.load('compiler_c clang_compilation_database')
+	opt.load('compiler_c compiler_cxx subproject clang_compilation_database')
+	opt.add_option('--sdl3', action = 'store', dest = 'SDL3', default = None,
+		help = 'SDL3 install prefix (include/ and lib/), instead of pkg-config')
+	opt.add_option('--disable-game-sdks', action = 'store_true', dest = 'NO_GAME_SDKS', default = False,
+		help = 'build the engine only [default: %(default)s]')
+	opt.add_subproject(game_sdks(opt))
 
 def configure(conf):
-	conf.load('compiler_c clang_compilation_database')
-	conf.env.append_unique('CFLAGS', ['-fsigned-char', '-m32', '-g'])
-	conf.env.append_unique('LINKFLAGS', ['-m32', '-Wl,--no-undefined'])
+	conf.load('fwgslib compiler_c compiler_cxx subproject enforce_pic force_32bit clang_compilation_database')
 
-	if conf.env.cshlib_PATTERN[0:3] == 'lib':
-		conf.env.cshlib_PATTERN = conf.env.cshlib_PATTERN[3:]
+	if conf.env.DEST_OS == 'win32':
+		conf.fatal('Windows builds with hazardkdrive.sln (MSBuild)')
 
-	conf.check(lib='X11')
-	conf.check(lib='Xext')
-	conf.check(lib='Xxf86dga')
-	conf.check(lib='Xxf86vm')
-	conf.check(lib='m')
+	# the engine is 32-bit: the renderer and the game libraries share
+	# structures with it that hold pointers as 32-bit values
+	conf.force_32bit()
+	conf.check_pic(True)
+
+	flags = ['-O2', '-g', '-fno-strict-aliasing']
+	conf.env.append_unique('CFLAGS', flags)
+	conf.env.append_unique('CXXFLAGS', flags + ['-std=gnu++17'])
+
+	# cgame.so, not libcgame.so
+	for pat in ('cshlib_PATTERN', 'cxxshlib_PATTERN'):
+		if conf.env[pat].startswith('lib'):
+			conf.env[pat] = conf.env[pat][3:]
+
+	conf.check_cc(lib = 'm', uselib_store = 'M')
+
+	if conf.options.SDL3:
+		prefix = os.path.abspath(conf.options.SDL3)
+		conf.env.INCLUDES_SDL3 = [os.path.join(prefix, 'include')]
+		conf.env.LIBPATH_SDL3 = [os.path.join(prefix, 'lib')]
+		conf.env.LIB_SDL3 = ['SDL3']
+		conf.check_cc(header_name = 'SDL3/SDL.h', use = 'SDL3 M', msg = 'Checking for SDL3 in ' + prefix)
+	else:
+		conf.check_cfg(package = 'sdl3', args = '--cflags --libs', uselib_store = 'SDL3')
+
+	conf.env.GAME_SDKS = [] if conf.options.NO_GAME_SDKS else game_sdks(conf)
+	for d in GAME_SDKS:
+		if d not in conf.env.GAME_SDKS:
+			Logs.warn('%s: skipped' % d)
+	conf.add_subproject(conf.env.GAME_SDKS)
 
 def build(bld):
-#	botlibobjs = bld.path.ant_glob('botlib/*.c')
-#	bld.stlib(source = botlibobjs, target='bot', includes='botlib', defines='BOTLIB')
+	if bld.is_install and not bld.options.destdir:
+		bld.fatal('Set the install destination directory using --destdir option')
 
-	q3objs = bld.path.ant_glob('client/*.c jpeg-6/*.c qcommon/*.c renderer/*.c server/*.c unix/*.c game/q_math.c game/q_shared.c')
-	bld.program(source = q3objs, target='linuxquake3', includes='qcommon/', use='X11 XEXT XXF86DGA XXF86VM M')
+	# win32/ is the Windows build's; the renderer's win_* files build on
+	# Linux too (their Win32 parts are behind USE_SDL or _WIN32)
+	source = bld.path.ant_glob([
+		'qcommon/*.c',
+		'client/*.c',
+		'server/*.c',
+		'renderer/*.c',
+		'renderer/*.cpp',
+		'uilib/*.cpp',
+		'sdl/*.c',
+		'sys/*.c',
+	])
 
-	cgameobjs = bld.path.ant_glob('cgame/*.c game/q_math.c game/q_shared.c game/bg_misc.c game/bg_pmove.c game/bg_slidemove.c')
-	bld.shlib(source = cgameobjs, target='baseq3/cgamei386', includes='qcommon', use='M')
+	includes = ['qcommon', 'client', 'server', 'renderer', 'extern/openal-soft/include']
+	compat = ['-include', bld.path.find_node('sys/compat_msvc.h').abspath()]
 
-	fgameobjs = bld.path.ant_glob('game/*.c')
-	bld.shlib(source = fgameobjs, target='baseq3/qagamei386', includes='qcommon', use='M')
+	bld.program(target = 'kdrive',
+		features = 'c cxx cxxprogram',
+		source = source,
+		defines = ['USE_SDL'],
+		includes = includes,
+		cflags = compat,
+		cxxflags = compat,
+		# -rdynamic: function names in the crash report's backtrace
+		linkflags = ['-rdynamic', '-Wl,--no-undefined'],
+		rpath = ['$ORIGIN'],	# libSDL3.so next to kdrive
+		use = 'SDL3 M',
+		install_path = '${PREFIX}')
 
-	uiobjs = bld.path.ant_glob('q3_ui/*.c ui/ui_syscalls.c game/bg_misc.c game/q_math.c game/q_shared.c')
-	bld.shlib(source = uiobjs, target='baseq3/uii386', includes='qcommon', use='M')
-
+	bld.add_subproject(bld.env.GAME_SDKS)

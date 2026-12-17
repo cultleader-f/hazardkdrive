@@ -16,7 +16,12 @@ version 2 or later (see COPYING.txt).
 #include <string.h>
 #include "tr_local.h"
 
+#ifdef USE_SDL
+#include <SDL3/SDL_timer.h>
+#define Sleep( ms ) SDL_Delay( ms )
+#else
 __declspec(dllimport) void __stdcall Sleep(unsigned long ms);
+#endif
 
 /* Alice GLS_* combinations (see GL_State) */
 

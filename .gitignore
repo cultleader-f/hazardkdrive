@@ -1,4 +1,5 @@
 *build/
+waf3*/
 Release/
 Debug/
 .vs/

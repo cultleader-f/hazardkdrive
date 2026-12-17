@@ -14,7 +14,7 @@ version 2 or later (see COPYING.txt).
 ** SDL_GL_LoadLibrary and binds the gl functions with SDL_GL_GetProcAddress;
 ** the qwgl pointers stay NULL (sdl_glimp.c does what they did).
 */
-#include <windows.h>
+#include "win_types.h"
 #ifdef USE_SDL
 #include <SDL3/SDL.h>
 static int qglSDLLoaded;   // SDL_GL_LoadLibrary succeeded
@@ -3190,19 +3190,6 @@ void QGL_Shutdown( void )
 }
 
 #ifndef USE_SDL
-static qboolean GlideIsValid( void )
-{
-    HMODULE hGlide;
-
-    if ( ( hGlide = LoadLibrary("Glide3X") ) != 0 )
-    {
-        // FIXME: 3Dfx needs to fix this shit
-        return qtrue;
-    }
-
-    return qfalse;
-}
-
 #    define GPA( a ) GetProcAddress( glw_state.hinstOpenGL, a )
 #endif
 
@@ -3222,11 +3209,6 @@ qboolean QGL_Init( const char *dllname )
 
     ri.Printf( PRINT_ALL, "...initializing QGL\n" );
 
-    if ( strstr( path, _3DFX_DRIVER_NAME ) )
-    {
-        ri.Printf( PRINT_ALL, "...the 3Dfx standalone driver is not supported with SDL\n" );
-        return qfalse;
-    }
     if ( !strcmp( path, "opengl32" ) || !strcmp( path, "opengl32.dll" ) )
     {
         path = NULL;
@@ -3252,15 +3234,6 @@ qboolean QGL_Init( const char *dllname )
     ri.Printf( PRINT_ALL, "...initializing QGL\n" );
 
     // NOTE: this assumes that 'dllname' is lower case (and it should be)!
-    if ( strstr( dllname, _3DFX_DRIVER_NAME ) )
-    {
-        if ( !GlideIsValid() )
-        {
-            ri.Printf( PRINT_ALL, "...WARNING: missing Glide installation, assuming no 3Dfx available\n" );
-            return qfalse;
-        }
-    }
-
     if ( dllname[0] != '!' )
     {
         Com_sprintf( libName, sizeof( libName ), "%s\\%s", systemDir, dllname );

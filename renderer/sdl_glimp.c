@@ -33,15 +33,15 @@ version 2 or later (see COPYING.txt).
  *     Win32 code used the outer frame).
  *   - r_smp is not available: GLimp_SpawnRenderThread fails, and the renderer
  *     then runs on one thread, as with r_smp 0.
- *   - the 3Dfx standalone drivers and the low-desktop-depth warning are gone.
+ *   - the low-desktop-depth warning is gone.
  */
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "tr_local.h"
-#ifdef _WIN32
 #include "../win32/glw_win.h"
+#ifdef _WIN32
 extern uint32_t g_wv[];
 #endif
 

@@ -17,6 +17,7 @@ version 2 or later (see COPYING.txt).
 #endif
 
 #include <stdarg.h>
+#include <stddef.h>
 #include "client.h"
 #include "cg_public.h"
 #include "../qcommon/tiki.h"
@@ -1372,7 +1373,6 @@ qboolean CL_FCGame_Active( void )
 
 void CL_FCGame_Init( void )
 {
-#ifdef _WIN32
 	GetCGameAPI_t getCGameApi = NULL;
 	const char *loadedName = NULL;
 	char dllPath[MAX_OSPATH];
@@ -1383,7 +1383,7 @@ void CL_FCGame_Init( void )
 		CL_FCGame_Shutdown();
 	}
 
-	mod = Sys_LoadGameLibrary( "cgamex86.dll", dllPath, sizeof( dllPath ) );
+	mod = Sys_LoadGameLibrary( CGAME_LIBRARY, dllPath, sizeof( dllPath ) );
 	if ( mod )
 	{
 		getCGameApi = (GetCGameAPI_t)Sys_LoadFunction( mod, "GetCGameAPI" );
@@ -1399,7 +1399,7 @@ void CL_FCGame_Init( void )
 	}
 	if ( !s_fcgameDll || !getCGameApi )
 	{
-		Com_Error( ERR_DROP, "CL_FCGame_Init: failed to find a cgamex86.dll exporting GetCGameAPI" );
+		Com_Error( ERR_DROP, "CL_FCGame_Init: failed to find a " CGAME_LIBRARY " exporting GetCGameAPI" );
 		return;
 	}
 
@@ -1433,9 +1433,6 @@ void CL_FCGame_Init( void )
 	s_fcge->CG_Init( Com_TargetGame() == GAME_ALICE ? (clientGameImport_t *)&s_acgi : &s_fcgi,
 	                 clc.serverMessageSequence, clc.lastExecutedServerCommand );
 	cls.state = CA_PRIMED;
-#else
-	Com_Error( ERR_DROP, "CL_FCGame_Init: native cgamex86.dll loader is Win32-only right now" );
-#endif
 }
 
 void CL_FCGame_Shutdown( void )

@@ -6,7 +6,7 @@ version 2 or later (see COPYING.txt).
 =============================================================================
 */
 
-#include <windows.h>
+#include "win_types.h"
 #include <GL/gl.h>
 #include <string.h>
 #include "tr_public.h"
@@ -80,8 +80,8 @@ void GLW_InitExtensions(void)
             if (!qglLockArraysEXT || !qglUnlockArraysEXT) ri.Error(0, "bad getprocaddress");
         } else ri.Printf(0, "...ignoring GL_EXT_compiled_vertex_array\n");
     } else ri.Printf(0, "...GL_EXT_compiled_vertex_array not found\n");
-    qwglGetDeviceGammaRamp3DFX = NULL; qwglSetDeviceGammaRamp3DFX = NULL;
 #ifndef USE_SDL
+    qwglGetDeviceGammaRamp3DFX = NULL; qwglSetDeviceGammaRamp3DFX = NULL;
     if (strstr(glConfig.extensions_string, "WGL_3DFX_gamma_control")) {
         if (!r_ignorehwgamma->integer && r_ext_gamma_control->integer) {
             qwglGetDeviceGammaRamp3DFX = (BOOL (WINAPI *)(HDC,LPVOID))qwglGetProcAddress("wglGetDeviceGammaRamp3DFX");

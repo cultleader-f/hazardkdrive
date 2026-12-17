@@ -5,6 +5,7 @@
  * run the native .urc UI (uilib, ../uilib/ui_public.h) of the game com_game
  * chose.
  */
+#include <stddef.h>
 #include "client.h"
 #include "cg_public.h"
 #include "../qcommon/tiki.h"

@@ -913,6 +913,7 @@ typedef struct
 } sysEvent_t;
 
 sysEvent_t Sys_GetEvent( void );
+void Sys_QueEvent( int time, sysEventType_t type, int value, int value2, int ptrLength, void *ptr );
 
 void Sys_Init( void );
 
@@ -922,6 +923,18 @@ void *Sys_LoadFunction( void *lib, const char *name );
 void Sys_UnloadDll( void *dllHandle );
 // a game or cgame DLL by file name, under fs_basepath first; path gets the file loaded
 void *Sys_LoadGameLibrary( const char *name, char *path, int pathSize );
+
+// the game libraries' file names: FAKK2's game is GAME_LIBRARY on Windows,
+// Alice's FGAME_LIBRARY; the SDKs' Linux builds both make FGAME_LIBRARY
+#ifdef _WIN32
+#define CGAME_LIBRARY "cgamex86.dll"
+#define FGAME_LIBRARY "fgamex86.dll"
+#define GAME_LIBRARY "gamex86.dll"
+#else
+#define CGAME_LIBRARY "cgame.so"
+#define FGAME_LIBRARY "fgame.so"
+#define GAME_LIBRARY "game.so"
+#endif
 
 void Sys_UnloadGame( void );
 void *Sys_GetGameAPI( void *parms );

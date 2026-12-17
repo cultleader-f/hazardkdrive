@@ -133,7 +133,7 @@ void UILoadGame::Refresh( bool quicksave )
 		save.date = lines.size() > 2 ? lines[2] : "";
 		save.elapsed = lines.size() > 1 ? atoi( lines[1].c_str() ) / 1000 : 0;
 		save.level = lines.size() > 4 && !lines[4].empty() ? lines[4] : save.map;
-		save.time = lines.size() > 5 ? _atoi64( lines[5].c_str() ) : UI_DateSeconds( save.date );
+		save.time = lines.size() > 5 ? strtoll( lines[5].c_str(), nullptr, 10 ) : UI_DateSeconds( save.date );
 		if ( uii.FS_ReadFile( ( folder + "/shot.tga" ).c_str(), nullptr ) > 0 )
 		{
 			save.shot = folder + "/shot.tga";
@@ -565,7 +565,11 @@ std::string UILoadGame::CellText( const Save &save, int column ) const
 		// ctime's form, as FAKK2 shows it, without the line end
 		struct tm t;
 		time_t seconds = (time_t)save.time;
+#ifdef _WIN32
 		if ( save.time <= 0 || localtime_s( &t, &seconds ) != 0 || asctime_s( text, sizeof( text ), &t ) != 0 )
+#else
+		if ( save.time <= 0 || !localtime_r( &seconds, &t ) || !asctime_r( &t, text ) )
+#endif
 		{
 			return "";
 		}

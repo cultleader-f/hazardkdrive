@@ -6,14 +6,16 @@ version 2 or later (see COPYING.txt).
 =============================================================================
 */
 
-#include <windows.h>
+#include "win_types.h"
 #include <GL/gl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include "tr_public.h"
 #include "tr_local.h"
+#ifndef USE_SDL
 #include "../win32/glw_win.h"
+#endif
 
 extern uint32_t g_wv[];
 

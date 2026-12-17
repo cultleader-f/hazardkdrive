@@ -1517,7 +1517,6 @@ qboolean SV_FGame_Active( void )
 
 void SV_FGame_InitProgs( void )
 {
-#ifdef _WIN32
 	GetGameApi_t getGameApi;
 	const char *dllNames[2];
 	const char *loadedName = NULL;
@@ -1532,12 +1531,12 @@ void SV_FGame_InitProgs( void )
 	switch ( Com_TargetGame() )
 	{
 	case GAME_ALICE:
-		dllNames[0] = "fgamex86.dll";
-		dllNames[1] = "gamex86.dll";
+		dllNames[0] = FGAME_LIBRARY;
+		dllNames[1] = GAME_LIBRARY;
 		break;
 	case GAME_FAKK:
-		dllNames[0] = "gamex86.dll";
-		dllNames[1] = "fgamex86.dll";
+		dllNames[0] = GAME_LIBRARY;
+		dllNames[1] = FGAME_LIBRARY;
 		break;
 	}
 
@@ -1551,7 +1550,7 @@ void SV_FGame_InitProgs( void )
 	}
 	if ( !s_fgameDll )
 	{
-		Com_Error( ERR_FATAL, "SV_FGame_InitProgs: failed to load gamex86.dll / fgamex86.dll" );
+		Com_Error( ERR_FATAL, "SV_FGame_InitProgs: failed to load " GAME_LIBRARY " / " FGAME_LIBRARY );
 		return;
 	}
 
@@ -1617,9 +1616,6 @@ void SV_FGame_InitProgs( void )
 		FG_LocateGameData( s_fge->gentities, s_fge->num_entities, s_fge->gentitySize,
 		                   NULL, 0 );
 	}
-#else
-	Com_Error( ERR_FATAL, "SV_FGame_InitProgs: native fgamex86.dll loader is Win32-only right now" );
-#endif
 }
 
 void SV_FGame_ShutdownProgs( void )

@@ -32,9 +32,7 @@ int GLW_LoadOpenGL(const char *driver)
     if (!strstr(lower, "opengl32") && !r_maskMinidriver->integer) {
         glConfig.driverType = 1;
         ri.Printf(0, "...assuming '%s' is a standalone driver\n", driver);
-        if (strstr(lower, "3dfxvgl")) glConfig.driverType = 2;
     } else glConfig.driverType = 0;
-    _putenv("FX_GLIDE_NO_SPLASH=0");
     if (QGL_Init(lower)) {
         fullscreen = r_fullscreen->integer;
         mode = r_mode->integer;
@@ -45,7 +43,6 @@ int GLW_LoadOpenGL(const char *driver)
         if (!glConfig.driverType && (r_colorbits->integer != 32 || fullscreen || r_mode->integer != 0) &&
             GLW_StartDriverAndSetMode(driver, 0, 32, 0)) {
 loaded:
-            if (glConfig.driverType == 2) glConfig.isFullscreen = 1;
             return 1;
         }
     }
@@ -53,22 +50,12 @@ loaded:
     return 0;
 }
 
+/* The driver r_glDriver names, else the system's OpenGL. The original also
+ * tried the 3Dfx standalone driver (3dfxvgl). */
 void GLW_StartOpenGL(void)
 {
-    int wasOpenGL = 0;
     if (GLW_LoadOpenGL(r_glDriver->string)) return;
-    if (!Q_stricmp(r_glDriver->string, "opengl32")) wasOpenGL = 1;
-    else if (!Q_stricmp(r_glDriver->string, "3dfxvgl")) {
-        if (GLW_LoadOpenGL("opengl32")) {
-            ri.Cvar_Set("r_glDriver", "opengl32"); r_glDriver->modified = 0; return;
-        }
-        ri.Error(0, "GLW_StartOpenGL() - could not load OpenGL subsystem\n"); return;
-    }
-    if (GLW_LoadOpenGL("3dfxvgl")) {
-        ri.Cvar_Set("r_glDriver", "3dfxvgl"); r_glDriver->modified = 0; return;
-    }
-    if (!wasOpenGL) {
-        if (!GLW_LoadOpenGL("opengl32")) ri.Error(0, "GLW_StartOpenGL() - could not load OpenGL subsystem\n");
+    if (Q_stricmp(r_glDriver->string, "opengl32") && GLW_LoadOpenGL("opengl32")) {
         ri.Cvar_Set("r_glDriver", "opengl32"); r_glDriver->modified = 0; return;
     }
     ri.Error(0, "GLW_StartOpenGL() - could not load OpenGL subsystem\n");

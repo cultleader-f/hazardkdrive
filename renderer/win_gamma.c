@@ -11,6 +11,7 @@ version 2 or later (see COPYING.txt).
 #include "tr_local.h"
 #include "tr_public.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include "../win32/glw_win.h"
 
@@ -98,3 +99,22 @@ void __cdecl WG_RestoreGamma(void)
     SetDeviceGammaRamp(dc,oldHardwareGamma);
     ReleaseDC(GetDesktopWindow(),dc);
 }
+
+#else
+/* no desktop gamma ramp off Windows (SDL3 has none), so the device
+ * reports no hardware gamma and r_gamma and overbright go into the textures,
+ * as id Tech 3 does without a gamma ramp. */
+int g_bIsBigSuspended = 0;
+int g_ResumeCounter = 0;
+
+void __cdecl WG_CheckHardwareGamma(void) { glConfig.deviceSupportsGamma = 0; }
+void __cdecl GLimp_SetGamma(const unsigned char *red,const unsigned char *green,const unsigned char *blue)
+{
+    (void)red; (void)green; (void)blue;
+}
+void __cdecl GLimp_BigSuspend(void){}
+void __cdecl GLimp_BigResume(void){}
+void __cdecl GLimp_Suspend(void){}
+void __cdecl GLimp_Resume(void){}
+void __cdecl WG_RestoreGamma(void){}
+#endif

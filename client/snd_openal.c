@@ -38,6 +38,13 @@ version 2 or later (see COPYING.txt).
 #include <AL/efx-presets.h>
 
 #define AL_STREAM_RATE       22050      // the rate the sounds are loaded at
+
+// s_alDriver's default: OpenAL Soft's library, or the system's on Linux
+#ifdef _WIN32
+#define ALDRIVER_DEFAULT     "OpenAL32.dll"
+#else
+#define ALDRIVER_DEFAULT     "libopenal.so.1"
+#endif
 #define AL_RING_FRAMES       16384      // dma.buffer, in stereo frames
 #define AL_NUM_BUFFERS       64
 #define AL_MIN_SUBMIT_FRAMES 256        // ~12 ms: smaller paints wait for the next frame
@@ -611,7 +618,7 @@ qboolean S_AL_Init( void )
 	ALCint        attribs[8];
 	int i;
 
-	s_alDriver = Cvar_Get( "s_alDriver", "OpenAL32.dll", CVAR_ARCHIVE | CVAR_LATCH );
+	s_alDriver = Cvar_Get( "s_alDriver", ALDRIVER_DEFAULT, CVAR_ARCHIVE | CVAR_LATCH );
 	s_alDevice = Cvar_Get( "s_alDevice", "", CVAR_ARCHIVE | CVAR_LATCH );
 
 	al_failure[0] = 0;

@@ -2570,7 +2570,7 @@ void CL_InitRef( void )
 	ri.FS_FileIsInPAK = FS_FileIsInPAK;
 	ri.Cvar_Get = Cvar_Get;
 	ri.Cvar_Set = Cvar_Set;
-	ri.CM_EntityString = CM_EntityString;
+	ri.CM_EntityString = (const char *(QDECL *)( void ))CM_EntityString;
 	ri.CM_BoxTrace = CL_RefCMBoxTrace;
 	ri.CL_RefSetPerformanceCounters = CL_RefSetPerformanceCountersStub;
 	ri.GetTraceInterface = CL_RefGetTraceInterfaceStub;
