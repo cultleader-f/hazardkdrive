@@ -68,6 +68,7 @@ void  UI_ClearDrawCache( void );                             // forgets shader, 
 
 int   UI_RegisterShader( const std::string &name );
 int   UI_RegisterSound( const std::string &name );
+void  UI_PlaySound( const std::string &name ); // by name: an alias picks at each play
 
 /* ui_menu.cpp: the menu stack */
 class UIMenu;

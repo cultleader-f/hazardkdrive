@@ -331,7 +331,7 @@ void PlaySound( int which )
 	                        : which == SOUND_REJECT ? s_def.rejectSound : s_def.changeSound;
 	if ( !name.empty() )
 	{
-		uii.Snd_StartLocalSound( UI_RegisterSound( name ) );
+		UI_PlaySound( name );
 	}
 }
 

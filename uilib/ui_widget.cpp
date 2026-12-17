@@ -114,7 +114,7 @@ static const char *const s_ignoredKeywords[] =
 {
 	"borderstyle", "bordercolor", "forcescissor", "stopsound",
 	"stretch", "align", "noparentclip", "noparentadjust",
-	"aliascache", "norescale", "size_changed", "allowactivate", "vidmode", "updatecvar",
+	"norescale", "size_changed", "allowactivate", "vidmode", "updatecvar",
 };
 
 static bool IsIgnoredKeyword( const std::string &keyword )
@@ -331,6 +331,12 @@ bool UIWidget::Command( const std::string &keyword, const UIArgs &args )
 	{
 		m_hoverSound = ArgString( args, 0 );
 	}
+	else if ( !_stricmp( k, "aliascache" ) )
+	{
+		// alias, file, then the alias parameters (ref: 5f0c2a7e)
+		uii.Snd_AliasAdd( ArgString( args, 0 ).c_str(), ArgString( args, 1 ).c_str(),
+		                  ArgsFrom( args, 2 ).c_str() );
+	}
 	else if ( !_stricmp( k, "stuffcommand" ) )
 	{
 		m_stuffCommand = ArgsFrom( args, 0 );
@@ -467,7 +473,7 @@ void UIWidget::SetHovered( bool hovered, bool notify )
 	{
 		if ( !m_hoverSound.empty() )
 		{
-			uii.Snd_StartLocalSound( UI_RegisterSound( m_hoverSound ) );
+			UI_PlaySound( m_hoverSound );
 		}
 		if ( !m_mouseEnterCmd.empty() )
 		{
@@ -502,7 +508,7 @@ void UIWidget::Activate( void )
 	}
 	if ( !m_clickSound.empty() )
 	{
-		uii.Snd_StartLocalSound( UI_RegisterSound( m_clickSound ) );
+		UI_PlaySound( m_clickSound );
 	}
 	if ( !m_stuffCommand.empty() )
 	{

@@ -131,6 +131,11 @@ typedef struct uiimport_s
 	/* sound */
 	int         ( *Snd_RegisterSound )( const char *name );
 	void        ( *Snd_StartLocalSound )( int sfx );
+	/* plays a sound by name: a global alias picks one of its sounds at each
+	   play, any other name is the file */
+	void        ( *Snd_PlayLocalSound )( const char *name );
+	/* a urc's aliascache: adds a global alias */
+	void        ( *Snd_AliasAdd )( const char *alias, const char *path, const char *parameters );
 
 	/* renderer: shaders and 2D */
 	int         ( *Rend_RegisterShaderNoMip )( const char *name );

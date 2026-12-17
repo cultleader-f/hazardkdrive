@@ -147,26 +147,46 @@ static int CL_NUI_Client_GetHealth( void )
 	return cl.snap.ps.stats[0];
 }
 
-/* a name without a path is a global alias, as the cgame's sounds: FAKK2's
-   inventory sounds (snd_inv_select, from global/global0.scr) */
 static int CL_NUI_Snd_RegisterSound( const char *name )
 {
-	const char *resolved;
-
-	if( name && name[0] && !strchr( name, '/' ) && !strchr( name, '\\' ) && !strchr( name, '.' ))
-	{
-		resolved = TIKI_GlobalAlias_FindRandom( name );
-		if( resolved && resolved[0] )
-		{
-			name = resolved;
-		}
-	}
 	return S_RegisterSound( name, qfalse );
 }
 
 static void CL_NUI_Snd_StartLocalSound( int sfx )
 {
 	S_StartLocalSound( sfx, CHAN_LOCAL_SOUND );
+}
+
+/* the menus' sounds resolve through the global aliases at each play, so a
+   numbered set (name1, name2, ...) picks one at random (ref: 5f0c2a7e) */
+static void CL_NUI_Snd_PlayLocalSound( const char *name )
+{
+	const char *resolved;
+
+	if( !name || !name[0] )
+	{
+		return;
+	}
+	resolved = TIKI_GlobalAlias_FindRandom( name );
+	if( resolved && resolved[0] )
+	{
+		name = resolved;
+	}
+	S_StartLocalSound( S_RegisterSound( name, qfalse ), CHAN_LOCAL_SOUND );
+}
+
+/* a urc's aliascache adds a global alias and loads its sound (ref: 5f0c2a7e) */
+static void CL_NUI_Snd_AliasAdd( const char *alias, const char *path, const char *parameters )
+{
+	if( !alias || !alias[0] || !path || !path[0] )
+	{
+		return;
+	}
+	TIKI_GlobalAlias_Add( alias, path, parameters );
+	if( strstr( path, ".wav" ) || strstr( path, ".mp3" ))
+	{
+		S_RegisterSound( path, qfalse );
+	}
 }
 
 /*
@@ -604,6 +624,8 @@ static void CL_NUI_Init( void )
 
 	imp.Snd_RegisterSound = CL_NUI_Snd_RegisterSound;
 	imp.Snd_StartLocalSound = CL_NUI_Snd_StartLocalSound;
+	imp.Snd_PlayLocalSound = CL_NUI_Snd_PlayLocalSound;
+	imp.Snd_AliasAdd = CL_NUI_Snd_AliasAdd;
 
 	imp.Rend_RegisterShaderNoMip = re.RegisterShaderNoMip;
 	imp.Rend_RefreshShaderNoMip = re.RefreshShaderNoMip;

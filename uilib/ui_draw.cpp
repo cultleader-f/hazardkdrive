@@ -298,6 +298,14 @@ int UI_RegisterSound( const std::string &name )
 	return handle;
 }
 
+void UI_PlaySound( const std::string &name )
+{
+	if ( !name.empty() )
+	{
+		uii.Snd_PlayLocalSound( name.c_str() );
+	}
+}
+
 void UI_ClearDrawCache( void )
 {
 	s_shaders.clear();

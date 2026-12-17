@@ -216,7 +216,7 @@ void UIBindList::PlaySound( const std::string &name )
 {
 	if ( !name.empty() )
 	{
-		uii.Snd_StartLocalSound( UI_RegisterSound( name ) );
+		UI_PlaySound( name );
 	}
 }
 
