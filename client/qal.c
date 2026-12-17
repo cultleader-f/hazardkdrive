@@ -45,6 +45,7 @@ LPALDELETESOURCES        qalDeleteSources;
 LPALISSOURCE             qalIsSource;
 LPALSOURCEF              qalSourcef;
 LPALSOURCE3F             qalSource3f;
+LPALSOURCE3I             qalSource3i;
 LPALSOURCEFV             qalSourcefv;
 LPALSOURCEI              qalSourcei;
 LPALGETSOURCEF           qalGetSourcef;
@@ -105,6 +106,7 @@ static const qalProc_t qalProcs[] =
 	QAL_PROC( alIsSource ),
 	QAL_PROC( alSourcef ),
 	QAL_PROC( alSource3f ),
+	QAL_PROC( alSource3i ),
 	QAL_PROC( alSourcefv ),
 	QAL_PROC( alSourcei ),
 	QAL_PROC( alGetSourcef ),

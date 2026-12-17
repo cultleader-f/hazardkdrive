@@ -174,6 +174,7 @@ void S_AL_ReleaseChannel( int channel, qboolean stop );
 void S_AL_BeginLoops( void );
 void S_AL_AddLoop( sfx_t *sfx, const vec3_t origin, const vec3_t pos, float gain );
 void S_AL_EndLoops( void );
+void S_AL_SetReverb( int type, float level );
 
 // ====================================================================
 

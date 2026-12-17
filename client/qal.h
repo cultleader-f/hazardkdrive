@@ -42,6 +42,7 @@ extern LPALDELETESOURCES        qalDeleteSources;
 extern LPALISSOURCE             qalIsSource;
 extern LPALSOURCEF              qalSourcef;
 extern LPALSOURCE3F             qalSource3f;
+extern LPALSOURCE3I             qalSource3i;
 extern LPALSOURCEFV             qalSourcefv;
 extern LPALSOURCEI              qalSourcei;
 extern LPALGETSOURCEF           qalGetSourcef;

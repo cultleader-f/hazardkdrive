@@ -37,6 +37,8 @@ void S_SoundList_f( void );
 void S_Music_f( void );
 
 void S_Update_();
+static void S_ApplyReverb( void );
+static const char *S_ReverbName( int type );
 void S_StopAllSounds( void );
 void S_UpdateBackgroundTrack( void );
 
@@ -108,14 +110,15 @@ cvar_t                *s_doppler;
  * With software both only keep their value; s_info says so. The menus show
  * the driver choices hazardkdrive has (uilib's menu fixes).
  *
- * Future work for the OpenAL output:
- *   - room reverb (s_reverb, its own switch): the game sends a room type
- *     (one of the 26 EAX environments listed in s_reverbNames) and a level
- *     through S_SetReverb whenever the player enters a reverb trigger; 25 of
- *     the shipped levels place them. OpenAL Soft's EFX presets
- *     (EFX_REVERB_PRESET_GENERIC ... _PSYCHOTIC, efx-presets.h) cover the same
- *     26 environments under the same names, so the type maps straight onto a
- *     preset and the level onto the effect slot's gain.
+ *   s_reverb        1 (the default) plays the game's room reverb, with
+ *                   OpenAL only; applies at once. The game sends a room type
+ *                   (one of the 26 EAX environments listed in s_reverbNames)
+ *                   and a level through S_SetReverb whenever the player
+ *                   enters a reverb trigger; 25 of FAKK2's levels place
+ *                   them, Alice's none. OpenAL Soft's EFX presets cover the
+ *                   same 26 environments under the same names
+ *                   (snd_openal.c). fakk2's default was 0, turned on
+ *                   when its sound driver found EAX hardware.
  * EAX/A3D emulator DLLs (ALchemy, DSOAL, A3D-Live!) cannot help the mixer:
  * they translate DirectSound3D calls, and the mixer only ever hands Windows
  * one finished stereo stream.
@@ -133,8 +136,9 @@ static const char *s_reverbNames[] =
 };
 #define NUM_REVERB_TYPES ( sizeof( s_reverbNames ) / sizeof( s_reverbNames[0] ))
 
-// the current room reverb sent by the game; not applied yet (see above).
-// -1 until the first snapshot sets it.
+// the current room reverb sent by the game (see above); -1 until the first
+// snapshot sets it
+cvar_t       *s_reverb;
 static int   s_reverbType = -1;
 static float s_reverbLevel = -1.0f;
 
@@ -170,6 +174,15 @@ void S_SoundInfo_f( void )
 		Com_Printf( "%5d submission_chunk\n", dma.submission_chunk );
 		Com_Printf( "%5d speed\n", dma.speed );
 		Com_Printf( "0x%x dma buffer\n", dma.buffer );
+		if( s_reverbType >= 0 )
+		{
+			Com_Printf( "room: %s at level %.2f%s\n", S_ReverbName( s_reverbType ), s_reverbLevel,
+			            s_reverb->integer ? "" : " (s_reverb 0: no reverb)" );
+		}
+		else
+		{
+			Com_Printf( "room: none sent\n" );
+		}
 		S_AL_Info();
 		if( s_backgroundFile )
 		{
@@ -236,6 +249,7 @@ void S_Init( void )
 	s_testsound = Cvar_Get( "s_testsound", "0", CVAR_CHEAT );
 	s_milesdriver = Cvar_Get( "s_milesdriver", "openal", CVAR_ARCHIVE | CVAR_LATCH );
 	s_speaker_type = Cvar_Get( "s_speaker_type", "0", CVAR_ARCHIVE | CVAR_LATCH );
+	s_reverb = Cvar_Get( "s_reverb", "1", CVAR_ARCHIVE );
 	S_CheckOutputCvars();
 
 	cv = Cvar_Get( "s_initsound", "1", 0 );
@@ -268,6 +282,7 @@ void S_Init( void )
 		s_paintedtime = 0;
 
 		S_StopAllSounds();
+		S_ApplyReverb();	// the room the player is in, after a snd_restart
 
 		S_SoundInfo_f();
 	}
@@ -1606,6 +1621,21 @@ The game's room reverb: an EAX environment index and a level from 0 to 1.
 Only recorded for now; see the note at s_milesdriver.
 =================
 */
+static const char *S_ReverbName( int type )
+{
+	return ( type >= 0 && type < (int)NUM_REVERB_TYPES ) ? s_reverbNames[type] : "unknown";
+}
+
+/* the room's reverb to the output, or none with s_reverb 0 */
+static void S_ApplyReverb( void )
+{
+	if( s_reverb )
+	{
+		s_reverb->modified = qfalse;
+	}
+	S_AL_SetReverb( ( s_reverb && s_reverb->integer ) ? s_reverbType : -1, s_reverbLevel );
+}
+
 void S_SetReverb( int reverb_type, float reverb_level )
 {
 	if( reverb_type == s_reverbType && reverb_level == s_reverbLevel )
@@ -1613,9 +1643,8 @@ void S_SetReverb( int reverb_type, float reverb_level )
 
 	s_reverbType = reverb_type;
 	s_reverbLevel = reverb_level;
-	Com_DPrintf( "reverb: %s at level %.2f (not applied)\n",
-	             ( reverb_type >= 0 && reverb_type < (int)NUM_REVERB_TYPES )
-	             ? s_reverbNames[reverb_type] : "unknown", reverb_level );
+	Com_DPrintf( "reverb: %s at level %.2f\n", S_ReverbName( reverb_type ), reverb_level );
+	S_ApplyReverb();
 }
 
 /*
@@ -1695,7 +1724,10 @@ static void S_ListenerPosition( const vec3_t origin, vec3_t out )
 S_AL_UpdateWorld
 
 With OpenAL sources on (snd_openal.c), gives each new channel its output:
-the listener's own sounds stay in the mix, the others start on a source.
+the menus' sounds stay in the mix, the others start on a source. The
+listener's own sounds play at its position, unattenuated, as the mixer gives
+them: on a source they get the room's reverb, as in fakk2, where every
+game sound was a Miles 3D sample.
 Every frame it places and sets the volume of the sources and of the looping
 sounds.
 
@@ -1709,6 +1741,10 @@ with leftvol 127, snd_vol 255).
 =================
 */
 #define AL_WORLD_GAIN ( 0.494f * 0.5f / 0.707f )
+
+// the listener's own sounds: the mixer gives them their full volume in both
+// ears, OpenAL a sound at the listener about 0.7 in each
+#define AL_LISTENER_GAIN ( 0.494f / 0.707f )
 
 static void S_AL_UpdateWorld( void )
 {
@@ -1750,21 +1786,29 @@ static void S_AL_UpdateWorld( void )
 			continue;
 		}
 
-		if( ch->fixed_origin )
+		if( ch->entnum == listener_number )
 		{
-			VectorCopy( ch->origin, origin );
+			VectorClear( pos );
+			gain = volume / AL_WORLD_GAIN * AL_LISTENER_GAIN * ch->master_vol / 127.0f;
 		}
 		else
 		{
-			VectorCopy( loopSounds[ ch->entnum ].origin, origin );
+			if( ch->fixed_origin )
+			{
+				VectorCopy( ch->origin, origin );
+			}
+			else
+			{
+				VectorCopy( loopSounds[ ch->entnum ].origin, origin );
+			}
+			S_ListenerPosition( origin, pos );
+			gain = volume * ch->master_vol / 127.0f *
+			       S_Attenuation( Distance( origin, listener_origin ), ch->min_dist );
 		}
-		S_ListenerPosition( origin, pos );
-		gain = volume * ch->master_vol / 127.0f *
-		       S_Attenuation( Distance( origin, listener_origin ), ch->min_dist );
 
 		if( ch->output == CH_OUTPUT_UNDECIDED )
 		{
-			if( ch->entnum == listener_number ||
+			if( ch->entchannel == CHAN_MENU ||
 			    !S_AL_StartChannel( i, ch->thesfx, pos, gain ))
 			{
 				S_AL_ReleaseChannel( i, qfalse );
@@ -1817,6 +1861,11 @@ void S_Update( void )
 	int i;
 	int total;
 	channel_t *ch;
+
+	if( s_reverb && s_reverb->modified )
+	{
+		S_ApplyReverb();
+	}
 
 	if( !s_soundStarted || s_soundMuted )
 	{

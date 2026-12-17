@@ -10,10 +10,11 @@ Built on the foundations laid out by the [realice](https://github.com/FWGS/reali
 engine todo:
 - [x] support FAKK2 BSP version 12 maps
 - [x] support Alice BSP version 42 maps
-- [x] (huge) add tiki model support (`qcommon/tiki.c`: `.tik`, `.skb`, `.ska`, `.tan`, anims, tags, aliases)
-- [x] (tedious) direct native DLL ABI (`GetGameAPI` / `GetCGameAPI`: `server/sv_game_api.c`, `client/cl_cgame_api.c`)
-- [x] (huge) integrate fakk2-sdk DLLs (`fgamex86.dll` + `cgamex86.dll` running live with cutscenes, doors/triggers, `gamemap` transitions, MP3/ADPCM audio)
+- [x] add tiki model support (`qcommon/tiki.c`: `.tik`, `.skb`, `.ska`, `.tan`, anims, tags, aliases)
+- [x] direct native DLL ABI (`GetGameAPI` / `GetCGameAPI`: `server/sv_game_api.c`, `client/cl_cgame_api.c`)
+- [x] integrate fakk2-sdk DLLs (`fgamex86.dll` + `cgamex86.dll` running live with cutscenes, doors/triggers, `gamemap` transitions, MP3/ADPCM audio)
 - [x] drop the Q3A harness: Q3A game/cgame/UI, the VM, Q3A assets
+- [x] OpenAL Soft sound: 3D world sounds, HRTF for headphones, speaker layouts, FAKK2's room reverb (software mixer as fallback)
 - [ ] get rid of legacy unix/win32/macos code, port to SDL3
 
 renderer todo:

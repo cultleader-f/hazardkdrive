@@ -25,15 +25,17 @@ version 2 or later (see COPYING.txt).
 //
 // World sounds (s_alSources 1, the default) are not mixed: each one plays
 // on an OpenAL source of its own, placed around the listener, so OpenAL
-// can render it in 3D (HRTF on headphones). snd_dma.c keeps the channels
-// as before and decides which go here (S_AL_UpdateWorld): the sounds of the
-// listener's own entity, the menus, the music and the movies stay in the
-// mix. The volume is computed as the mixer does (distance falloff, the
+// can render it in 3D (HRTF on headphones) and give it the room's reverb.
+// snd_dma.c keeps the channels as before and decides which go here
+// (S_AL_UpdateWorld): the menus' sounds, the music and the movies stay in
+// the mix. The volume is computed as the mixer does (distance falloff, the
 // sound's volume, s_volume, the fade); OpenAL only places it, so its own
 // distance model is off.
 
 #include "snd_local.h"
 #include "qal.h"
+#include <AL/efx.h>
+#include <AL/efx-presets.h>
 
 #define AL_STREAM_RATE       22050      // the rate the sounds are loaded at
 #define AL_RING_FRAMES       16384      // dma.buffer, in stereo frames
@@ -99,6 +101,65 @@ cvar_t *s_alSources;
 
 extern sfx_t s_knownSfx[];
 extern int   s_numSfx;
+
+// ---------------------------------------------------------------------------
+// room reverb (EFX)
+//
+// fakk2 gave the game's room reverb (S_SetReverb: one of the 26 EAX
+// environments and a level) to the Miles EAX provider, which put it on
+// every 3D sound: all the game's sounds, the player's own too; only the
+// streamed music and dialog were not. Here one reverb effect, loaded with
+// OpenAL Soft's preset of the same environment, sits in one effect slot,
+// and every world source sends to it. The level is the slot's gain.
+
+static LPALGENEFFECTS                 qalGenEffects;
+static LPALDELETEEFFECTS              qalDeleteEffects;
+static LPALEFFECTI                    qalEffecti;
+static LPALEFFECTF                    qalEffectf;
+static LPALEFFECTFV                   qalEffectfv;
+static LPALGENAUXILIARYEFFECTSLOTS    qalGenAuxiliaryEffectSlots;
+static LPALDELETEAUXILIARYEFFECTSLOTS qalDeleteAuxiliaryEffectSlots;
+static LPALAUXILIARYEFFECTSLOTI       qalAuxiliaryEffectSloti;
+static LPALAUXILIARYEFFECTSLOTF       qalAuxiliaryEffectSlotf;
+
+static qboolean al_efx;                 // the device has EFX and the effect and slot exist
+static qboolean al_eaxReverb;           // the effect is AL_EFFECT_EAXREVERB, else AL_EFFECT_REVERB
+static ALuint   al_reverbEffect;
+static ALuint   al_reverbSlot;
+static int      al_reverbType = -1;     // what the slot holds; -1 nothing
+static float    al_reverbLevel;
+
+// in the order of the game's eax_mode_t (snd_dma.c's s_reverbNames)
+static const EFXEAXREVERBPROPERTIES al_reverbPresets[] =
+{
+	EFX_REVERB_PRESET_GENERIC,
+	EFX_REVERB_PRESET_PADDEDCELL,
+	EFX_REVERB_PRESET_ROOM,
+	EFX_REVERB_PRESET_BATHROOM,
+	EFX_REVERB_PRESET_LIVINGROOM,
+	EFX_REVERB_PRESET_STONEROOM,
+	EFX_REVERB_PRESET_AUDITORIUM,
+	EFX_REVERB_PRESET_CONCERTHALL,
+	EFX_REVERB_PRESET_CAVE,
+	EFX_REVERB_PRESET_ARENA,
+	EFX_REVERB_PRESET_HANGAR,
+	EFX_REVERB_PRESET_CARPETEDHALLWAY,
+	EFX_REVERB_PRESET_HALLWAY,
+	EFX_REVERB_PRESET_STONECORRIDOR,
+	EFX_REVERB_PRESET_ALLEY,
+	EFX_REVERB_PRESET_FOREST,
+	EFX_REVERB_PRESET_CITY,
+	EFX_REVERB_PRESET_MOUNTAINS,
+	EFX_REVERB_PRESET_QUARRY,
+	EFX_REVERB_PRESET_PLAIN,
+	EFX_REVERB_PRESET_PARKINGLOT,
+	EFX_REVERB_PRESET_SEWERPIPE,
+	EFX_REVERB_PRESET_UNDERWATER,
+	EFX_REVERB_PRESET_DRUGGED,
+	EFX_REVERB_PRESET_DIZZY,
+	EFX_REVERB_PRESET_PSYCHOTIC,
+};
+#define NUM_REVERB_PRESETS ( sizeof( al_reverbPresets ) / sizeof( al_reverbPresets[0] ))
 
 /*
 =================
@@ -167,6 +228,182 @@ static void S_AL_ListDevices( const char *current )
 
 /*
 =================
+S_AL_InitEFX
+
+The reverb effect and its slot; without EFX there is no reverb
+=================
+*/
+static void S_AL_InitEFX( void )
+{
+	al_efx = qfalse;
+	al_reverbType = -1;
+	if( !qalcIsExtensionPresent( al_device, ALC_EXT_EFX_NAME ))
+	{
+		Com_Printf( "OpenAL: no EFX, no reverb\n" );
+		return;
+	}
+
+	qalGenEffects = (LPALGENEFFECTS)qalGetProcAddress( "alGenEffects" );
+	qalDeleteEffects = (LPALDELETEEFFECTS)qalGetProcAddress( "alDeleteEffects" );
+	qalEffecti = (LPALEFFECTI)qalGetProcAddress( "alEffecti" );
+	qalEffectf = (LPALEFFECTF)qalGetProcAddress( "alEffectf" );
+	qalEffectfv = (LPALEFFECTFV)qalGetProcAddress( "alEffectfv" );
+	qalGenAuxiliaryEffectSlots = (LPALGENAUXILIARYEFFECTSLOTS)qalGetProcAddress( "alGenAuxiliaryEffectSlots" );
+	qalDeleteAuxiliaryEffectSlots = (LPALDELETEAUXILIARYEFFECTSLOTS)qalGetProcAddress( "alDeleteAuxiliaryEffectSlots" );
+	qalAuxiliaryEffectSloti = (LPALAUXILIARYEFFECTSLOTI)qalGetProcAddress( "alAuxiliaryEffectSloti" );
+	qalAuxiliaryEffectSlotf = (LPALAUXILIARYEFFECTSLOTF)qalGetProcAddress( "alAuxiliaryEffectSlotf" );
+	if( !qalGenEffects || !qalDeleteEffects || !qalEffecti || !qalEffectf || !qalEffectfv ||
+	    !qalGenAuxiliaryEffectSlots || !qalDeleteAuxiliaryEffectSlots ||
+	    !qalAuxiliaryEffectSloti || !qalAuxiliaryEffectSlotf )
+	{
+		Com_Printf( "OpenAL: EFX functions missing, no reverb\n" );
+		return;
+	}
+
+	qalGetError();
+	qalGenEffects( 1, &al_reverbEffect );
+	if( qalGetError() != AL_NO_ERROR )
+	{
+		Com_Printf( "OpenAL: no effect for the reverb\n" );
+		return;
+	}
+	// EAX reverb has all the presets' parameters; plain reverb most of them
+	qalEffecti( al_reverbEffect, AL_EFFECT_TYPE, AL_EFFECT_EAXREVERB );
+	al_eaxReverb = ( qalGetError() == AL_NO_ERROR );
+	if( !al_eaxReverb )
+	{
+		qalEffecti( al_reverbEffect, AL_EFFECT_TYPE, AL_EFFECT_REVERB );
+	}
+
+	qalGenAuxiliaryEffectSlots( 1, &al_reverbSlot );
+	if( qalGetError() != AL_NO_ERROR )
+	{
+		Com_Printf( "OpenAL: no effect slot for the reverb\n" );
+		qalDeleteEffects( 1, &al_reverbEffect );
+		al_reverbEffect = 0;
+		return;
+	}
+	al_efx = qtrue;
+	Com_Printf( "OpenAL: EFX reverb (%s)\n", al_eaxReverb ? "EAX reverb" : "standard reverb" );
+}
+
+static void S_AL_ShutdownEFX( void )
+{
+	if( !al_efx )
+	{
+		return;
+	}
+	qalAuxiliaryEffectSloti( al_reverbSlot, AL_EFFECTSLOT_EFFECT, AL_EFFECT_NULL );
+	qalDeleteAuxiliaryEffectSlots( 1, &al_reverbSlot );
+	qalDeleteEffects( 1, &al_reverbEffect );
+	al_reverbSlot = al_reverbEffect = 0;
+	al_efx = qfalse;
+	al_reverbType = -1;
+	qalGetError();
+}
+
+/*
+=================
+S_AL_LoadReverbPreset
+=================
+*/
+static void S_AL_LoadReverbPreset( const EFXEAXREVERBPROPERTIES *r )
+{
+	ALuint e = al_reverbEffect;
+
+	if( al_eaxReverb )
+	{
+		qalEffectf( e, AL_EAXREVERB_DENSITY, r->flDensity );
+		qalEffectf( e, AL_EAXREVERB_DIFFUSION, r->flDiffusion );
+		qalEffectf( e, AL_EAXREVERB_GAIN, r->flGain );
+		qalEffectf( e, AL_EAXREVERB_GAINHF, r->flGainHF );
+		qalEffectf( e, AL_EAXREVERB_GAINLF, r->flGainLF );
+		qalEffectf( e, AL_EAXREVERB_DECAY_TIME, r->flDecayTime );
+		qalEffectf( e, AL_EAXREVERB_DECAY_HFRATIO, r->flDecayHFRatio );
+		qalEffectf( e, AL_EAXREVERB_DECAY_LFRATIO, r->flDecayLFRatio );
+		qalEffectf( e, AL_EAXREVERB_REFLECTIONS_GAIN, r->flReflectionsGain );
+		qalEffectf( e, AL_EAXREVERB_REFLECTIONS_DELAY, r->flReflectionsDelay );
+		qalEffectfv( e, AL_EAXREVERB_REFLECTIONS_PAN, r->flReflectionsPan );
+		qalEffectf( e, AL_EAXREVERB_LATE_REVERB_GAIN, r->flLateReverbGain );
+		qalEffectf( e, AL_EAXREVERB_LATE_REVERB_DELAY, r->flLateReverbDelay );
+		qalEffectfv( e, AL_EAXREVERB_LATE_REVERB_PAN, r->flLateReverbPan );
+		qalEffectf( e, AL_EAXREVERB_ECHO_TIME, r->flEchoTime );
+		qalEffectf( e, AL_EAXREVERB_ECHO_DEPTH, r->flEchoDepth );
+		qalEffectf( e, AL_EAXREVERB_MODULATION_TIME, r->flModulationTime );
+		qalEffectf( e, AL_EAXREVERB_MODULATION_DEPTH, r->flModulationDepth );
+		qalEffectf( e, AL_EAXREVERB_AIR_ABSORPTION_GAINHF, r->flAirAbsorptionGainHF );
+		qalEffectf( e, AL_EAXREVERB_HFREFERENCE, r->flHFReference );
+		qalEffectf( e, AL_EAXREVERB_LFREFERENCE, r->flLFReference );
+		qalEffectf( e, AL_EAXREVERB_ROOM_ROLLOFF_FACTOR, r->flRoomRolloffFactor );
+		qalEffecti( e, AL_EAXREVERB_DECAY_HFLIMIT, r->iDecayHFLimit );
+	}
+	else
+	{
+		qalEffectf( e, AL_REVERB_DENSITY, r->flDensity );
+		qalEffectf( e, AL_REVERB_DIFFUSION, r->flDiffusion );
+		qalEffectf( e, AL_REVERB_GAIN, r->flGain );
+		qalEffectf( e, AL_REVERB_GAINHF, r->flGainHF );
+		qalEffectf( e, AL_REVERB_DECAY_TIME, r->flDecayTime );
+		qalEffectf( e, AL_REVERB_DECAY_HFRATIO, r->flDecayHFRatio );
+		qalEffectf( e, AL_REVERB_REFLECTIONS_GAIN, r->flReflectionsGain );
+		qalEffectf( e, AL_REVERB_REFLECTIONS_DELAY, r->flReflectionsDelay );
+		qalEffectf( e, AL_REVERB_LATE_REVERB_GAIN, r->flLateReverbGain );
+		qalEffectf( e, AL_REVERB_LATE_REVERB_DELAY, r->flLateReverbDelay );
+		qalEffectf( e, AL_REVERB_AIR_ABSORPTION_GAINHF, r->flAirAbsorptionGainHF );
+		qalEffectf( e, AL_REVERB_ROOM_ROLLOFF_FACTOR, r->flRoomRolloffFactor );
+		qalEffecti( e, AL_REVERB_DECAY_HFLIMIT, r->iDecayHFLimit );
+	}
+}
+
+/*
+=================
+S_AL_SetReverb
+
+The room's reverb: an environment (s_reverbNames' order) and a level from 0
+to 1; type -1 is none (no room yet, or s_reverb 0)
+=================
+*/
+void S_AL_SetReverb( int type, float level )
+{
+	if( !al_efx )
+	{
+		return;
+	}
+	if( type < 0 || type >= (int)NUM_REVERB_PRESETS || level <= 0.0f )
+	{
+		type = -1;
+	}
+	if( level > 1.0f )
+	{
+		level = 1.0f;
+	}
+	if( type == al_reverbType && ( type < 0 || level == al_reverbLevel ))
+	{
+		return;
+	}
+
+	qalGetError();
+	if( type < 0 )
+	{
+		qalAuxiliaryEffectSloti( al_reverbSlot, AL_EFFECTSLOT_EFFECT, AL_EFFECT_NULL );
+	}
+	else
+	{
+		if( type != al_reverbType )
+		{
+			S_AL_LoadReverbPreset( &al_reverbPresets[type] );
+			// the slot takes a copy of the effect when it is set
+			qalAuxiliaryEffectSloti( al_reverbSlot, AL_EFFECTSLOT_EFFECT, al_reverbEffect );
+		}
+		qalAuxiliaryEffectSlotf( al_reverbSlot, AL_EFFECTSLOT_GAIN, level );
+	}
+	S_AL_CheckError( "setting the reverb" );
+	al_reverbType = type;
+	al_reverbLevel = level;
+}
+
+/*
+=================
 S_AL_CreateSources
 
 As many as the device gives, up to AL_MAX_SOURCES
@@ -193,6 +430,10 @@ static void S_AL_CreateSources( void )
 			break;
 		}
 		qalSourcei( al_srcs[al_numSrcs].source, AL_SOURCE_RELATIVE, AL_TRUE );
+		if( al_efx )
+		{
+			qalSource3i( al_srcs[al_numSrcs].source, AL_AUXILIARY_SEND_FILTER, al_reverbSlot, 0, AL_FILTER_NULL );
+		}
 	}
 	for( i = 0; i < MAX_CHANNELS; i++ )
 	{
@@ -247,6 +488,7 @@ void S_AL_Shutdown( void )
 	if( al_context )
 	{
 		S_AL_DeleteSources();
+		S_AL_ShutdownEFX();
 		if( al_source )
 		{
 			qalSourceStop( al_source );
@@ -453,6 +695,7 @@ qboolean S_AL_Init( void )
 	dma.submission_chunk = 1;
 	dma.buffer = (byte *)al_ring;
 
+	S_AL_InitEFX();
 	S_AL_CreateSources();
 
 	al_active = qtrue;
@@ -505,6 +748,18 @@ void S_AL_Info( void )
 		value = 0;
 		qalcGetIntegerv( al_device, ALC_HRTF_STATUS_SOFT, 1, &value );
 		Com_Printf( "HRTF: %s\n", S_AL_HrtfStatusName( value ));
+	}
+	if( !al_efx )
+	{
+		Com_Printf( "reverb: not available (no EFX)\n" );
+	}
+	else if( al_reverbType < 0 )
+	{
+		Com_Printf( "reverb: off\n" );
+	}
+	else
+	{
+		Com_Printf( "reverb: on, level %.2f\n", al_reverbLevel );
 	}
 	Com_Printf( "queued: %i frames in %i buffers\n", al_queuedEnd - al_playedFrames, al_queueCount );
 	if( S_AL_SourcesOn())
