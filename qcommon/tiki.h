@@ -4,7 +4,7 @@
 /*
  * qcommon/tiki.h -- Shared Engine TIKI & Alias subsystem for hazardkdrive.
  * Serves renderer/ (refimport_t + TIKI_GetSkel/TIKI_GetAnim),
- * server/sv_game_api.c (fgame_import_t), and client/cl_cgame_api.c (fcgame_import_t).
+ * server/sv_game_api.c (game_import_t), and client/cl_cgame_api.c (clientGameImport_t).
  */
 
 #include "q_shared.h"

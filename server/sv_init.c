@@ -508,7 +508,7 @@ void SV_SpawnServer( char *server, qboolean killBots )
 				else
 				{
 					client_t *client;
-					fgame_gentity_t *ent;
+					gentity_t *ent;
 
 					client = &svs.clients[i];
 					client->state = CS_ACTIVE;

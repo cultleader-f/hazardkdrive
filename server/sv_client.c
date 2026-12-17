@@ -260,7 +260,7 @@ void SV_DirectConnect( netadr_t from )
 	int      i;
 	client_t *cl, *newcl;
 	client_t temp;
-	fgame_gentity_t *ent;
+	gentity_t *ent;
 	int      clientNum;
 	int      version;
 	int      qport;
@@ -677,7 +677,7 @@ SV_ClientEnterWorld
 void SV_ClientEnterWorld( client_t *client, usercmd_t *cmd )
 {
 	int clientNum;
-	fgame_gentity_t *ent;
+	gentity_t *ent;
 
 	Com_DPrintf( "Going from CS_PRIMED to CS_ACTIVE for %s\n", client->name );
 	client->state = CS_ACTIVE;

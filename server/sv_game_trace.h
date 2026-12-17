@@ -7,7 +7,7 @@ version 2 or later (see COPYING.txt).
 */
 
 /*
- * sv_fgame_trace.h — Record/Replay Differential Testing Harness for fgamex86.dll
+ * sv_game_trace.h — Record/Replay Differential Testing Harness for fgamex86.dll
  *
  * Included directly by sv_game_api.c so no build-project file changes are required.
  *
@@ -25,8 +25,8 @@ version 2 or later (see COPYING.txt).
  *      Writes: base/fgame_traces/gvillage_intro_diff.txt
  */
 
-#ifndef __SV_FGAME_TRACE_H__
-#define __SV_FGAME_TRACE_H__
+#ifndef __SV_GAME_TRACE_H__
+#define __SV_GAME_TRACE_H__
 
 #define FGT_MAGIC_V1        0x31544746u /* 'FGT1' */
 #define FGT_MAGIC_V2        0x32544746u /* 'FGT2' */
@@ -188,8 +188,8 @@ static void FGT_WriteBytes( const void *data, int len )
 
 static void FGT_CaptureGolden( fgt_frame_golden_t *out )
 {
-	fgame_playerState_t *ps = FG_ClientPS( 0 );
-	fgame_gentity_t     *pEnt = SV_FGame_GentityNum( 0 );
+	fakk_playerState_t *ps = FG_ClientPS( 0 );
+	gentity_t     *pEnt = SV_FGame_GentityNum( 0 );
 	int                  i, limit, inuseCount = 0;
 
 	Com_Memset( out, 0, sizeof( *out ) );
@@ -218,7 +218,7 @@ static void FGT_CaptureGolden( fgt_frame_golden_t *out )
 		if ( limit > MAX_GENTITIES ) limit = MAX_GENTITIES;
 		for ( i = 0; i < limit; i++ )
 		{
-			fgame_gentity_t *e = SV_FGame_GentityNum( i );
+			gentity_t *e = SV_FGame_GentityNum( i );
 			if ( e && FG_EntTail( e )->inuse ) inuseCount++;
 		}
 	}
@@ -269,8 +269,8 @@ static int FGT_CaptureEntities( fgt_ent_snap_t *outEnts, int maxEnts )
 
 	for ( i = 1; i < limit && count < maxEnts; i++ )
 	{
-		fgame_gentity_t      *e = SV_FGame_GentityNum( i );
-		fgame_gentity_tail_t *t;
+		gentity_t      *e = SV_FGame_GentityNum( i );
+		gentity_tail_t *t;
 		const char           *mname;
 		fgt_ent_snap_t       *dst;
 		int                   solidVal;
@@ -397,13 +397,13 @@ static void FGT_RecordConnect( int clientNum, qboolean firstTime )
 	FGT_WriteBytes( &ft, sizeof( int ) );
 }
 
-static void FGT_RecordBegin( int clientNum, const fgame_usercmd_t *fcmd )
+static void FGT_RecordBegin( int clientNum, const fakk_usercmd_t *fcmd )
 {
 	byte tag = (byte)FGT_REC_BEGIN;
 	if ( !s_fgt.recording || !fcmd ) return;
 	FGT_WriteBytes( &tag, 1 );
 	FGT_WriteBytes( &clientNum, sizeof( int ) );
-	FGT_WriteBytes( fcmd, sizeof( fgame_usercmd_t ) );
+	FGT_WriteBytes( fcmd, sizeof( fakk_usercmd_t ) );
 }
 
 static void FGT_RecordUserinfo( int clientNum, const char *userinfo )
@@ -451,13 +451,13 @@ static void FGT_RecordClientCommand( int clientNum )
 	FGT_WriteBytes( line, sizeof( line ) );
 }
 
-static void FGT_RecordClientThink( int clientNum, const fgame_usercmd_t *fcmd )
+static void FGT_RecordClientThink( int clientNum, const fakk_usercmd_t *fcmd )
 {
 	byte tag = (byte)FGT_REC_CLIENTTHINK;
 	if ( !s_fgt.recording || !fcmd ) return;
 	FGT_WriteBytes( &tag, 1 );
 	FGT_WriteBytes( &clientNum, sizeof( int ) );
-	FGT_WriteBytes( fcmd, sizeof( fgame_usercmd_t ) );
+	FGT_WriteBytes( fcmd, sizeof( fakk_usercmd_t ) );
 }
 
 static void FGT_RecordRunFrame( int levelTime, int frameTime )
@@ -721,8 +721,8 @@ static void SV_FGame_Replay_f( void )
 		else if ( tag == FGT_REC_BEGIN )
 		{
 			int             clientNum = 0;
-			fgame_usercmd_t fcmd;
-			fgame_gentity_t *ent;
+			fakk_usercmd_t fcmd;
+			gentity_t *ent;
 			if ( !FGT_ReadBytes( data, len, &pos, &clientNum, sizeof( int ) ) ||
 			     !FGT_ReadBytes( data, len, &pos, &fcmd, sizeof( fcmd ) ) ) break;
 			ent = SV_FGame_GentityNum( clientNum );
@@ -735,7 +735,7 @@ static void SV_FGame_Replay_f( void )
 		{
 			int              clientNum = 0;
 			char             ui[1024];
-			fgame_gentity_t *ent;
+			gentity_t *ent;
 			if ( !FGT_ReadBytes( data, len, &pos, &clientNum, sizeof( int ) ) ||
 			     !FGT_ReadBytes( data, len, &pos, ui, sizeof( ui ) ) ) break;
 			ent = SV_FGame_GentityNum( clientNum );
@@ -751,7 +751,7 @@ static void SV_FGame_Replay_f( void )
 			Cmd_TokenizeString( line );
 			if ( s_fge->ConsoleCommand && !s_fge->ConsoleCommand() )
 			{
-				fgame_gentity_t *ent = SV_FGame_GentityNum( 0 );
+				gentity_t *ent = SV_FGame_GentityNum( 0 );
 				if ( s_fge->ClientCommand && ent ) s_fge->ClientCommand( ent );
 			}
 		}
@@ -759,7 +759,7 @@ static void SV_FGame_Replay_f( void )
 		{
 			int              clientNum = 0;
 			char             line[256];
-			fgame_gentity_t *ent;
+			gentity_t *ent;
 			if ( !FGT_ReadBytes( data, len, &pos, &clientNum, sizeof( int ) ) ||
 			     !FGT_ReadBytes( data, len, &pos, line, sizeof( line ) ) ) break;
 			ent = SV_FGame_GentityNum( clientNum );
@@ -772,8 +772,8 @@ static void SV_FGame_Replay_f( void )
 		else if ( tag == FGT_REC_CLIENTTHINK )
 		{
 			int              clientNum = 0;
-			fgame_usercmd_t  fcmd;
-			fgame_gentity_t *ent;
+			fakk_usercmd_t  fcmd;
+			gentity_t *ent;
 			if ( !FGT_ReadBytes( data, len, &pos, &clientNum, sizeof( int ) ) ||
 			     !FGT_ReadBytes( data, len, &pos, &fcmd, sizeof( fcmd ) ) ) break;
 			ent = SV_FGame_GentityNum( clientNum );
@@ -1160,4 +1160,4 @@ static void SV_FGame_Replay_f( void )
 	            dSound, dWidget, dCS, dEnts, diffPath );
 }
 
-#endif /* __SV_FGAME_TRACE_H__ */
+#endif /* __SV_GAME_TRACE_H__ */

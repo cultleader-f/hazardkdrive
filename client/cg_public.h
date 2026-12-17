@@ -6,8 +6,8 @@ version 2 or later (see COPYING.txt).
 =============================================================================
 */
 
-#ifndef __CL_CGAME_FAKK_PUBLIC_H__
-#define __CL_CGAME_FAKK_PUBLIC_H__
+#ifndef __CG_PUBLIC_H__
+#define __CG_PUBLIC_H__
 
 /*
  * Standalone FAKK2 CGame API (CGAME_IMPORT_API_VERSION = 3) definitions.
@@ -30,7 +30,7 @@ typedef struct
 	int  stringOffsets[FCGAME_MAX_CONFIGSTRINGS];
 	char stringData[FCGAME_MAX_GAMESTATE_CHARS];
 	int  dataCount;
-} fcgame_gameState_t;
+} fakk_gameState_t;
 
 /* Alice gameState_t (0x5344 bytes): 1328 configstrings + 16000 chars + dataCount */
 typedef struct
@@ -68,7 +68,7 @@ typedef struct
 	qboolean             isFullscreen;
 	qboolean             stereoEnabled;
 	qboolean             smpActive;
-} fcgame_glconfig_t;
+} fakk_glconfig_t;
 
 /* FAKK2 refEntity_t (cgame/tr_types.h): differs from Alice's renderer refEntity_t
  * (no unknown08 at +0x08, and flat bone_tag[5] / bone_quat[5] arrays). */
@@ -138,7 +138,7 @@ typedef struct
 
 	float              radius;
 	float              rotation;
-} fcgame_refEntity_t;
+} fakk_refEntity_t;
 
 typedef struct
 {
@@ -149,7 +149,7 @@ typedef struct
 	float    volume;
 	float    min_dist;
 	qboolean stop_flag;
-} fcgame_server_sound_t;
+} server_sound_t;
 
 typedef struct
 {
@@ -160,17 +160,17 @@ typedef struct
 
 	byte                  areamask[MAX_MAP_AREA_BYTES];
 
-	fgame_playerState_t   ps;
+	fakk_playerState_t   ps;
 
 	int                   numEntities;
-	fgame_entityState_t   entities[FCGAME_MAX_SNAP_ENTITIES];
+	fakk_entityState_t   entities[FCGAME_MAX_SNAP_ENTITIES];
 
 	int                   numServerCommands;
 	int                   serverCommandSequence;
 
 	int                   number_of_sounds;
-	fcgame_server_sound_t sounds[FCGAME_MAX_SERVER_SOUNDS];
-} fcgame_snapshot_t;
+	server_sound_t sounds[FCGAME_MAX_SERVER_SOUNDS];
+} fakk_snapshot_t;
 
 /* Alice snapshot_t: identical layout with 0x200-byte alice_entityState_t entities[256] */
 typedef struct
@@ -182,7 +182,7 @@ typedef struct
 
 	byte                  areamask[MAX_MAP_AREA_BYTES];
 
-	fgame_playerState_t   ps;
+	fakk_playerState_t   ps;
 
 	int                   numEntities;
 	alice_entityState_t   entities[FCGAME_MAX_SNAP_ENTITIES];
@@ -191,7 +191,7 @@ typedef struct
 	int                   serverCommandSequence;
 
 	int                   number_of_sounds;
-	fcgame_server_sound_t sounds[FCGAME_MAX_SERVER_SOUNDS];
+	server_sound_t sounds[FCGAME_MAX_SERVER_SOUNDS];
 } alice_snapshot_t;
 
 typedef struct
@@ -233,9 +233,9 @@ typedef struct
 	int (*CM_NumInlineModels)( void );
 	int (*CM_PointContents)( const vec3_t p, int headnode );
 	int (*CM_TransformedPointContents)( const vec3_t p, int headnode, vec3_t origin, vec3_t angles );
-	void (*CM_BoxTrace)( fgame_trace_t *results, const vec3_t start, const vec3_t end, const vec3_t mins,
+	void (*CM_BoxTrace)( fakk_trace_t *results, const vec3_t start, const vec3_t end, const vec3_t mins,
 	                      const vec3_t maxs, int headnode, int brushmask, qboolean cylinder );
-	void (*CM_TransformedBoxTrace)( fgame_trace_t *results, const vec3_t start, const vec3_t end, const vec3_t mins,
+	void (*CM_TransformedBoxTrace)( fakk_trace_t *results, const vec3_t start, const vec3_t end, const vec3_t mins,
 	                                 const vec3_t maxs, int headnode, int brushmask, const vec3_t origin,
 	                                 const vec3_t angles, qboolean cylinder );
 	clipHandle_t (*CM_TempBoxModel)( const vec3_t mins, const vec3_t maxs, int contents );
@@ -279,13 +279,13 @@ typedef struct
 	qhandle_t (*R_RegisterSkin)( const char *name );
 	qhandle_t (*R_RegisterShader)( const char *name );
 	qhandle_t (*R_RegisterShaderNoMip)( const char *name );
-	void (*R_AddRefEntityToScene)( fcgame_refEntity_t *ent );
-	void (*R_AddRefSpriteToScene)( fcgame_refEntity_t *ent );
+	void (*R_AddRefEntityToScene)( fakk_refEntity_t *ent );
+	void (*R_AddRefSpriteToScene)( fakk_refEntity_t *ent );
 	void (*R_AddLightToScene)( vec3_t origin, float intensity, float r, float g, float b, int type );
 	void (*R_AddPolyToScene)( qhandle_t hShader, int numVerts, const polyVert_t *verts, int renderfx );
 	void (*R_SetColor)( const vec4_t rgba );
 	void (*R_DrawStretchPic)( float x, float y, float w, float h, float s1, float t1, float s2, float t2, qhandle_t hShader );
-	fcgame_refEntity_t *(*R_GetRenderEntity)( int entityNumber );
+	fakk_refEntity_t *(*R_GetRenderEntity)( int entityNumber );
 	void (*R_ModelBounds)( clipHandle_t model, vec3_t mins, vec3_t maxs );
 	float (*R_ModelRadius)( clipHandle_t model );
 	float (*R_Noise)( float x, float y, float z, float t );
@@ -299,14 +299,14 @@ typedef struct
 	void (*R_DrawBox)( float x, float y, float w, float h );
 
 	/* Client shared state */
-	void (*GetGameState)( fcgame_gameState_t *gamestate );
-	int (*GetSnapshot)( int snapshotNumber, fcgame_snapshot_t *snapshot );
+	void (*GetGameState)( fakk_gameState_t *gamestate );
+	int (*GetSnapshot)( int snapshotNumber, fakk_snapshot_t *snapshot );
 	void (*GetCurrentSnapshotNumber)( int *snapshotNumber, int *serverTime );
-	void (*GetGlconfig)( fcgame_glconfig_t *glconfig );
+	void (*GetGlconfig)( fakk_glconfig_t *glconfig );
 
-	qboolean (*GetParseEntityState)( int parseEntityNumber, fgame_entityState_t *state );
+	qboolean (*GetParseEntityState)( int parseEntityNumber, fakk_entityState_t *state );
 	int (*GetCurrentCmdNumber)( void );
-	qboolean (*GetUserCmd)( int cmdNumber, fgame_usercmd_t *ucmd );
+	qboolean (*GetUserCmd)( int cmdNumber, fakk_usercmd_t *ucmd );
 	qboolean (*GetServerCommand)( int serverCommandNumber );
 
 	/* Alias */
@@ -321,7 +321,7 @@ typedef struct
 	int (*NumSkins)( int tikihandle );
 	int (*NumSurfaces)( int tikihandle );
 	int (*NumTags)( int tikihandle );
-	qboolean (*InitCommands)( int tikihandle, fgame_tiki_cmd_t *tiki_cmd );
+	qboolean (*InitCommands)( int tikihandle, tiki_cmd_t *tiki_cmd );
 	void (*CalculateBounds)( int tikihandle, float scale, vec3_t mins, vec3_t maxs );
 	void (*FlushAll)( void );
 	const char *(*TIKI_NameForNum)( int tikihandle );
@@ -336,7 +336,7 @@ typedef struct
 	int (*Anim_CrossblendTime)( int tikihandle, int animnum );
 	qboolean (*Anim_HasCommands)( int tikihandle, int animnum );
 
-	qboolean (*Frame_Commands)( int tikihandle, int animnum, int framenum, fgame_tiki_cmd_t *tiki_cmd );
+	qboolean (*Frame_Commands)( int tikihandle, int animnum, int framenum, tiki_cmd_t *tiki_cmd );
 	void (*Frame_Delta)( int tikihandle, int animnum, int framenum, vec3_t delta );
 	float (*Frame_Time)( int tikihandle, int animnum, int framenum );
 	void (*Frame_Bounds)( int tikihandle, int animnum, int framenum, float scale, vec3_t mins, vec3_t maxs );
@@ -360,35 +360,35 @@ typedef struct
 
 	orientation_t (*Tag_NamedOrientation)( int tikihandle, int anim, int frame, float scale,
 	                                       const char *tagName, int *bone_tag, vec4_t *bone_quat );
-	orientation_t (*Tag_LerpedOrientation)( int tikihandle, fcgame_refEntity_t *model, int tagnum );
+	orientation_t (*Tag_LerpedOrientation)( int tikihandle, fakk_refEntity_t *model, int tagnum );
 
 	qboolean (*TIKI_Alias_Add)( int tikihandle, const char *alias, const char *name, const char *parameters );
 	const char *(*TIKI_Alias_FindRandom)( int tikihandle, const char *alias );
 	void (*TIKI_Alias_Dump)( int tikihandle );
 	void (*TIKI_Alias_Clear)( int tikihandle );
 	const char *(*TIKI_Alias_FindDialog)( int tikihandle, const char *alias, int random, int entity_number );
-} fcgame_import_t;
+} clientGameImport_t;
 
 /* Alice clientGameImport_t (0x1F4 = 500 bytes = 125 dwords, verified from Alice's engine):
- * Slots 0..123 (+0x000..+0x1EC) match fcgame_import_t identically;
+ * Slots 0..123 (+0x000..+0x1EC) match clientGameImport_t identically;
  * Slot 124 (+0x1F0) returns the 60-byte shared engine/game/cgame struct. */
 typedef struct
 {
-	fcgame_import_t base;
+	clientGameImport_t base;
 	void *(*GetSharedData)( void );
 } alice_cgame_import_t;
 
 typedef struct
 {
-	void (*CG_Init)( fcgame_import_t *imported, int serverMessageNum, int serverCommandSequence );
+	void (*CG_Init)( clientGameImport_t *imported, int serverMessageNum, int serverCommandSequence );
 	void (*CG_Shutdown)( void );
 	void (*CG_DrawActiveFrame)( int serverTime, stereoFrame_t stereoView, qboolean demoPlayback );
 	qboolean (*CG_ConsoleCommand)( void );
 	void (*CG_GetRendererConfig)( void );
 	void (*CG_Draw2D)( void );
 	void (*CG_EyePosition)( vec3_t *eye_pos );
-} fcgame_export_t;
+} clientGameExport_t;
 
-typedef fcgame_export_t *(__cdecl *GetCGameAPI_t)( void );
+typedef clientGameExport_t *(__cdecl *GetCGameAPI_t)( void );
 
-#endif /* __CL_CGAME_FAKK_PUBLIC_H__ */
+#endif /* __CG_PUBLIC_H__ */

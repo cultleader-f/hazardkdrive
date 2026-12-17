@@ -68,12 +68,12 @@ typedef struct
 	svEntity_t svEntities[MAX_GENTITIES];
 
 	// the game dll will update these on init and changes (LocateGameData)
-	fgame_gentity_t *gentities;
+	gentity_t *gentities;
 	int gentitySize;
 	int num_entities; // current number, <= MAX_GENTITIES
 
-	fgame_playerState_t *gameClients;
-	int gameClientSize; // will be > sizeof(fgame_playerState_t) due to game private data
+	fakk_playerState_t *gameClients;
+	int gameClientSize; // will be > sizeof(fakk_playerState_t) due to game private data
 
 	int restartTime;
 } server_t;
@@ -131,7 +131,7 @@ typedef struct client_s
 	int              lastMessageNum;                        // for delta compression
 	int              lastClientCommand;                     // reliable client message sequence
 	char             lastClientCommandString[MAX_STRING_CHARS];
-	fgame_gentity_t  *gentity;                      // SV_FGame_GentityNum(clientnum)
+	gentity_t  *gentity;                      // SV_FGame_GentityNum(clientnum)
 	char             name[MAX_NAME_LENGTH];         // extracted from userinfo, high bits masked
 
 	// downloading
@@ -327,7 +327,7 @@ qboolean SV_inPVSIgnorePortals( const vec3_t p1, const vec3_t p2 );
 
 // sv_game_api.c (native GetGameApi bridge for FAKK2's or Alice's game)
 qboolean SV_FGame_Active( void );
-fgame_gentity_t *SV_FGame_GentityNum( int num );
+gentity_t *SV_FGame_GentityNum( int num );
 void SV_FGame_InitProgs( void );
 void SV_FGame_ShutdownProgs( void );
 void SV_FGame_SpawnEntities( const char *mapname );

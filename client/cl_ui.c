@@ -13,7 +13,7 @@
 extern qboolean SV_FGame_Active( void );
 extern void *SV_FGame_GetAliceSharedData( void );
 extern const char *SV_FGame_GetConfigstringByIndex( int index );
-extern qboolean SV_FGame_CopyRawPlayerStateForTime( int clientNum, int serverTime, fgame_playerState_t *out );
+extern qboolean SV_FGame_CopyRawPlayerStateForTime( int clientNum, int serverTime, fakk_playerState_t *out );
 
 /* uilib mirrors these engine values instead of including engine headers */
 typedef char cl_ui_menu_none_matches[( UILIB_MENU_NONE == UIMENU_NONE ) ? 1 : -1];
@@ -177,10 +177,10 @@ Player state, configstrings and models for the HUD and the 3D widgets
 
 /* the raw Alice playerState of the snapshot on screen, copied once a frame by
    CL_UI_DrawHUD: Alice's UI reads cl.snap.ps, which has the game's layout */
-static fgame_playerState_t s_nuiPlayerState;
+static fakk_playerState_t s_nuiPlayerState;
 static int                 s_nuiPlayerStateTime = -1;
 
-static const fgame_playerState_t *CL_NUI_PlayerState( void )
+static const fakk_playerState_t *CL_NUI_PlayerState( void )
 {
 	if( cls.state != CA_ACTIVE || !SV_FGame_Active() )
 	{
@@ -199,8 +199,8 @@ static const fgame_playerState_t *CL_NUI_PlayerState( void )
 
 static int CL_NUI_Client_GetPlayerStat( int index )
 {
-	const fgame_playerState_t *ps = CL_NUI_PlayerState();
-	const int count = (int)( ( sizeof( *ps ) - offsetof( fgame_playerState_t, stats ) ) / sizeof( int ) );
+	const fakk_playerState_t *ps = CL_NUI_PlayerState();
+	const int count = (int)( ( sizeof( *ps ) - offsetof( fakk_playerState_t, stats ) ) / sizeof( int ) );
 
 	if( !ps || index < 0 || index >= count )
 	{
@@ -231,7 +231,7 @@ qboolean CL_FGame_InCinematic( void )
 */
 void CL_FGame_DrawViewBlends( void )
 {
-	const fgame_playerState_t *ps = CL_NUI_PlayerState();
+	const fakk_playerState_t *ps = CL_NUI_PlayerState();
 	float w, h, frac;
 
 	if( !ps )
