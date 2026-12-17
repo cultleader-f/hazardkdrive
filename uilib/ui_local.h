@@ -88,6 +88,7 @@ void  UI_ClearMenus( void );
 void  UI_DrawMenus( void );
 void  UI_MenuKeyEvent( int key, bool down );
 void  UI_MenuMouseMoved( void );
+bool  UI_PadInput( void );      // the last key in a menu came from the gamepad, and the mouse has not moved since
 void  UI_MenuCharEvent( int ch );
 void  UI_UpdateKeyCatcher( void ); // the menus' catcher, or the inventory's
 void  UI_SaveMenuStack( void );    // remembers the open menus across a UI restart (vid_restart)

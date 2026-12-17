@@ -19,6 +19,15 @@
  * makes the row wait for a key (UIWindowManager::BindKeyToCommand): the key
  * is bound to the command, Escape cancels, Backspace or Delete clears the
  * row's keys. The list scrolls with the wheel, the arrows and Page Up/Down.
+ *
+ * With the alternate column (FAKK2) each row keeps a primary and an
+ * alternate key, and either cell can be chosen: the mouse over it, or left
+ * and right (past the edge they go on to the menu's other widgets). The key
+ * pressed then goes into that column only, replacing its old key; a key the
+ * row has as its alternate, bound as primary, moves there; bound as
+ * alternate when it is the primary it stays (UIWindowManager::
+ * BindKeyToCommand, ref: 86f51bb2). Backspace or Delete clears the chosen
+ * cell. Keys bound elsewhere (the console) fill the free slots in key order.
  */
 #include "ui_local.h"
 #include "ui_widget.h"
@@ -30,6 +39,7 @@
 #include <string.h>
 
 static const int MAX_BIND_KEYS = 256;
+static const float SCROLLBAR_STRIP = 4.0f; // the scrollbar at the list's right edge, 3 in from it
 
 static float ArgNum( const std::vector<std::string> &args, size_t i, float defaultValue )
 {
@@ -234,14 +244,120 @@ void UIBindList::KeysFor( const std::string &command, int keys[2] ) const
 	}
 }
 
+void UIBindList::SyncKeys( Item &item ) const
+{
+	// a slot whose key no longer runs the command empties
+	for ( int &key : item.keys )
+	{
+		const char *binding = key >= 0 ? uii.Key_GetBinding( key ) : nullptr;
+		if ( key >= 0 && ( !binding || _stricmp( binding, item.command.c_str() ) ) )
+		{
+			key = -1;
+		}
+	}
+	// the command's other keys, in key order, into the empty slots
+	for ( int key = 0; key < MAX_BIND_KEYS && ( item.keys[0] < 0 || item.keys[1] < 0 ); key++ )
+	{
+		if ( key == item.keys[0] || key == item.keys[1] )
+		{
+			continue;
+		}
+		const char *binding = uii.Key_GetBinding( key );
+		if ( binding && !_stricmp( binding, item.command.c_str() ) )
+		{
+			item.keys[item.keys[0] < 0 ? 0 : 1] = key;
+		}
+	}
+}
+
+void UIBindList::KeyColumns( float *keyX, float *keyW, float *altX, float *altW ) const
+{
+	*keyW = m_keyWidth;
+	*altW = m_altKeyWidth;
+	if ( AlternateShown() )
+	{
+		// FAKK2's bind.scr gives its columns 272 of the list's 320, and names
+		// like MWHEELDOWN or PAD_RIGHT are wider than its 64 key columns: the
+		// two key columns share the rest, short of the scrollbar's strip
+		float spare = m_rect.w - SCROLLBAR_STRIP - ( m_commandWidth + m_fillWidth + m_keyWidth + m_altKeyWidth );
+		if ( spare > 0.0f )
+		{
+			*keyW += 0.5f * spare;
+			*altW += 0.5f * spare;
+		}
+	}
+	*keyX = m_rect.x + m_commandWidth + m_fillWidth;
+	*altX = *keyX + *keyW;
+}
+
+int UIBindList::ColumnAt( float x ) const
+{
+	float keyX, keyW, altX, altW;
+	KeyColumns( &keyX, &keyW, &altX, &altW );
+	return AlternateShown() && x >= altX ? 1 : 0;
+}
+
+// FAKK2's UIWindowManager::BindKeyToCommand (ref: 86f51bb2) for the waiting
+// cell: the key goes into the chosen column only
+void UIBindList::BindColumn( int key )
+{
+	Item &item = m_items[m_highlight];
+	int column = m_column ? 1 : 0;
+	int other = 1 - column;
+
+	SyncKeys( item );
+	if ( key == K_BACKSPACE || key == K_DEL )
+	{
+		if ( item.keys[column] >= 0 )
+		{
+			uii.Key_SetBinding( item.keys[column], "" );
+			item.keys[column] = -1;
+		}
+		PlaySound( m_enterSound );
+		return;
+	}
+	if ( item.keys[column] == key )
+	{
+		return;
+	}
+	if ( item.keys[other] == key )
+	{
+		// the alternate key bound as primary moves there; the primary bound
+		// as alternate stays the primary
+		if ( column == 0 )
+		{
+			if ( item.keys[0] >= 0 )
+			{
+				uii.Key_SetBinding( item.keys[0], "" );
+			}
+			item.keys[0] = key;
+			item.keys[1] = -1;
+		}
+		PlaySound( m_enterSound );
+		return;
+	}
+	if ( item.keys[column] >= 0 )
+	{
+		uii.Key_SetBinding( item.keys[column], "" );
+	}
+	item.keys[column] = key;
+	uii.Key_SetBinding( key, item.command.c_str() );
+	PlaySound( m_enterSound );
+}
+
 // a key for the waiting row: Escape cancels, Backspace and Delete clear,
 // anything else is bound. A command keeps at most two keys, as in Q3's
 // controls menu: a third one replaces both
 void UIBindList::Bind( int key )
 {
 	m_waiting = false;
-	if ( key == K_ESCAPE || m_highlight < 0 )
+	if ( key == K_ESCAPE || m_highlight < 0 || m_highlight >= (int)m_items.size() )
 	{
+		return;
+	}
+	if ( AlternateShown() )
+	{
+		BindColumn( key );
 		return;
 	}
 
@@ -276,6 +392,7 @@ void UIBindList::MouseReleased( float x, float y, bool inside )
 		return;
 	}
 	SetHighlight( row );
+	m_column = ColumnAt( x );
 	m_waiting = true;
 	PlaySound( m_activeSound );
 }
@@ -312,6 +429,25 @@ bool UIBindList::KeyEvent( int key )
 	case K_MWHEELDOWN:
 		Scroll( 1 );
 		return true;
+	// between the key columns; past them, to the menu's other widgets
+	case K_LEFTARROW:
+	case K_KP_LEFTARROW:
+		if ( AlternateShown() && m_column == 1 )
+		{
+			m_column = 0;
+			PlaySound( m_changeSound );
+			return true;
+		}
+		return false;
+	case K_RIGHTARROW:
+	case K_KP_RIGHTARROW:
+		if ( AlternateShown() && m_column == 0 )
+		{
+			m_column = 1;
+			PlaySound( m_changeSound );
+			return true;
+		}
+		return false;
 	case K_ENTER:
 	case K_KP_ENTER:
 		if ( m_highlight >= 0 )
@@ -351,15 +487,24 @@ void UIBindList::Draw( float alpha )
 		return;
 	}
 
-	// the row under the cursor is highlighted, unless one waits for a key
-	if ( m_hovered && !m_waiting && m_menu )
+	// the cell under the cursor is highlighted when the mouse moves, unless
+	// one waits for a key; the keys and the gamepad move it in between
+	float x = 0.0f, y = 0.0f;
+	if ( m_menu )
 	{
-		float x, y;
 		m_menu->LocalCursor( &x, &y );
+	}
+	bool moved = x != m_cursorX || y != m_cursorY;
+	m_cursorX = x;
+	m_cursorY = y;
+	if ( m_hovered && !m_waiting && m_menu && moved )
+	{
 		int row = RowAt( x, y );
-		if ( row >= 0 && row != m_highlight )
+		int column = ColumnAt( x );
+		if ( row >= 0 && ( row != m_highlight || column != m_column ) )
 		{
 			SetHighlight( row );
+			m_column = column;
 			PlaySound( m_changeSound );
 		}
 	}
@@ -373,9 +518,22 @@ void UIBindList::Draw( float alpha )
 
 	bool alternate = AlternateShown();
 	float rowWidth = alternate ? m_rect.w : m_commandWidth + m_fillWidth + m_keyWidth;
-	float keyX = m_rect.x + m_commandWidth + m_fillWidth;
-	float altX = keyX + m_keyWidth;
-	float altWidth = m_altKeyWidth;
+	float keyX, keyWidth, altX, altWidth;
+	KeyColumns( &keyX, &keyWidth, &altX, &altWidth );
+
+	// a key's name, centred in its cell, smaller if it is still too wide
+	auto keyText = [&]( const std::string &text, float cellX, float cellW, float rowY, const UIColor &color ) {
+		float textScale = scale;
+		float width = UI_TextWidth( font, text.c_str() ) * textScale;
+		if ( width > cellW - 2.0f && width > 0.0f )
+		{
+			textScale *= ( cellW - 2.0f ) / width;
+			width = cellW - 2.0f;
+		}
+		UI_DrawString( font, text.c_str(), cellX + 0.5f * ( cellW - width ),
+		               rowY + 0.5f * ( m_rowHeight - fontHeight * textScale ), textScale, 0.0f, 0.0f, 0.0f, color,
+		               color.a * alpha );
+	};
 
 	float headerHeight = HeaderHeight();
 	if ( headerHeight > 0.0f )
@@ -390,13 +548,21 @@ void UIBindList::Draw( float alpha )
 			UI_DrawPic( { m_rect.x + m_commandWidth, m_rect.y, m_fillWidth, headerHeight }, m_fillShader, true, alpha );
 		}
 		const UIRect cells[3] = { { m_rect.x, m_rect.y, m_commandWidth, headerHeight },
-		                          { keyX, m_rect.y, m_keyWidth, headerHeight },
+		                          { keyX, m_rect.y, keyWidth, headerHeight },
 		                          { altX, m_rect.y, altWidth, headerHeight } };
+		const float picWidths[3] = { m_commandWidth, m_keyWidth, m_altKeyWidth }; // the script's widths
 		for ( size_t c = 0; c < m_headers.size() && c < ( alternate ? 3u : 2u ); c++ )
 		{
 			if ( m_headers[c].shader )
 			{
-				UI_DrawPic( cells[c], m_headers[c].shader, false, alpha );
+				// at the script's width, centred in a widened column: not stretched
+				UIRect pic = cells[c];
+				if ( picWidths[c] > 0.0f && picWidths[c] < pic.w )
+				{
+					pic.x += 0.5f * ( pic.w - picWidths[c] );
+					pic.w = picWidths[c];
+				}
+				UI_DrawPic( pic, m_headers[c].shader, false, alpha );
 			}
 			else if ( !m_headers[c].title.empty() )
 			{
@@ -412,7 +578,7 @@ void UIBindList::Draw( float alpha )
 	for ( int i = 0; i < rows && m_top + i < (int)m_items.size(); i++ )
 	{
 		int index = m_top + i;
-		const Item &item = m_items[index];
+		Item &item = m_items[index];
 		bool active = m_waiting && index == m_highlight;
 		bool highlighted = !m_waiting && index == m_highlight && ( m_hovered || m_menu->Selected() == this );
 		const UIColor &fg = active ? m_activeFg : highlighted ? m_highlightFg : m_inactiveFg;
@@ -432,7 +598,17 @@ void UIBindList::Draw( float alpha )
 		UI_DrawString( font, item.name.c_str(), row.x + 2.0f, textY, scale, 0.0f, 0.0f, 0.0f, fg, fg.a * alpha );
 
 		std::string keys, altKeys;
-		if ( active )
+		if ( alternate )
+		{
+			SyncKeys( item );
+			keys = item.keys[0] >= 0 ? KeyName( item.keys[0] ) : "";
+			altKeys = item.keys[1] >= 0 ? KeyName( item.keys[1] ) : "";
+			if ( active )
+			{
+				( m_column ? altKeys : keys ) = "?";
+			}
+		}
+		else if ( active )
 		{
 			keys = "?";
 		}
@@ -440,18 +616,13 @@ void UIBindList::Draw( float alpha )
 		{
 			int bound[2];
 			KeysFor( item.command, bound );
-			if ( alternate )
-			{
-				keys = bound[0] >= 0 ? KeyName( bound[0] ) : "";
-				altKeys = bound[1] >= 0 ? KeyName( bound[1] ) : "";
-			}
-			else if ( bound[0] >= 0 )
+			if ( bound[0] >= 0 )
 			{
 				keys = KeyName( bound[0] );
 				if ( bound[1] >= 0 )
 				{
 					std::string both = keys + ", " + KeyName( bound[1] );
-					if ( UI_TextWidth( font, both.c_str() ) * scale <= m_keyWidth )
+					if ( UI_TextWidth( font, both.c_str() ) * scale <= keyWidth )
 					{
 						keys = both;
 					}
@@ -459,25 +630,27 @@ void UIBindList::Draw( float alpha )
 			}
 		}
 
-		if ( active && m_activeBorder.a > 0.0f )
+		// the chosen cell: red while it waits; with two columns, framed in the
+		// highlight colour while highlighted
+		const UIColor *frame = active && m_activeBorder.a > 0.0f ? &m_activeBorder
+		                       : highlighted && alternate ? &m_highlightFg : nullptr;
+		if ( frame )
 		{
 			const float b = 1.0f;
-			UI_FillRect( { keyX, row.y, m_keyWidth, b }, m_activeBorder, m_activeBorder.a * alpha );
-			UI_FillRect( { keyX, row.y + m_rowHeight - b, m_keyWidth, b }, m_activeBorder, m_activeBorder.a * alpha );
-			UI_FillRect( { keyX, row.y, b, m_rowHeight }, m_activeBorder, m_activeBorder.a * alpha );
-			UI_FillRect( { keyX + m_keyWidth - b, row.y, b, m_rowHeight }, m_activeBorder, m_activeBorder.a * alpha );
+			float cellX = alternate && m_column ? altX : keyX;
+			float cellW = alternate && m_column ? altWidth : keyWidth;
+			UI_FillRect( { cellX, row.y, cellW, b }, *frame, frame->a * alpha );
+			UI_FillRect( { cellX, row.y + m_rowHeight - b, cellW, b }, *frame, frame->a * alpha );
+			UI_FillRect( { cellX, row.y, b, m_rowHeight }, *frame, frame->a * alpha );
+			UI_FillRect( { cellX + cellW - b, row.y, b, m_rowHeight }, *frame, frame->a * alpha );
 		}
 		if ( !keys.empty() )
 		{
-			float width = UI_TextWidth( font, keys.c_str() ) * scale;
-			UI_DrawString( font, keys.c_str(), keyX + 0.5f * ( m_keyWidth - width ), textY, scale, 0.0f, 0.0f, 0.0f, fg,
-			               fg.a * alpha );
+			keyText( keys, keyX, keyWidth, row.y, fg );
 		}
 		if ( !altKeys.empty() )
 		{
-			float width = UI_TextWidth( font, altKeys.c_str() ) * scale;
-			UI_DrawString( font, altKeys.c_str(), altX + 0.5f * ( altWidth - width ), textY, scale, 0.0f, 0.0f, 0.0f,
-			               fg, fg.a * alpha );
+			keyText( altKeys, altX, altWidth, row.y, fg );
 		}
 	}
 

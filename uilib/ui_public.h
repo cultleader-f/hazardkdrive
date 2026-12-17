@@ -38,6 +38,7 @@ extern "C" {
 /* Flags for Cvar_Create: same values as the engine's CVAR_ARCHIVE etc. */
 #define UILIB_CVAR_ARCHIVE  0x0001
 #define UILIB_CVAR_LATCH    0x0020
+#define UILIB_CVAR_USER_CREATED 0x0080 /* only set from a command or a config: the engine has not registered it */
 
 struct fontheader_t;
 

@@ -456,15 +456,45 @@ Input
 ==============================================================================
 */
 
+static bool s_padInput; // the last key came from the gamepad, the mouse still since
+
+bool UI_PadInput( void )
+{
+	return s_padInput;
+}
+
 void UI_MenuMouseMoved( void )
 {
 	UIMenu *current = UI_CurrentMenu();
+
+	s_padInput = false;
 
 	if ( current )
 	{
 		float x, y;
 		UI_CursorPosition( &x, &y );
 		current->MouseMoved( x, y );
+	}
+}
+
+// the gamepad drives the menus like the keyboard: the D-pad (and the left
+// stick, which the engine sends as the D-pad while a menu is open) moves the
+// selection and the sliders, A activates, B goes back, X is backspace (clears
+// a bind list's keys, deletes in a field). Start is the engine's second
+// escape key. A bind list waiting for a key gets the pad's own keys, A and B
+// included; Start (escape) cancels the wait.
+static int UI_PadMenuKey( int key )
+{
+	switch ( key )
+	{
+	case K_PAD_UP:		return K_UPARROW;
+	case K_PAD_DOWN:	return K_DOWNARROW;
+	case K_PAD_LEFT:	return K_LEFTARROW;
+	case K_PAD_RIGHT:	return K_RIGHTARROW;
+	case K_PAD_A:		return K_ENTER;
+	case K_PAD_B:		return K_ESCAPE;
+	case K_PAD_X:		return K_BACKSPACE;
+	default:			return key;
 	}
 }
 
@@ -481,6 +511,21 @@ void UI_MenuKeyEvent( int key, bool down )
 	{
 		current->KeyUp( key );
 		return;
+	}
+
+	s_padInput = key >= K_PAD_A && key <= K_PAD_RT;
+	if ( !current->SelectedCapturesKeys() )
+	{
+		// Y saves on FAKK2's load and save screen
+		if ( key == K_PAD_Y )
+		{
+			if ( UIWidget *list = current->FindWidget( "LoadSaveList" ) )
+			{
+				list->Command( "savegame", {} );
+				return;
+			}
+		}
+		key = UI_PadMenuKey( key );
 	}
 
 	if ( key == K_ESCAPE && !current->SelectedCapturesKeys() )

@@ -137,6 +137,8 @@ public:
 
 	// can be hovered, clicked or selected with the keyboard
 	virtual bool IsInteractive( void ) const;
+	// the arrows, Tab and the gamepad step through these
+	virtual bool IsNavigable( void ) const { return IsInteractive(); }
 
 	// shown and enabled now (showcvar, showifalive, enable/disable, hide)
 	bool IsShown( void ) const;
@@ -290,6 +292,9 @@ class UIButton : public UIWidget
 public:
 	UIButton() : UIWidget( "Button" ) {}
 	bool IsInteractive( void ) const override;
+	// FAKK2's menus use buttons without a command as bars and frames
+	// (loadsave.urc has four): the mouse may press them, the keys skip them
+	bool IsNavigable( void ) const override { return UIWidget::IsInteractive(); }
 
 protected:
 	void Draw( float alpha ) override;
@@ -741,6 +746,14 @@ private:
 	int   m_clickRow = 0;
 	float m_clickX = 0.0f, m_clickY = 0.0f;
 	UIVertScroll m_scroll;
+
+	// a delete asks to be confirmed: the first marks the row, a second on it
+	// within DELETE_CONFIRM_TIME removes the save
+	void RemoveGame( bool fromKey );
+	bool DeleteMarked( void ) const;
+	int  m_deleteRow = 0;      // the row marked, 1-based; 0 for none
+	int  m_deleteTime = 0;
+	std::string m_deletePrompt;
 };
 
 // FakkBindList (Alice's UIFakkBindList; ref: 8fa05144): the
@@ -769,6 +782,7 @@ private:
 		std::string anim;     // played by the mirror's alice3d while highlighted
 		bool loop = false;
 		float rotation = 0.0f;
+		int keys[2] = { -1, -1 }; // the primary and alternate keys (FAKK2's columns), -1 for none
 	};
 
 	void SetHighlight( int row ); // plays the row's animation on alice3d
@@ -781,13 +795,19 @@ private:
 	void Scroll( int rows );
 	void MoveHighlight( int direction );
 	void KeysFor( const std::string &command, int keys[2] ) const;
+	void SyncKeys( Item &item ) const; // the row's key slots after the bindings changed
+	void KeyColumns( float *keyX, float *keyW, float *altX, float *altW ) const;
+	int  ColumnAt( float x ) const;     // 0 primary, 1 alternate
 	void Bind( int key );
+	void BindColumn( int key );         // FAKK2's: into the chosen column
 	void PlaySound( const std::string &name );
 
 	std::vector<Item> m_items;
 	int   m_highlight = -1; // the row under the cursor or chosen with the keys
 	int   m_top = 0;        // the first visible row
 	bool  m_waiting = false; // the highlighted row waits for a key
+	int   m_column = 0;      // with the alternate column: 0 primary, 1 alternate
+	float m_cursorX = -1.0f, m_cursorY = -1.0f; // where the mouse last chose the cell
 
 	float m_commandWidth = 145.0f;
 	float m_rowHeight = 22.0f;

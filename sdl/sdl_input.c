@@ -68,6 +68,10 @@ static float		in_mouseX, in_mouseY;	// motion not posted yet
 
 static qboolean		in_gamepadStarted;
 static qboolean		in_padDown[K_PAD_RT - K_PAD_A + 1];	// the PAD_ keys held
+static qboolean		in_padDpad[4];		// the D-pad held, up down left right
+static qboolean		in_padStickDir[4];	// the left stick pushed that way in a menu
+static int			in_padRepeatKey;	// a direction held in a menu, and when it repeats
+static int			in_padRepeatTime;
 
 #define	PAD_TRIGGER_PRESS	16384	// of 32767: a trigger is pressed past half way
 #define	PAD_TRIGGER_RELEASE	12288	// and released below this
@@ -292,6 +296,8 @@ static void IN_AppActivate( void )
 
 	Key_ClearStates();
 	Com_Memset( in_padDown, 0, sizeof( in_padDown ) );	// Key_ClearStates released them
+	Com_Memset( in_padDpad, 0, sizeof( in_padDpad ) );
+	Com_Memset( in_padStickDir, 0, sizeof( in_padStickDir ) );
 	Com_Memset( in_padAxis, 0, sizeof( in_padAxis ) );	// SDL sends no axis events in the background
 	if ( !in_appactive ) {
 		IN_DeactivateMouse();
@@ -393,6 +399,15 @@ static void IN_ReleasePadKeys( void )
 		IN_PadKey( K_PAD_A + i, qfalse );
 	}
 	Com_Memset( in_padAxis, 0, sizeof( in_padAxis ) );	// IN_PadAxes then stops the movement
+	Com_Memset( in_padDpad, 0, sizeof( in_padDpad ) );
+	Com_Memset( in_padStickDir, 0, sizeof( in_padStickDir ) );
+}
+
+// PAD_UP, PAD_DOWN, PAD_LEFT or PAD_RIGHT is held while the D-pad or, in a
+// menu, the left stick holds it
+static void IN_PadDir( int dir )
+{
+	IN_PadKey( K_PAD_UP + dir, in_padDpad[dir] || in_padStickDir[dir] );
 }
 
 /*
@@ -461,8 +476,10 @@ Nothing moves while a menu or the console is open.
 static void IN_PadAxes( void )
 {
 	float forward, side, length;
+	// FAKK2's inventory has the keys but Julie still moves (CL_UI_GameGoesOn)
 	qboolean idle = !in_gamepadStarted || !in_appactive ||
-		( cls.keyCatchers & ( KEYCATCH_UI | KEYCATCH_CONSOLE ) );
+		( cls.keyCatchers & KEYCATCH_CONSOLE ) ||
+		( ( cls.keyCatchers & KEYCATCH_UI ) && !CL_UI_GameGoesOn() );
 
 	if ( idle ) {
 		IN_PadSend( AXIS_FORWARD, 0.0f );
@@ -498,6 +515,69 @@ static void IN_PadAxes( void )
 	IN_PadSend( AXIS_PITCH, IN_PadStick( j_pitch_axis->integer ) * j_pitch->value );
 }
 
+#define	PAD_NAV_PRESS		0.5f	// the left stick moves the menu selection past this
+#define	PAD_NAV_RELEASE		0.35f	// and lets go below it
+#define	PAD_NAV_DELAY		400		// msec a direction is held before it repeats
+#define	PAD_NAV_REPEAT		100		// msec between repeats
+
+/*
+===============
+IN_PadMenu
+
+While a menu is open the left stick acts as the D-pad, one direction at a
+time (the one pushed furthest), and a direction held from either repeats like
+a held key. The menus (uilib) move the selection with PAD_UP, PAD_DOWN,
+PAD_LEFT and PAD_RIGHT, activate with PAD_A and go back with PAD_B.
+===============
+*/
+static void IN_PadMenu( void )
+{
+	static const float sign[4] = { -1.0f, 1.0f, -1.0f, 1.0f };	// up is a negative y
+	qboolean menu = in_gamepadStarted && in_appactive &&
+		( cls.keyCatchers & KEYCATCH_UI ) && !( cls.keyCatchers & KEYCATCH_CONSOLE ) &&
+		CL_UI_MenuOpen();
+	float x = in_padAxis[SDL_GAMEPAD_AXIS_LEFTX];
+	float y = in_padAxis[SDL_GAMEPAD_AXIS_LEFTY];
+	int dir = -1, key = 0, now, i;
+
+	if ( menu ) {
+		for ( i = 0; i < 4; i++ ) {
+			if ( in_padStickDir[i] && sign[i] * ( i < 2 ? y : x ) > PAD_NAV_RELEASE ) {
+				dir = i;	// still pushed that way
+			}
+		}
+		if ( dir < 0 && ( fabsf( x ) > PAD_NAV_PRESS || fabsf( y ) > PAD_NAV_PRESS ) ) {
+			if ( fabsf( y ) >= fabsf( x ) ) {
+				dir = y < 0.0f ? 0 : 1;
+			} else {
+				dir = x < 0.0f ? 2 : 3;
+			}
+		}
+	}
+	for ( i = 0; i < 4; i++ ) {
+		if ( in_padStickDir[i] != ( i == dir ) ) {
+			in_padStickDir[i] = ( i == dir );
+			IN_PadDir( i );
+		}
+	}
+
+	// repeat the direction held
+	for ( i = 0; i < 4 && menu; i++ ) {
+		if ( in_padDown[K_PAD_UP + i - K_PAD_A] ) {
+			key = K_PAD_UP + i;
+			break;
+		}
+	}
+	now = Sys_Milliseconds();
+	if ( key != in_padRepeatKey ) {
+		in_padRepeatKey = key;
+		in_padRepeatTime = now + PAD_NAV_DELAY;
+	} else if ( key && now >= in_padRepeatTime ) {
+		in_padRepeatTime = now + PAD_NAV_REPEAT;
+		Sys_QueEvent( 0, SE_KEY, key, qtrue, 0, NULL );
+	}
+}
+
 static void IN_PadButton( Uint8 button, qboolean down )
 {
 	int key;
@@ -519,6 +599,11 @@ static void IN_PadButton( Uint8 button, qboolean down )
 	case SDL_GAMEPAD_BUTTON_DPAD_LEFT:		key = K_PAD_LEFT; break;
 	case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:		key = K_PAD_RIGHT; break;
 	default:								return;	// paddles, touchpad, ...
+	}
+	if ( key >= K_PAD_UP && key <= K_PAD_RIGHT ) {
+		in_padDpad[key - K_PAD_UP] = down;
+		IN_PadDir( key - K_PAD_UP );
+		return;
 	}
 	IN_PadKey( key, down );
 }
@@ -703,6 +788,7 @@ qboolean IN_PumpEvents( void )
 	}
 
 	IN_PadAxes();
+	IN_PadMenu();
 
 	// one mouse event for all the motion read, keeping the fractions
 	if ( in_mouseActive ) {

@@ -48,6 +48,10 @@ static const int   WHEEL_ROWS = 2;
 static const UIColor COLOR_HEADER = { 0.3f, 0.3f, 0.3f, 1.0f };
 static const UIColor COLOR_WHITE = { 1.0f, 1.0f, 1.0f, 1.0f };
 static const UIColor COLOR_BLACK = { 0.0f, 0.0f, 0.0f, 1.0f };
+static const UIColor COLOR_DELETE = { 0.6f, 0.05f, 0.05f, 1.0f }; // a row marked for deletion
+static const int   DELETE_CONFIRM_TIME = 3000; // msec
+static const UIColor COLOR_FOCUS = { 0.45f, 0.7f, 1.0f, 1.0f }; // the frame of the list while selected
+static const float FOCUS_WIDTH = 2.0f;
 
 // the lines of a meta.txt, without their line ends
 static std::vector<std::string> UI_ReadLines( const std::string &path )
@@ -354,10 +358,7 @@ bool UILoadGame::ListCommand( const std::string &keyword, const UIArgs &args )
 	}
 	else if ( !_stricmp( k, "removegame" ) )
 	{
-		if ( save )
-		{
-			UI_Execute( "deletegame " + save->name + "\nwidgetcommand " + Name() + " reload\n" );
-		}
+		RemoveGame( false ); // the Delete button
 	}
 	else if ( !_stricmp( k, "reload" ) )
 	{
@@ -368,6 +369,39 @@ bool UILoadGame::ListCommand( const std::string &keyword, const UIArgs &args )
 		return UIWidget::Command( keyword, args );
 	}
 	return true;
+}
+
+/*
+   FAKK2 deleted the save at once. we ask first: the Delete button, the
+   Delete or Backspace key or the gamepad's X on the list marks the selected
+   row red with a prompt, and the same again on it within three seconds
+   removes the save. Another row, another key on the list or the time running
+   out takes the mark away. The prompt names the button for the input used.
+*/
+bool UILoadGame::DeleteMarked( void ) const
+{
+	return m_deleteRow > 0 && m_deleteRow == m_current && ui.realtime - m_deleteTime < DELETE_CONFIRM_TIME;
+}
+
+void UILoadGame::RemoveGame( bool fromKey )
+{
+	const Save *save = m_current > 0 && m_current <= (int)m_saves.size() ? &m_saves[m_current - 1] : nullptr;
+
+	if ( !save )
+	{
+		return;
+	}
+	if ( DeleteMarked() )
+	{
+		m_deleteRow = 0;
+		UI_Execute( "deletegame " + save->name + "\nwidgetcommand " + Name() + " reload\n" );
+		return;
+	}
+
+	const char *button = UI_PadInput() ? ( fromKey ? "X" : "A" ) : "Delete";
+	m_deleteRow = m_current;
+	m_deleteTime = ui.realtime;
+	m_deletePrompt = std::string( "Delete this save? Press " ) + button + " again";
 }
 
 bool UILoadGame::IsInteractive( void ) const
@@ -424,6 +458,7 @@ void UILoadGame::RefreshList( void )
 	InitColumns();
 	Refresh( true );
 	m_current = 0;
+	m_deleteRow = 0;
 	m_scroll.ScrollTo( 0 );
 	SortList( 2 ); // the newest first, as FAKK2 shows the list
 	SelectRow( 1 );
@@ -477,6 +512,10 @@ void UILoadGame::SelectRow( int row )
 	{
 		m_current = row < 1 ? 1 : row > count ? count : row;
 		ShowRow( m_current );
+	}
+	if ( m_current != m_deleteRow )
+	{
+		m_deleteRow = 0;
 	}
 	UpdateShot();
 }
@@ -644,25 +683,38 @@ bool UILoadGame::KeyEvent( int key )
 		return UIWidget::KeyEvent( key );
 	}
 
+	if ( key == K_DEL || key == K_KP_DEL || key == K_BACKSPACE ) // the gamepad's X is Backspace
+	{
+		RemoveGame( true );
+		return true;
+	}
+	m_deleteRow = 0;
+
 	PlaceScroll();
 	int top = m_scroll.Top();
 	int page = m_scroll.PageItems();
 	int row = m_current;
 
+	// up and down move in the list, left and right (not used here) move the
+	// menu's selection to the buttons, Enter (the gamepad's A) loads the save
 	switch ( key )
 	{
 	case K_UPARROW:
 	case K_KP_UPARROW:
-	case K_LEFTARROW:
-	case K_KP_LEFTARROW:
 		row--;
 		break;
 	case K_DOWNARROW:
 	case K_KP_DOWNARROW:
-	case K_RIGHTARROW:
-	case K_KP_RIGHTARROW:
 		row++;
 		break;
+	case K_ENTER:
+	case K_KP_ENTER:
+		// as a double click: the load closes the menus
+		if ( m_current > 0 && m_current <= (int)m_saves.size() )
+		{
+			UI_Execute( "widgetcommand " + Name() + " loadgame\n" );
+		}
+		return true;
 	case K_PGDN:
 	case K_KP_PGDN:
 		// to the last row in view, then a page on
@@ -745,11 +797,20 @@ void UILoadGame::Draw( float alpha )
 		headerBox( left, right - left );
 	}
 
-	// the rows; the selected one black on white
+	// the rows; the selected one black on white, one marked for deletion
+	// white on red with the prompt across it
 	float y = m_rect.y + header;
+	bool marked = DeleteMarked();
 	for ( int i = m_scroll.Top(); i < (int)m_saves.size() && y < m_rect.y + m_rect.h; i++, y += rowHeight )
 	{
 		bool selected = i + 1 == m_current;
+		if ( selected && marked )
+		{
+			UI_FillRect( { m_rect.x, y, right - m_rect.x, rowHeight }, COLOR_DELETE, alpha );
+			cellText( m_deletePrompt.c_str(), m_rect.x, right - m_rect.x, y, rowHeight, m_rect.x + 2.0f, y,
+			          COLOR_WHITE, alpha );
+			continue;
+		}
 		const UIColor &bg = selected ? COLOR_WHITE : m_bgColor;
 		const UIColor &fg = selected ? COLOR_BLACK : m_fgColor;
 		float bgAlpha = bg.a * alpha;
@@ -772,4 +833,16 @@ void UILoadGame::Draw( float alpha )
 	UI_ClipToVirtualScreen( true );
 
 	m_scroll.Draw( m_bgColor, m_fgColor, alpha );
+
+	// the list has no hovershader: while the menu's selection is on it (the
+	// mouse over it, or the keys and the gamepad stepped to it) a frame around
+	// it shows that up and down move in it
+	if ( m_hovered )
+	{
+		const float w = FOCUS_WIDTH;
+		UI_FillRect( { m_rect.x - w, m_rect.y - w, m_rect.w + 2.0f * w, w }, COLOR_FOCUS, alpha );
+		UI_FillRect( { m_rect.x - w, m_rect.y + m_rect.h, m_rect.w + 2.0f * w, w }, COLOR_FOCUS, alpha );
+		UI_FillRect( { m_rect.x - w, m_rect.y, w, m_rect.h }, COLOR_FOCUS, alpha );
+		UI_FillRect( { m_rect.x + m_rect.w, m_rect.y, w, m_rect.h }, COLOR_FOCUS, alpha );
+	}
 }

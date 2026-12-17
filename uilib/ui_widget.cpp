@@ -135,6 +135,38 @@ UIWidget
 ==============================================================================
 */
 
+// The SDL build's gamepad takes the controls menu's Joystick checkbox and
+// threshold slider (in_joystick, joy_threshold: the Win32 build's winmm
+// joystick, which the SDL build does not have): on/off is in_gamepad, the
+// threshold the sticks' dead zone, in_padDeadzone. Only when the engine has
+// registered those: in the Win32 build they exist only from a config's seta.
+static std::string UI_LinkCvarName( const std::string &name )
+{
+	static const struct
+	{
+		const char *from;
+		const char *to;
+	} redirects[] = {
+		{ "in_joystick", "in_gamepad" },
+		{ "joy_threshold", "in_padDeadzone" },
+	};
+
+	for ( const auto &r : redirects )
+	{
+		if ( !_stricmp( name.c_str(), r.from ) )
+		{
+			char value[32];
+			int flags = 0;
+			uii.Cvar_GetPending( r.to, value, sizeof( value ), &flags );
+			if ( flags && !( flags & UILIB_CVAR_USER_CREATED ) )
+			{
+				return r.to;
+			}
+		}
+	}
+	return name;
+}
+
 bool UIWidget::Command( const std::string &keyword, const UIArgs &args )
 {
 	const char *k = keyword.c_str();
@@ -376,7 +408,7 @@ bool UIWidget::Command( const std::string &keyword, const UIArgs &args )
 	}
 	else if ( !_stricmp( k, "linkcvar" ) )
 	{
-		m_linkCvar = ArgString( args, 0 );
+		m_linkCvar = UI_LinkCvarName( ArgString( args, 0 ) );
 	}
 	else if ( !_stricmp( k, "initdata" ) )
 	{
@@ -1212,7 +1244,7 @@ void UIMenu::StepSelection( int direction )
 
 	for ( auto &widget : m_widgets )
 	{
-		if ( widget->OrderNumber() > 0 && widget->IsShown() && widget->IsInteractive() )
+		if ( widget->OrderNumber() > 0 && widget->IsShown() && widget->IsNavigable() )
 		{
 			list.push_back( widget.get() );
 		}
@@ -1221,7 +1253,7 @@ void UIMenu::StepSelection( int direction )
 	{
 		for ( auto &widget : m_widgets )
 		{
-			if ( widget->IsShown() && widget->IsInteractive() )
+			if ( widget->IsShown() && widget->IsNavigable() )
 			{
 				list.push_back( widget.get() );
 			}

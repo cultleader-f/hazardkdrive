@@ -1221,6 +1221,14 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 {
 	char *kb;
 
+	/* the gamepad's Start button is a second escape key: it opens and
+	   closes the menu, backs out of menus and skips cinematics, and like
+	   escape it can not be rebound */
+	if( key == K_PAD_START )
+	{
+		key = K_ESCAPE;
+	}
+
 	// update auto-repeat status and BUTTON_ANY status
 	keys[key].down = down;
 
