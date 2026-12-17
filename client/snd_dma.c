@@ -335,6 +335,16 @@ void S_ChannelSetup()
 
 void S_Shutdown( void )
 {
+	// the commands S_Init added, also when the sound did not start (Quake 3
+	// removed soundlist and soundinfo, the names before s_list and s_info, and
+	// only after a start, so snd_restart found them still defined)
+	Cmd_RemoveCommand( "play" );
+	Cmd_RemoveCommand( "music" );
+	Cmd_RemoveCommand( "s_list" );
+	Cmd_RemoveCommand( "s_info" );
+	Cmd_RemoveCommand( "s_stop" );
+	Cmd_RemoveCommand( "stopsound" );
+
 	if( !s_soundStarted )
 	{
 		return;
@@ -343,12 +353,6 @@ void S_Shutdown( void )
 	SNDDMA_Shutdown();
 
 	s_soundStarted = 0;
-
-	Cmd_RemoveCommand( "play" );
-	Cmd_RemoveCommand( "music" );
-	Cmd_RemoveCommand( "stopsound" );
-	Cmd_RemoveCommand( "soundlist" );
-	Cmd_RemoveCommand( "soundinfo" );
 }
 
 // =======================================================================

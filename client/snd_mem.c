@@ -972,7 +972,12 @@ void S_Music_NewSoundtrack( const char *name )
 				}
 			}
 		}
-		SkipRestOfLine( &p );
+		// COM_ParseExt leaves p NULL at the end of the text (a last line with
+		// no line break)
+		if ( p )
+		{
+			SkipRestOfLine( &p );
+		}
 	}
 
 	FS_FreeFile( text );

@@ -139,11 +139,12 @@
     <ClCompile Include="win32\win_snd.c" />
     <ClCompile Include="win32\win_syscon.c" />
     <ClCompile Include="win32\win_wndproc.c" />
-    <!-- sdl: with USE_SDL these replace win_wndproc.c and win_input.c, and
+    <!-- sdl: with USE_SDL these replace win_wndproc.c, win_input.c and win_snd.c, and
          parts of win_main.c and win_shared.c (each file or part compiles to
          nothing in the other build) -->
     <ClCompile Include="sdl\sdl_input.c" />
     <ClCompile Include="sdl\sdl_sys.c" />
+    <ClCompile Include="sdl\sdl_snd.c" />
     <!-- renderer_lib glue -->
     <ClCompile Include="renderer\renderer_glue.c" />
   </ItemGroup>

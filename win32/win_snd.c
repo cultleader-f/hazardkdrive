@@ -19,6 +19,10 @@ along with Foobar; if not, write to the Free Software
 Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
+
+/* the Win32 build; with USE_SDL sdl/sdl_snd.c replaces this file */
+#ifndef USE_SDL
+
 #include <float.h>
 
 #include "../client/snd_local.h"
@@ -399,4 +403,4 @@ void SNDDMA_Activate( void ) {
 	}
 }
 
-
+#endif // !USE_SDL
