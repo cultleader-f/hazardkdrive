@@ -158,7 +158,8 @@ static void CL_NUI_Snd_StartLocalSound( int sfx )
 }
 
 /* the menus' sounds resolve through the global aliases at each play, so a
-   numbered set (name1, name2, ...) picks one at random (ref: 5f0c2a7e) */
+   numbered set (name1, name2, ...) picks one at random; each stops the one
+   playing (ref: 5f0c2a7e) */
 static void CL_NUI_Snd_PlayLocalSound( const char *name )
 {
 	const char *resolved;
@@ -172,7 +173,7 @@ static void CL_NUI_Snd_PlayLocalSound( const char *name )
 	{
 		name = resolved;
 	}
-	S_StartLocalSound( S_RegisterSound( name, qfalse ), CHAN_LOCAL_SOUND );
+	S_StartMenuSound( S_RegisterSound( name, qfalse ));
 }
 
 /* a urc's aliascache adds a global alias and loads its sound (ref: 5f0c2a7e) */

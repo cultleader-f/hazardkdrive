@@ -28,6 +28,9 @@ void S_Shutdown( void );
 void S_StartSound( vec3_t origin, int entnum, int entchannel, sfxHandle_t sfx );
 void S_StartSoundEx( vec3_t origin, int entnum, int entchannel, sfxHandle_t sfx, float volume, float min_dist );
 void S_StartLocalSound( sfxHandle_t sfx, int channelNum );
+// FAKK2's menu channel (SDK q_shared.h): a menu sound stops the one playing
+#define CHAN_MENU 9
+void S_StartMenuSound( sfxHandle_t sfx );
 
 void S_StartBackgroundTrack( const char *intro, const char *loop );
 void S_StopBackgroundTrack( void );

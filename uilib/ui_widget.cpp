@@ -471,7 +471,7 @@ void UIWidget::SetHovered( bool hovered, bool notify )
 	}
 	if ( hovered )
 	{
-		if ( !m_hoverSound.empty() )
+		if ( !m_hoverSound.empty() && uii.Cvar_GetValue( "ui_hoversounds" ) != 0.0f )
 		{
 			UI_PlaySound( m_hoverSound );
 		}

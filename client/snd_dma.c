@@ -821,6 +821,35 @@ void S_StartSound( vec3_t origin, int entityNum, int entchannel, sfxHandle_t sfx
 
 /*
 ==================
+S_StartMenuSound
+
+The menus' sounds share one channel, FAKK2's CHAN_MENU: a new one stops the
+one playing, as the originals do (ref: 5f0c2a7e)
+==================
+*/
+void S_StartMenuSound( sfxHandle_t sfxHandle )
+{
+	channel_t *ch;
+	int       i;
+
+	if( !s_soundStarted || s_soundMuted )
+	{
+		return;
+	}
+
+	for( i = 0, ch = s_channels; i < MAX_CHANNELS; i++, ch++ )
+	{
+		if( ch->thesfx && ch->entnum == listener_number && ch->entchannel == CHAN_MENU )
+		{
+			S_ChannelFree( ch );
+		}
+	}
+
+	S_StartLocalSound( sfxHandle, CHAN_MENU );
+}
+
+/*
+==================
 S_StartLocalSound
 ==================
 */

@@ -435,6 +435,9 @@ static void UIE_Init( gameType_t game, int vidWidth, int vidHeight )
 	uii.Printf( "uilib: %s UI, %dx%d\n", UI_GameName(), vidWidth, vidHeight );
 	UI_ListCommands();
 
+	// 0 silences the buttons' hover sounds (FAKK2 says each button's name)
+	uii.Cvar_Create( "ui_hoversounds", "1", UILIB_CVAR_ARCHIVE );
+
 	UI_ClearDrawCache();
 	UI_LoadMenus();
 	UI_RestoreMenuStack();
