@@ -1084,7 +1084,7 @@ char *FS_ShiftedStrStr( const char *string, const char *substring, int shift )
 
 /*
 ===========
-FS_FOpenFileRead
+FS_FOpenFileReadDirect
 
 Finds the file in the search path.
 Returns filesize and an open FILE pointer.
@@ -1094,7 +1094,7 @@ separate file or a ZIP file.
 */
 extern qboolean com_fullyInitialized;
 
-int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE )
+static int FS_FOpenFileReadDirect( const char *filename, fileHandle_t *file, qboolean uniqueFILE )
 {
 	searchpath_t *search;
 	char *netpath;
@@ -1365,6 +1365,131 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 #endif
 	*file = 0;
 	return -1;
+}
+
+/*
+===========
+Asset path corrections
+
+Some of the retail games' files are referenced at paths where they do not
+exist, because the files were moved before release and the references were
+not updated; the originals fail to load them too. A redirect gives the path
+to use instead:
+- after a miss: the requested path is tried first, so a real file there (a
+  mod's fix) always wins;
+- preferred: the corrected path is tried first when it exists, else the
+  requested one; for files that exist at both, where the corrected path holds
+  the intended one.
+Paths compare without case, '/' and '\\' alike (FS_FilenameCompare).
+===========
+*/
+typedef struct
+{
+	const char *from;
+	const char *to;
+	qboolean   preferred;
+	qboolean   reported;
+} fsRedirect_t;
+
+static fsRedirect_t fs_aliceRedirects[] =
+{
+	// gvillage.bsp: the sound_speaker at (-4152 6192 208)
+	{ "sound/050800transfer/ambience/ambience_forcefield.wav", "sound/ambience/background/ambience_forcefield.wav", qfalse },
+
+	// the 2011 release's pak5_mod.pk3 holds the remastered skins in misspelled
+	// folders, so the game kept pak1_large.pk3's originals; used when the pak is
+	// there (VorpalFix redirects the same nine)
+	{ "models/characters/cheshire/skin01.ftx", "models/characters/cheshire_cat/skin01.ftx", qtrue },
+	{ "models/characters/cheshire/skin02.ftx", "models/characters/cheshire_cat/skin02.ftx", qtrue },
+	{ "models/characters/cheshire/skin02g.ftx", "models/characters/cheshire_cat/skin02g.ftx", qtrue },
+	{ "models/characters/cardguard_club/skin01.ftx", "models/characters/cardguard/cardguard_club/skin01.ftx", qtrue },
+	{ "models/characters/cardguard_diamond/skin02.ftx", "models/characters/cardguard/cardguard_diamond/skin02.ftx", qtrue },
+	{ "models/characters/cardguard_heart/skin04.ftx", "models/characters/cardguard/cardguard_heart/skin04.ftx", qtrue },
+	{ "models/characters/cardguard_spade/skin03.ftx", "models/characters/cardguard/cardguard_spade/skin03.ftx", qtrue },
+	{ "models/characters/mock_turtle/mshell.ftx", "models/characters/morckturtle/mshell.ftx", qtrue },
+	{ "models/characters/mock_turtle/mturt.ftx", "models/characters/morckturtle/mturt.ftx", qtrue },
+
+	{ NULL }
+};
+
+static fsRedirect_t fs_fakkRedirects[] =
+{
+	{ NULL }
+};
+
+static fsRedirect_t *FS_FindRedirect( const char *filename )
+{
+	fsRedirect_t *r;
+
+	r = Com_TargetGame() == GAME_ALICE ? fs_aliceRedirects : fs_fakkRedirects;
+	for( ; r->from; r++ )
+	{
+		if( !FS_FilenameCompare( r->from, filename ))
+		{
+			return r;
+		}
+	}
+	return NULL;
+}
+
+// with no file handle the result is qtrue/qfalse, else the length or -1
+static qboolean FS_OpenFound( int len, fileHandle_t *file )
+{
+	return file ? *file != 0 : len != 0;
+}
+
+static void FS_ReportRedirect( fsRedirect_t *r )
+{
+	if( !r->reported )
+	{
+		r->reported = qtrue;
+		Com_DPrintf( "FS_FOpenFileRead: %s -> %s\n", r->from, r->to );
+	}
+}
+
+/*
+===========
+FS_FOpenFileRead
+
+Finds the file in the search path, with the asset path corrections above.
+Returns filesize and an open FILE pointer.
+Used for streaming data out of either a
+separate file or a ZIP file.
+===========
+*/
+int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE )
+{
+	fsRedirect_t *r;
+	int          len;
+
+	r = filename && fs_searchpaths ? FS_FindRedirect( filename ) : NULL;
+	if( !r )
+	{
+		return FS_FOpenFileReadDirect( filename, file, uniqueFILE );
+	}
+
+	if( r->preferred )
+	{
+		len = FS_FOpenFileReadDirect( r->to, file, uniqueFILE );
+		if( FS_OpenFound( len, file ))
+		{
+			FS_ReportRedirect( r );
+			return len;
+		}
+		return FS_FOpenFileReadDirect( filename, file, uniqueFILE );
+	}
+
+	len = FS_FOpenFileReadDirect( filename, file, uniqueFILE );
+	if( FS_OpenFound( len, file ))
+	{
+		return len;
+	}
+	len = FS_FOpenFileReadDirect( r->to, file, uniqueFILE );
+	if( FS_OpenFound( len, file ))
+	{
+		FS_ReportRedirect( r );
+	}
+	return len;
 }
 
 /*
