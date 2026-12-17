@@ -916,10 +916,9 @@ sysEvent_t Sys_GetEvent( void );
 
 void Sys_Init( void );
 
-// general development dll loading for virtual machine testing
-// fqpath param added 7/20/02 by T.Ray - Sys_LoadDll is only called in vm.c at this time
-void *QDECL Sys_LoadDll( const char *name, char *fqpath, int( QDECL * *entryPoint )( int, ... ),
-			 int( QDECL * systemcalls )( int, ... ));
+// libraries (win32/win_main.c, or sdl/sdl_sys.c in the SDL build)
+void *Sys_LoadLibrary( const char *path );
+void *Sys_LoadFunction( void *lib, const char *name );
 void Sys_UnloadDll( void *dllHandle );
 // a game or cgame DLL by file name, under fs_basepath first; path gets the file loaded
 void *Sys_LoadGameLibrary( const char *name, char *path, int pathSize );

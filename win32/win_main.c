@@ -461,6 +461,7 @@ qboolean	Sys_CheckCD( void ) {
 }
 
 
+#ifndef USE_SDL	// sdl/sdl_sys.c has the SDL build's clipboard and library loading
 /*
 ================
 Sys_GetClipboardData
@@ -499,10 +500,22 @@ LOAD/UNLOAD DLL
 
 /*
 =================
-Sys_UnloadDll
+Sys_LoadLibrary, Sys_LoadFunction, Sys_UnloadDll
 
+A library by path, a function in it, and unloading it
 =================
 */
+void *Sys_LoadLibrary( const char *path ) {
+	return LoadLibraryA( path );
+}
+
+void *Sys_LoadFunction( void *lib, const char *name ) {
+	if ( !lib ) {
+		return NULL;
+	}
+	return (void *)GetProcAddress( (HMODULE)lib, name );
+}
+
 void Sys_UnloadDll( void *dllHandle ) {
 	if ( !dllHandle ) {
 		return;
@@ -526,7 +539,7 @@ path gets the file that loaded.
 void *Sys_LoadGameLibrary( const char *name, char *path, int pathSize ) {
 	const char	*basepath;
 	const char	*dirs[3];
-	HMODULE		lib;
+	void		*lib;
 	int			i;
 
 	basepath = Cvar_VariableString( "fs_basepath" );
@@ -540,12 +553,12 @@ void *Sys_LoadGameLibrary( const char *name, char *path, int pathSize ) {
 				continue;
 			}
 			Com_sprintf( path, pathSize, "%s\\%s\\%s", basepath, dirs[i], name );
-			if ( ( lib = LoadLibraryA( path ) ) != NULL ) {
+			if ( ( lib = Sys_LoadLibrary( path ) ) != NULL ) {
 				return lib;
 			}
 		}
 		Com_sprintf( path, pathSize, "%s\\%s", basepath, name );
-		if ( ( lib = LoadLibraryA( path ) ) != NULL ) {
+		if ( ( lib = Sys_LoadLibrary( path ) ) != NULL ) {
 			return lib;
 		}
 	}
@@ -555,119 +568,15 @@ void *Sys_LoadGameLibrary( const char *name, char *path, int pathSize ) {
 			continue;
 		}
 		Com_sprintf( path, pathSize, "%s\\%s", dirs[i], name );
-		if ( ( lib = LoadLibraryA( path ) ) != NULL ) {
+		if ( ( lib = Sys_LoadLibrary( path ) ) != NULL ) {
 			return lib;
 		}
 	}
 	Q_strncpyz( path, name, pathSize );
-	return LoadLibraryA( path );
+	return Sys_LoadLibrary( path );
 }
 
-/*
-=================
-Sys_LoadDll
-
-Used to load a development dll instead of a virtual machine
-
-TTimo: added some verbosity in debug
-=================
-*/
-extern char		*FS_BuildOSPath( const char *base, const char *game, const char *qpath );
-
-// fqpath param added 7/20/02 by T.Ray - Sys_LoadDll is only called in vm.c at this time
-// fqpath will be empty if dll not loaded, otherwise will hold fully qualified path of dll module loaded
-// fqpath buffersize must be at least MAX_QPATH+1 bytes long
-void * QDECL Sys_LoadDll( const char *name, char *fqpath , int (QDECL **entryPoint)(int, ...),
-				  int (QDECL *systemcalls)(int, ...) ) {
-	static int	lastWarning = 0;
-	HINSTANCE	libHandle;
-	void	(QDECL *dllEntry)( int (QDECL *syscallptr)(int, ...) );
-	char	*basepath;
-	char	*cdpath;
-	char	*gamedir;
-	char	*fn;
-#ifdef NDEBUG
-	int		timestamp;
-  int   ret;
-#endif
-	char	filename[MAX_QPATH];
-
-	*fqpath = 0 ;		// added 7/20/02 by T.Ray
-
-	Com_sprintf( filename, sizeof( filename ), "%sx86.dll", name );
-
-#if defined NDEBUG && 0
-	timestamp = Sys_Milliseconds();
-	if( ((timestamp - lastWarning) > (5 * 60000)) && !Cvar_VariableIntegerValue( "dedicated" )
-		&& !Cvar_VariableIntegerValue( "com_blindlyLoadDLLs" ) ) {
-		if (FS_FileExists(filename)) {
-			lastWarning = timestamp;
-			ret = MessageBoxEx( NULL, "You are about to load a .DLL executable that\n"
-				  "has not been verified for use with Quake III Arena.\n"
-				  "This type of file can compromise the security of\n"
-				  "your computer.\n\n"
-				  "Select 'OK' if you choose to load it anyway.",
-				  "Security Warning", MB_OKCANCEL | MB_ICONEXCLAMATION | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND,
-				  MAKELANGID( LANG_NEUTRAL, SUBLANG_DEFAULT ) );
-			if( ret != IDOK ) {
-				return NULL;
-			}
-		}
-	}
-#endif
-
-#ifndef NDEBUG
-	libHandle = LoadLibrary( filename );
-  if (libHandle)
-    Com_Printf("LoadLibrary '%s' ok\n", filename);
-  else
-    Com_Printf("LoadLibrary '%s' failed\n", filename);
-	if ( !libHandle ) {
-#endif
-	basepath = Cvar_VariableString( "fs_basepath" );
-	cdpath = Cvar_VariableString( "fs_cdpath" );
-	gamedir = Cvar_VariableString( "fs_game" );
-
-	fn = FS_BuildOSPath( basepath, gamedir, filename );
-	libHandle = LoadLibrary( fn );
-#ifndef NDEBUG
-  if (libHandle)
-    Com_Printf("LoadLibrary '%s' ok\n", fn);
-  else
-    Com_Printf("LoadLibrary '%s' failed\n", fn);
-#endif
-
-	if ( !libHandle ) {
-		if( cdpath[0] ) {
-			fn = FS_BuildOSPath( cdpath, gamedir, filename );
-			libHandle = LoadLibrary( fn );
-#ifndef NDEBUG
-      if (libHandle)
-        Com_Printf("LoadLibrary '%s' ok\n", fn);
-      else
-        Com_Printf("LoadLibrary '%s' failed\n", fn);
-#endif
-		}
-
-		if ( !libHandle ) {
-			return NULL;
-		}
-	}
-#ifndef NDEBUG
-	}
-#endif
-
-	dllEntry = ( void (QDECL *)( int (QDECL *)( int, ... ) ) )GetProcAddress( libHandle, "dllEntry" ); 
-	*entryPoint = (int (QDECL *)(int,...))GetProcAddress( libHandle, "vmMain" );
-	if ( !*entryPoint || !dllEntry ) {
-		FreeLibrary( libHandle );
-		return NULL;
-	}
-	dllEntry( systemcalls );
-
-	if ( libHandle ) Q_strncpyz ( fqpath , filename , MAX_QPATH ) ;		// added 7/20/02 by T.Ray
-	return libHandle;
-}
+#endif // !USE_SDL
 
 
 /*
@@ -1060,7 +969,14 @@ sysEvent_t Sys_GetEvent( void ) {
 	// create an empty event to return
 
 	memset( &ev, 0, sizeof( ev ) );
+#ifdef USE_SDL
+	// the SDL build stamps its input events with Sys_Milliseconds (the Win32
+	// build with the message time, timeGetTime's clock): the frame time must
+	// be on the same clock, or key times measure wrong
+	ev.evTime = Sys_Milliseconds();
+#else
 	ev.evTime = timeGetTime();
+#endif
 
 	return ev;
 }

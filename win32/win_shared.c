@@ -33,6 +33,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <io.h>
 #include <conio.h>
 
+#ifndef USE_SDL	// sdl/sdl_sys.c has the SDL build's
 /*
 ================
 Sys_Milliseconds
@@ -52,6 +53,7 @@ int Sys_Milliseconds (void)
 
 	return sys_curtime;
 }
+#endif
 
 /*
 ================

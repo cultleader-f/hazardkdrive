@@ -12,12 +12,10 @@ version 2 or later (see COPYING.txt).
 #include "../qcommon/qcommon.h"
 #include "qal.h"
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#define QAL_OpenLibrary( name )      (void *)LoadLibraryA( name )
-#define QAL_CloseLibrary( lib )      FreeLibrary( (HMODULE)( lib ))
-#define QAL_LibraryProc( lib, name ) (void *)GetProcAddress( (HMODULE)( lib ), name )
+#if defined( _WIN32 ) || defined( USE_SDL )
+#define QAL_OpenLibrary( name )      Sys_LoadLibrary( name )
+#define QAL_CloseLibrary( lib )      Sys_UnloadDll( lib )
+#define QAL_LibraryProc( lib, name ) Sys_LoadFunction( lib, name )
 #else
 #include <dlfcn.h>
 #define QAL_OpenLibrary( name )      dlopen( name, RTLD_NOW | RTLD_LOCAL )

@@ -65,7 +65,7 @@ static void FCG_R_ClearScene( void )
 }
 
 #ifdef _WIN32
-static HMODULE s_fcgameDll = NULL;
+static void *s_fcgameDll = NULL;
 #else
 static void *s_fcgameDll = NULL;
 #endif
@@ -1376,17 +1376,17 @@ void CL_FCGame_Init( void )
 	GetCGameAPI_t getCGameApi = NULL;
 	const char *loadedName = NULL;
 	char dllPath[MAX_OSPATH];
-	HMODULE mod;
+	void *mod;
 
 	if ( s_fcge )
 	{
 		CL_FCGame_Shutdown();
 	}
 
-	mod = (HMODULE)Sys_LoadGameLibrary( "cgamex86.dll", dllPath, sizeof( dllPath ) );
+	mod = Sys_LoadGameLibrary( "cgamex86.dll", dllPath, sizeof( dllPath ) );
 	if ( mod )
 	{
-		getCGameApi = (GetCGameAPI_t)GetProcAddress( mod, "GetCGameAPI" );
+		getCGameApi = (GetCGameAPI_t)Sys_LoadFunction( mod, "GetCGameAPI" );
 		if ( getCGameApi )
 		{
 			s_fcgameDll = mod;
@@ -1394,7 +1394,7 @@ void CL_FCGame_Init( void )
 		}
 		else
 		{
-			FreeLibrary( mod );
+			Sys_UnloadDll( mod );
 		}
 	}
 	if ( !s_fcgameDll || !getCGameApi )
@@ -1407,7 +1407,7 @@ void CL_FCGame_Init( void )
 	if ( !s_fcge || !s_fcge->CG_Init )
 	{
 		s_fcge = NULL;
-		FreeLibrary( s_fcgameDll );
+		Sys_UnloadDll( s_fcgameDll );
 		s_fcgameDll = NULL;
 		Com_Error( ERR_DROP, "CL_FCGame_Init: GetCGameAPI returned invalid export table in %s", loadedName );
 		return;
@@ -1451,7 +1451,7 @@ void CL_FCGame_Shutdown( void )
 #ifdef _WIN32
 	if ( s_fcgameDll )
 	{
-		FreeLibrary( s_fcgameDll );
+		Sys_UnloadDll( s_fcgameDll );
 		s_fcgameDll = NULL;
 	}
 #endif

@@ -96,7 +96,7 @@ static void SV_FGame_ConvertUserCmd( int clientNum, const usercmd_t *src, fakk_u
 }
 
 #ifdef _WIN32
-static HMODULE s_fgameDll = NULL;
+static void *s_fgameDll = NULL;
 #else
 static void *s_fgameDll = NULL;
 #endif
@@ -1543,7 +1543,7 @@ void SV_FGame_InitProgs( void )
 
 	for ( j = 0; j < 2 && !s_fgameDll; j++ )
 	{
-		s_fgameDll = (HMODULE)Sys_LoadGameLibrary( dllNames[j], dllPath, sizeof( dllPath ) );
+		s_fgameDll = Sys_LoadGameLibrary( dllNames[j], dllPath, sizeof( dllPath ) );
 		if ( s_fgameDll )
 		{
 			loadedName = dllPath;
@@ -1555,14 +1555,14 @@ void SV_FGame_InitProgs( void )
 		return;
 	}
 
-	getGameApi = (GetGameApi_t)GetProcAddress( s_fgameDll, "GetGameAPI" );
+	getGameApi = (GetGameApi_t)Sys_LoadFunction( s_fgameDll, "GetGameAPI" );
 	if ( !getGameApi )
 	{
-		getGameApi = (GetGameApi_t)GetProcAddress( s_fgameDll, "GetGameApi" );
+		getGameApi = (GetGameApi_t)Sys_LoadFunction( s_fgameDll, "GetGameApi" );
 	}
 	if ( !getGameApi )
 	{
-		FreeLibrary( s_fgameDll );
+		Sys_UnloadDll( s_fgameDll );
 		s_fgameDll = NULL;
 		Com_Error( ERR_FATAL, "SV_FGame_InitProgs: GetGameAPI export not found in %s", loadedName );
 		return;
@@ -1576,7 +1576,7 @@ void SV_FGame_InitProgs( void )
 	{
 		int ver = s_fge ? s_fge->apiversion : -1;
 		s_fge = NULL;
-		FreeLibrary( s_fgameDll );
+		Sys_UnloadDll( s_fgameDll );
 		s_fgameDll = NULL;
 		Com_Error( ERR_FATAL, "SV_FGame_InitProgs: %s API version mismatch (%i != %i)",
 		           loadedName, ver, FGAME_API_VERSION );
@@ -1636,7 +1636,7 @@ void SV_FGame_ShutdownProgs( void )
 #ifdef _WIN32
 	if ( s_fgameDll )
 	{
-		FreeLibrary( s_fgameDll );
+		Sys_UnloadDll( s_fgameDll );
 		s_fgameDll = NULL;
 	}
 #endif
