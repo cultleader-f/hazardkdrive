@@ -100,6 +100,7 @@ static void *s_fgameDll = NULL;
 #else
 static void *s_fgameDll = NULL;
 #endif
+static char s_fgameDllPath[MAX_OSPATH]; /* file the fgame DLL was loaded from (snapshot header) */
 
 static debugline_t *s_fgameDebugLines = NULL;
 static int s_fgameNumDebugLines = 0;
@@ -1540,6 +1541,25 @@ void SV_FGame_InitProgs( void )
 		break;
 	}
 
+	{
+		/* sv_fgame_library: an explicit DLL path, e.g. the retail fgamex86.dll for snapshot sweeps */
+		const char *lib = Cvar_VariableString( "sv_fgame_library" );
+		if ( lib && lib[0] )
+		{
+			Q_strncpyz( dllPath, lib, sizeof( dllPath ) );
+			s_fgameDll = Sys_LoadLibrary( dllPath );
+			if ( s_fgameDll )
+			{
+				loadedName = dllPath;
+			}
+			else
+			{
+				Com_Error( ERR_FATAL, "SV_FGame_InitProgs: sv_fgame_library '%s' failed to load", lib );
+				return;
+			}
+		}
+	}
+
 	for ( j = 0; j < 2 && !s_fgameDll; j++ )
 	{
 		s_fgameDll = Sys_LoadGameLibrary( dllNames[j], dllPath, sizeof( dllPath ) );
@@ -1590,6 +1610,7 @@ void SV_FGame_InitProgs( void )
 		svs.clients[i].gentity = NULL;
 	}
 
+	Q_strncpyz( s_fgameDllPath, loadedName, sizeof( s_fgameDllPath ) );
 	Com_Printf( "----- SV_FGame_InitProgs: loaded %s (API v%i) -----\n", loadedName, s_fge->apiversion );
 	{
 		extern void SV_FGame_Dump_f( void );
@@ -1604,10 +1625,12 @@ void SV_FGame_InitProgs( void )
 		Cmd_AddCommand( "fgame_stop", SV_FGame_Stop_f );
 		Cmd_RemoveCommand( "fgame_replay" );
 		Cmd_AddCommand( "fgame_replay", SV_FGame_Replay_f );
+		Cmd_RemoveCommand( "fgame_snapshot" );
+		Cmd_AddCommand( "fgame_snapshot", SV_FGame_Snapshot_f );
 	}
 	{
 		const char *rec = Cvar_VariableString( "sv_fgame_record" );
-		int         seed = ( rec && rec[0] ) ? FGT_PINNED_SEED : Com_Milliseconds();
+		int         seed = ( ( rec && rec[0] ) || FGT_SnapshotArmed() ) ? FGT_PINNED_SEED : Com_Milliseconds();
 		FGT_RecordInit( svs.time, seed );
 		s_fge->Init( svs.time, seed );
 	}
@@ -1652,6 +1675,7 @@ void SV_FGame_SpawnEntities( const char *mapname )
 		}
 		FGT_RecordSpawn( mapname, svs.time );
 		s_fge->SpawnEntities( mapname, CM_EntityString(), svs.time );
+		FGT_SnapshotOnSpawn();
 	}
 }
 
@@ -1747,6 +1771,7 @@ void SV_FGame_RunFrame( int levelTime, int frameTime )
 	{
 		s_fge->RunFrame( levelTime, frameTime );
 		FGT_RecordRunFrame( levelTime, frameTime );
+		FGT_SnapshotOnRunFrame( levelTime );
 	}
 }
 

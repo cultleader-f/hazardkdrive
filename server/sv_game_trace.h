@@ -483,6 +483,210 @@ static void FGT_RecordRunFrame( int levelTime, int frameTime )
 }
 
 /* --------------------------------------------------------------------------
+ * World snapshots (FGSNAP1)
+ *
+ * A text dump of every in-use entity and every non-empty configstring, taken
+ * after a fixed number of server frames following SpawnEntities. Taken once
+ * under the retail fgamex86.dll and once under the SDK one, two snapshots of
+ * the same map are compared offline by alice_sdk/tools/fgame_snapdiff.py.
+ *
+ *   +set sv_fgame_snapshot <name>      arm: write base/fgame_snapshots/<name>.txt
+ *   +set sv_fgame_snapshot_frame <n>   after the n-th RunFrame since spawn (default 1)
+ *   +set sv_fgame_snapshot_quit 1      quit once it is written
+ *   +set sv_fgame_library <path>       optional: load this fgame DLL (absolute path)
+ *   fgame_snapshot <name>              write one now
+ *
+ * An armed snapshot pins the random seed, as recording does.
+ * -------------------------------------------------------------------------- */
+
+static int s_fgtSnapFrames = -1; /* RunFrames since SpawnEntities while armed, -1 when idle */
+
+static qboolean FGT_SnapshotArmed( void )
+{
+	const char *s = Cvar_VariableString( "sv_fgame_snapshot" );
+	return ( s && s[0] ) ? qtrue : qfalse;
+}
+
+static void FGT_SnapAppend( char **buf, int *len, int *cap, const char *fmt, ... )
+{
+	va_list ap;
+	char    line[2048];
+	int     n;
+
+	va_start( ap, fmt );
+	n = Q_vsnprintf( line, sizeof( line ), fmt, ap );
+	va_end( ap );
+	line[sizeof( line ) - 1] = '\0'; /* _vsnprintf neither terminates nor counts on truncation */
+	if ( n < 0 || n >= (int)sizeof( line ) ) n = (int)strlen( line );
+
+	if ( *len + n + 1 > *cap )
+	{
+		int   newCap = *cap ? *cap : 256 * 1024;
+		char *nb;
+		while ( newCap < *len + n + 1 ) newCap *= 2;
+		nb = (char *)realloc( *buf, (size_t)newCap );
+		if ( !nb ) return;
+		*buf = nb;
+		*cap = newCap;
+	}
+	Com_Memcpy( *buf + *len, line, n );
+	*len += n;
+	( *buf )[*len] = '\0';
+}
+
+/* Configstring values on one line: escape backslash and newline */
+static const char *FGT_SnapEscape( const char *s, char *out, int outSize )
+{
+	int o = 0;
+	for ( ; s && *s && o < outSize - 2; s++ )
+	{
+		if ( *s == '\n' ) { out[o++] = '\\'; out[o++] = 'n'; }
+		else if ( *s == '\\' ) { out[o++] = '\\'; out[o++] = '\\'; }
+		else out[o++] = *s;
+	}
+	out[o] = '\0';
+	return out;
+}
+
+static void FGT_WriteSnapshot( const char *name, const char *mapname, int levelTime, int frame )
+{
+	char     *buf = NULL;
+	int       len = 0, cap = 0;
+	int       i, limit, maxCS;
+	char      path[MAX_QPATH], esc[1100];
+	qboolean  isAlice = ( Com_TargetGame() == GAME_ALICE );
+
+	if ( !s_fge || !name || !name[0] ) return;
+
+	FGT_SnapAppend( &buf, &len, &cap, "FGSNAP1\n" );
+	FGT_SnapAppend( &buf, &len, &cap, "map %s\n", mapname ? mapname : "" );
+	FGT_SnapAppend( &buf, &len, &cap, "dll %s\n", s_fgameDllPath );
+	FGT_SnapAppend( &buf, &len, &cap, "levelTime %d\nframe %d\n", levelTime, frame );
+
+	maxCS = isAlice ? ALICE_MAX_CONFIGSTRINGS : MAX_CONFIGSTRINGS;
+	for ( i = 0; i < maxCS; i++ )
+	{
+		const char *v = SV_FGame_GetConfigstringByIndex( i );
+		if ( v && v[0] )
+		{
+			FGT_SnapAppend( &buf, &len, &cap, "cs %d %s\n", i, FGT_SnapEscape( v, esc, sizeof( esc ) ) );
+		}
+	}
+
+	limit = s_fge->gentities ? s_fge->num_entities : 0;
+	if ( limit > MAX_GENTITIES ) limit = MAX_GENTITIES;
+	for ( i = 0; i < limit; i++ )
+	{
+		gentity_t      *e = SV_FGame_GentityNum( i );
+		gentity_tail_t *t;
+		const char     *model;
+		char            surf[FGAME_MAX_MODEL_SURFS * 6 + 1];
+		int             k, so = 0, solid, renderfx, renderfx2 = 0, skin, constantLight, loopSound, groundEnt;
+		int             parent, tagNum, bindparent, anim, frameNum, torsoAnim, torsoFrame;
+		float           scale, alpha;
+		const byte     *surfaces;
+
+		if ( !e ) continue;
+		t = FG_EntTail( e );
+		if ( !t->inuse ) continue;
+
+		if ( isAlice )
+		{
+			const alice_entityState_t *as = (const alice_entityState_t *)&e->s;
+			solid = as->solid; scale = as->scale; alpha = as->alpha; renderfx = as->renderfx; renderfx2 = as->renderfx2;
+			skin = as->skinNum; constantLight = as->constantLight; loopSound = as->loopSound;
+			groundEnt = as->groundEntityNum; parent = as->parent; tagNum = as->tag_num;
+			bindparent = as->bindparent; anim = as->anim; frameNum = as->frame;
+			torsoAnim = as->torso_anim; torsoFrame = as->torso_frame; surfaces = as->surfaces;
+		}
+		else
+		{
+			solid = e->s.solid; scale = e->s.scale; alpha = e->s.alpha; renderfx = e->s.renderfx;
+			skin = e->s.skinNum; constantLight = e->s.constantLight; loopSound = e->s.loopSound;
+			groundEnt = e->s.groundEntityNum; parent = e->s.parent; tagNum = e->s.tag_num;
+			bindparent = e->s.bindparent; anim = e->s.anim; frameNum = e->s.frame;
+			torsoAnim = e->s.torso_anim; torsoFrame = e->s.torso_frame; surfaces = e->s.surfaces;
+		}
+
+		surf[0] = '\0';
+		for ( k = 0; k < FGAME_MAX_MODEL_SURFS && so < (int)sizeof( surf ) - 8; k++ )
+		{
+			if ( surfaces[k] )
+			{
+				Com_sprintf( surf + so, (int)sizeof( surf ) - so, "%s%d:%x", so ? "," : "", k, surfaces[k] );
+				so += (int)strlen( surf + so );
+			}
+		}
+
+		model = ( e->s.modelindex > 0 ) ? SV_FGame_GetConfigstringByIndex( FGAME_CS_MODELS + e->s.modelindex ) : "";
+
+		/* anim/torso_anim keep their toggle bits (9, 10, 12) masked off, as in the traces */
+		FGT_SnapAppend( &buf, &len, &cap,
+		                "ent %d type=%d eflags=%x model=\"%s\" skin=%d org=%.2f %.2f %.2f ang=%.2f %.2f %.2f"
+		                " anim=%d frame=%d torso=%d tframe=%d parent=%d tag=%d bind=%d"
+		                " ssolid=%x scale=%.3f alpha=%.3f rfx=%x rfx2=%x light=%x loop=%d ground=%d"
+		                " svflags=%x contents=%x bmodel=%d linked=%d owner=%d solid=%d"
+		                " mins=%.2f %.2f %.2f maxs=%.2f %.2f %.2f surf=%s\n",
+		                i, e->s.eType, e->s.eFlags, model ? model : "", skin,
+		                e->s.origin[0], e->s.origin[1], e->s.origin[2],
+		                e->s.angles[0], e->s.angles[1], e->s.angles[2],
+		                anim & ~( ( 1 << 9 ) | ( 1 << 10 ) | ( 1 << 12 ) ), frameNum,
+		                torsoAnim & ~( ( 1 << 9 ) | ( 1 << 10 ) | ( 1 << 12 ) ), torsoFrame,
+		                parent, tagNum, bindparent,
+		                solid, scale, alpha, renderfx, renderfx2, constantLight, loopSound, groundEnt,
+		                t->svFlags, t->contents, t->bmodel ? 1 : 0, t->linked ? 1 : 0, t->ownerNum, (int)t->solid,
+		                t->mins[0], t->mins[1], t->mins[2], t->maxs[0], t->maxs[1], t->maxs[2],
+		                surf[0] ? surf : "-" );
+	}
+
+	Com_sprintf( path, sizeof( path ), "fgame_snapshots/%s.txt", name );
+	if ( buf )
+	{
+		FS_WriteFile( path, buf, len );
+		free( buf );
+	}
+	Com_Printf( "fgame_snapshot: wrote '%s' (map %s, frame %d, levelTime %d)\n", path, mapname ? mapname : "", frame, levelTime );
+}
+
+static void FGT_SnapshotOnSpawn( void )
+{
+	s_fgtSnapFrames = FGT_SnapshotArmed() ? 0 : -1;
+}
+
+static void FGT_SnapshotOnRunFrame( int levelTime )
+{
+	int want;
+
+	if ( s_fgtSnapFrames < 0 ) return;
+	s_fgtSnapFrames++;
+	want = Cvar_VariableIntegerValue( "sv_fgame_snapshot_frame" );
+	if ( want < 1 ) want = 1;
+	if ( s_fgtSnapFrames != want ) return;
+
+	FGT_WriteSnapshot( Cvar_VariableString( "sv_fgame_snapshot" ), sv_mapname->string, levelTime, s_fgtSnapFrames );
+	s_fgtSnapFrames = -1;
+	if ( Cvar_VariableIntegerValue( "sv_fgame_snapshot_quit" ) )
+	{
+		Cbuf_AddText( "quit\n" );
+	}
+}
+
+static void SV_FGame_Snapshot_f( void )
+{
+	if ( Cmd_Argc() < 2 )
+	{
+		Com_Printf( "Usage: fgame_snapshot <name>   (writes fgame_snapshots/<name>.txt)\n" );
+		return;
+	}
+	if ( !SV_FGame_Active() || !s_fge )
+	{
+		Com_Printf( "fgame_snapshot: no map loaded\n" );
+		return;
+	}
+	FGT_WriteSnapshot( Cmd_Argv( 1 ), sv_mapname->string, svs.time, -1 );
+}
+
+/* --------------------------------------------------------------------------
  * Differential Replayer
  * -------------------------------------------------------------------------- */
 

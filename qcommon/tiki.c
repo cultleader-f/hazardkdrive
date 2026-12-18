@@ -937,6 +937,36 @@ static void TIKI_ParseAnimations( tiki_parse_state_t *ps, tiki_lexer_t *lex )
 
 static int TIKI_SkelFrameStride( const skelAnimHeader_t *sah );
 
+/* Skeletal animation header fields by version. Version 2 (.ska written by the
+ * older exporter: cardguard club, fire imp, magma men, both queens, eyestaff, ...)
+ * has no 'type' field, so numFrames, numbones, totaltime, frametime and
+ * totaldelta sit 4 bytes earlier than in version 3; ofsFrames is at 0x68 in
+ * both (as in the renderer's R_ValidateSkelFrame_V2). */
+static int TIKI_SkelNumFrames( const skelAnimHeader_t *sah )
+{
+	return sah->version == 2 ? *(const int32_t *)( (const uint8_t *)sah + 0x48 ) : sah->numFrames;
+}
+
+static int TIKI_SkelNumBones( const skelAnimHeader_t *sah )
+{
+	return sah->version == 2 ? *(const int32_t *)( (const uint8_t *)sah + 0x4c ) : sah->numbones;
+}
+
+static float TIKI_SkelTotalTime( const skelAnimHeader_t *sah )
+{
+	return sah->version == 2 ? *(const float *)( (const uint8_t *)sah + 0x50 ) : sah->totaltime;
+}
+
+static float TIKI_SkelFrameTime( const skelAnimHeader_t *sah )
+{
+	return sah->version == 2 ? *(const float *)( (const uint8_t *)sah + 0x54 ) : sah->frametime;
+}
+
+static const float *TIKI_SkelTotalDelta( const skelAnimHeader_t *sah )
+{
+	return sah->version == 2 ? (const float *)( (const uint8_t *)sah + 0x58 ) : sah->totaldelta;
+}
+
 /* -------------------------------------------------------------------------
  * Registration & Cache
  * ------------------------------------------------------------------------- */
@@ -1048,7 +1078,7 @@ int TIKI_RegisterTiki( const char *name )
 	if ( ps->skelIndex < 0 && ps->numAnims > 0 )
 	{
 		const tikiHeader_t *th = (const tikiHeader_t *)TIKI_GetAnim( ps->anims[0].handle );
-		if ( th && th->numSurfaces > 0 && th->numSurfaces <= TIKI_MAX_SURFS_PARSE )
+		if ( th && *(const int *)th == *(const int *)"TAN " && th->numSurfaces > 0 && th->numSurfaces <= TIKI_MAX_SURFS_PARSE )
 		{
 			dtikisurface_t ordered[TIKI_MAX_SURFS_PARSE];
 			const uint8_t *sp = (const uint8_t *)th + th->ofsSurfaces;
@@ -1120,7 +1150,7 @@ int TIKI_RegisterTiki( const char *name )
 	else if ( ps->numAnims > 0 )
 	{
 		const tikiHeader_t *th = (const tikiHeader_t *)TIKI_GetAnim( ps->anims[0].handle );
-		dt->num_tags = th ? th->numTags : 0;
+		dt->num_tags = ( th && *(const int *)th == *(const int *)"TAN " ) ? th->numTags : 0;
 	}
 
 	/* Model bounds: Alice's TIKI_FillTIKIStructure/Skel add every frame's
@@ -1135,13 +1165,17 @@ int TIKI_RegisterTiki( const char *name )
 		for ( a = 0; a < ps->numAnims; a++ )
 		{
 			const uint8_t *anim = (const uint8_t *)TIKI_GetAnim( ps->anims[a].handle );
-			int numFrames, stride;
+			int numFrames, stride, animSize;
 			const uint8_t *frames;
 			if ( !anim ) continue;
-			if ( ps->skelIndex >= 0 )
+			animSize = s_anims[ps->anims[a].handle].size;
+			/* Go by each animation file's own ident: a skeletal TIKI can list a
+			 * .tan animation (and a .tan TIKI a .ska one), and reading one with the
+			 * other's layout ran off the end of the file (jlair1, qlair, wforest). */
+			if ( *(const int *)anim == *(const int *)"SKAN" )
 			{
 				const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
-				numFrames = sah->numFrames;
+				numFrames = TIKI_SkelNumFrames( sah );
 				stride = TIKI_SkelFrameStride( sah );
 				frames = anim + sah->ofsFrames;
 			}
@@ -1151,6 +1185,14 @@ int TIKI_RegisterTiki( const char *name )
 				numFrames = th->numFrames;
 				stride = (int)sizeof( tikiFrame_t );
 				frames = anim + th->ofsFrames;
+			}
+			/* Never read past the file: skip an animation whose frame block does not fit */
+			if ( numFrames < 0 || stride < 24 || frames < anim ||
+			     (int64_t)( frames - anim ) + (int64_t)numFrames * stride > animSize )
+			{
+				Com_DPrintf( "TIKI_RegisterTiki: '%s': animation '%s' frames out of range, skipped for bounds\n",
+				             norm, s_anims[ps->anims[a].handle].name );
+				continue;
 			}
 			for ( f = 0; f < numFrames; f++ )
 			{
@@ -1474,7 +1516,7 @@ int TIKI_Anim_NumFrames( int handle, int animnum )
 	if ( !ad ) return 0;
 	anim = TIKI_GetAnim( ad->handle );
 	if ( !anim ) return 0;
-	return ( dt->skelIndex >= 0 ) ? ( (const skelAnimHeader_t *)anim )->numFrames
+	return ( dt->skelIndex >= 0 ) ? TIKI_SkelNumFrames( (const skelAnimHeader_t *)anim )
 	                              : ( (const tikiHeader_t *)anim )->numFrames;
 }
 
@@ -1486,7 +1528,7 @@ float TIKI_Anim_Time( int handle, int animnum )
 	if ( !ad ) return 0.0f;
 	anim = TIKI_GetAnim( ad->handle );
 	if ( !anim ) return 0.0f;
-	return ( dt->skelIndex >= 0 ) ? ( (const skelAnimHeader_t *)anim )->totaltime
+	return ( dt->skelIndex >= 0 ) ? TIKI_SkelTotalTime( (const skelAnimHeader_t *)anim )
 	                              : ( (const tikiHeader_t *)anim )->totaltime;
 }
 
@@ -1499,7 +1541,7 @@ void TIKI_Anim_Delta( int handle, int animnum, vec3_t delta )
 	anim = TIKI_GetAnim( ad->handle );
 	if ( !anim ) { VectorClear( delta ); return; }
 	if ( dt->skelIndex >= 0 )
-		VectorScale( ( (const skelAnimHeader_t *)anim )->totaldelta, dt->load_scale, delta );
+		VectorScale( TIKI_SkelTotalDelta( (const skelAnimHeader_t *)anim ), dt->load_scale, delta );
 	else
 		VectorScale( ( (const tikiHeader_t *)anim )->totaldelta, dt->load_scale, delta );
 }
@@ -1507,7 +1549,7 @@ void TIKI_Anim_Delta( int handle, int animnum, vec3_t delta )
 static int TIKI_SkelFrameStride( const skelAnimHeader_t *sah )
 {
 	int boneSize = ( sah->version == 2 ) ? 28 : (int)sizeof( skelBone_t );
-	return (int)offsetof( skelFrame_t, bones ) + sah->numbones * boneSize;
+	return (int)offsetof( skelFrame_t, bones ) + TIKI_SkelNumBones( sah ) * boneSize;
 }
 
 void TIKI_Anim_AbsoluteDelta( int handle, int animnum, vec3_t delta )
@@ -1525,7 +1567,7 @@ void TIKI_Anim_AbsoluteDelta( int handle, int animnum, vec3_t delta )
 	{
 		const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
 		int stride = TIKI_SkelFrameStride( sah );
-		for ( f = 0; f < sah->numFrames; f++ )
+		for ( f = 0; f < TIKI_SkelNumFrames( sah ); f++ )
 		{
 			const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + f * stride );
 			for ( k = 0; k < 3; k++ )
@@ -1612,7 +1654,7 @@ void TIKI_Frame_Delta( int handle, int animnum, int framenum, vec3_t delta )
 	if ( dt->skelIndex >= 0 )
 	{
 		const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
-		if ( framenum >= 0 && framenum < sah->numFrames )
+		if ( framenum >= 0 && framenum < TIKI_SkelNumFrames( sah ) )
 		{
 			int stride = TIKI_SkelFrameStride( sah );
 			const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + framenum * stride );
@@ -1638,7 +1680,7 @@ float TIKI_Frame_Time( int handle, int animnum, int framenum )
 	if ( !ad ) return 0.0f;
 	anim = TIKI_GetAnim( ad->handle );
 	if ( !anim ) return 0.0f;
-	if ( dt->skelIndex >= 0 ) return ( (const skelAnimHeader_t *)anim )->frametime;
+	if ( dt->skelIndex >= 0 ) return TIKI_SkelFrameTime( (const skelAnimHeader_t *)anim );
 	else
 	{
 		const tikiHeader_t *th = (const tikiHeader_t *)anim;
@@ -1659,8 +1701,8 @@ void TIKI_Frame_Bounds( int handle, int animnum, int framenum, float scale, vec3
 	if ( dt->skelIndex >= 0 )
 	{
 		const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
-		if ( framenum < 0 || framenum >= sah->numFrames ) framenum = 0;
-		if ( sah->numFrames > 0 )
+		if ( framenum < 0 || framenum >= TIKI_SkelNumFrames( sah ) ) framenum = 0;
+		if ( TIKI_SkelNumFrames( sah ) > 0 )
 		{
 			int stride = TIKI_SkelFrameStride( sah );
 			const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + framenum * stride );
@@ -1683,7 +1725,7 @@ float TIKI_Frame_Radius( int handle, int animnum, int framenum )
 	if ( dt->skelIndex >= 0 )
 	{
 		const skelAnimHeader_t *sah = (const skelAnimHeader_t *)anim;
-		if ( framenum >= 0 && framenum < sah->numFrames )
+		if ( framenum >= 0 && framenum < TIKI_SkelNumFrames( sah ) )
 		{
 			int stride = TIKI_SkelFrameStride( sah );
 			const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + framenum * stride );
@@ -1838,18 +1880,18 @@ static void TIKI_ReadSkelBone( int version, const skelAnimHeader_t *sah, int fra
                                float q[4], float offset[3] )
 {
 	int k;
-	if ( !sah || sah->numFrames <= 0 || bone < 0 || bone >= sah->numbones )
+	if ( !sah || TIKI_SkelNumFrames( sah ) <= 0 || bone < 0 || bone >= TIKI_SkelNumBones( sah ) )
 	{
 		q[0] = q[1] = q[2] = 0.0f; q[3] = 1.0f;
 		offset[0] = offset[1] = offset[2] = 0.0f;
 		return;
 	}
-	if ( frame < 0 || frame >= sah->numFrames ) frame = 0;
+	if ( frame < 0 || frame >= TIKI_SkelNumFrames( sah ) ) frame = 0;
 
 	if ( version == 2 )
 	{
 		/* Alice v2: 0x28-byte frame header + 28-byte float bones (quat[4], offset[3]) */
-		int stride = 0x28 + sah->numbones * 28;
+		int stride = 0x28 + TIKI_SkelNumBones( sah ) * 28;
 		const float *bf = (const float *)( (const uint8_t *)sah + sah->ofsFrames + frame * stride + 0x28 + bone * 28 );
 		for ( k = 0; k < 4; k++ ) q[k] = bf[k];
 		for ( k = 0; k < 3; k++ ) offset[k] = bf[4 + k];
@@ -1857,7 +1899,7 @@ static void TIKI_ReadSkelBone( int version, const skelAnimHeader_t *sah, int fra
 	else
 	{
 		/* FAKK2 v3: compressed short bones */
-		int stride = (int)offsetof( skelFrame_t, bones ) + sah->numbones * (int)sizeof( skelBone_t );
+		int stride = (int)offsetof( skelFrame_t, bones ) + TIKI_SkelNumBones( sah ) * (int)sizeof( skelBone_t );
 		const skelFrame_t *sf = (const skelFrame_t *)( (const uint8_t *)sah + sah->ofsFrames + frame * stride );
 		const skelBone_t *sb = &sf->bones[bone];
 		for ( k = 0; k < 4; k++ ) q[k] = (float)sb->shortQuat[k] / (float)TIKI_BONE_QUAT_MULTIPLIER;
