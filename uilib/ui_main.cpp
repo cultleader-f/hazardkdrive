@@ -437,6 +437,7 @@ static void UIE_Init( gameType_t game, int vidWidth, int vidHeight )
 
 	// 0 silences the buttons' hover sounds (FAKK2 says each button's name)
 	uii.Cvar_Create( "ui_hoversounds", "1", UILIB_CVAR_ARCHIVE );
+	uii.Cvar_Create( "ui_mouseSpeed", "1", UILIB_CVAR_ARCHIVE );
 
 	UI_ClearDrawCache();
 	UI_LoadMenus();
@@ -559,13 +560,27 @@ static void UIE_CharEvent( int ch )
 
 static void UIE_MouseEvent( int dx, int dy )
 {
-	ui.mouseX += dx;
-	ui.mouseY += dy;
+	static float fracX = 0.0f;
+	static float fracY = 0.0f;
+	float speed = uii.Cvar_GetValue( "ui_mouseSpeed" );
+	if ( speed < 0.1f ) speed = 0.1f;
+	if ( speed > 5.0f ) speed = 5.0f;
+	float scale = ( ( ui.vidHeight > 480 ) ? ( ui.vidHeight / 480.0f ) : 1.0f ) * speed;
 
-	if ( ui.mouseX < 0 )                ui.mouseX = 0;
-	if ( ui.mouseX > ui.vidWidth - 1 )  ui.mouseX = ui.vidWidth - 1;
-	if ( ui.mouseY < 0 )                ui.mouseY = 0;
-	if ( ui.mouseY > ui.vidHeight - 1 ) ui.mouseY = ui.vidHeight - 1;
+	fracX += dx * scale;
+	fracY += dy * scale;
+	int stepX = (int)fracX;
+	int stepY = (int)fracY;
+	fracX -= stepX;
+	fracY -= stepY;
+
+	ui.mouseX += stepX;
+	ui.mouseY += stepY;
+
+	if ( ui.mouseX < 0 )                { ui.mouseX = 0; fracX = 0.0f; }
+	if ( ui.mouseX > ui.vidWidth - 1 )  { ui.mouseX = ui.vidWidth - 1; fracX = 0.0f; }
+	if ( ui.mouseY < 0 )                { ui.mouseY = 0; fracY = 0.0f; }
+	if ( ui.mouseY > ui.vidHeight - 1 ) { ui.mouseY = ui.vidHeight - 1; fracY = 0.0f; }
 
 	UI_MouseMoved();
 }
