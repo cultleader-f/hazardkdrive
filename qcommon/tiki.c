@@ -2152,6 +2152,7 @@ qboolean TIKI_Alias_Add( int handle, const char *alias, const char *name, const 
 {
 	tiki_slot_t *slot;
 	tiki_alias_entry_t *e;
+	int i;
 	(void)parameters;
 	if ( handle < 0 || handle >= TIKI_MAX_MODELS || !s_tikis[handle].inUse || !alias || !name ) return qfalse;
 	slot = &s_tikis[handle];
@@ -2159,6 +2160,12 @@ qboolean TIKI_Alias_Add( int handle, const char *alias, const char *name, const 
 	{
 		slot->maxAliases = 64;
 		slot->aliases = (tiki_alias_entry_t *)TIKI_Alloc( sizeof( tiki_alias_entry_t ) * slot->maxAliases );
+	}
+	/* an alias name is unique, as in the original engine: the game and cgame both register a
+	   model's aliases on a listen server, and a second copy would change the random picks */
+	for ( i = 0; i < slot->numAliases; i++ )
+	{
+		if ( !Q_stricmp( slot->aliases[i].alias, alias ) ) return qtrue;
 	}
 	if ( slot->numAliases >= slot->maxAliases ) return qfalse;
 	e = &slot->aliases[slot->numAliases++];
@@ -2212,7 +2219,13 @@ qboolean TIKI_GlobalAlias_Add( const char *alias, const char *name, const char *
 {
 	tiki_alias_entry_t *e;
 	(void)parameters;
-	if ( !alias || !name || s_numGlobalAliases >= TIKI_MAX_ALIASES ) return qfalse;
+	int i;
+	if ( !alias || !name ) return qfalse;
+	for ( i = 0; i < s_numGlobalAliases; i++ )
+	{
+		if ( !Q_stricmp( s_globalAliases[i].alias, alias ) ) return qtrue; /* unique, as above */
+	}
+	if ( s_numGlobalAliases >= TIKI_MAX_ALIASES ) return qfalse;
 	e = &s_globalAliases[s_numGlobalAliases++];
 	Q_strncpyz( e->alias, alias, sizeof( e->alias ) );
 	Q_strncpyz( e->name, name, sizeof( e->name ) );

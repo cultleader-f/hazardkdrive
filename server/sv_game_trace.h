@@ -1241,10 +1241,12 @@ static void SV_FGame_Replay_f( void )
 		case FGT_REC_SPAWN:
 		{
 			char mapBuf[64];
-			int  levelTime;
+			int  levelTime, mapLen;
 			FGT_GetStr( &r, mapBuf, sizeof( mapBuf ) );
 			levelTime = FGT_GetInt( &r );
-			if ( Q_stricmp( mapBuf, sv_mapname->string ) != 0 )
+			/* a level change names the spawn point: "map$target" */
+			mapLen = strchr( mapBuf, '$' ) ? (int)( strchr( mapBuf, '$' ) - mapBuf ) : (int)strlen( mapBuf );
+			if ( mapLen != (int)strlen( sv_mapname->string ) || Q_stricmpn( mapBuf, sv_mapname->string, mapLen ) != 0 )
 			{
 				Com_Printf( "fgame_replay: '%s' spawns map '%s', but '%s' is loaded; stopping\n",
 				            traceName, mapBuf, sv_mapname->string );
