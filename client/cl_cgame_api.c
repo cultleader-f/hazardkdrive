@@ -141,10 +141,20 @@ static void FCG_SendConsoleCommand( const char *text )
 
 static void FCG_UpdateLoadingScreen( void )
 {
-	if ( cls.state < CA_ACTIVE )
+	static int lastDrawTime;
+	int now;
+
+	if ( cls.state >= CA_ACTIVE )
 	{
-		SCR_UpdateScreen();
+		return;
 	}
+	now = Sys_Milliseconds();
+	if ( now - lastDrawTime <= 16 )
+	{
+		return;
+	}
+	lastDrawTime = now;
+	SCR_UpdateScreen();
 }
 
 static int FCG_CM_TransformedPointContents( const vec3_t p, int headnode, vec3_t origin, vec3_t angles )

@@ -50,29 +50,30 @@ int UI_RegisterModel( const std::string &name )
  * uilib keeps the scene 4:3 like the menus; anchor -1 and 1 tie it to the left
  * and right edge of a wide screen instead of the 4:3 area's.
  */
-void UI_ModelView( float posX, float posY, int anchor, uiModelDraw_t *draw )
+void UI_ModelView( float posX, float posY, int anchor, uiModelDraw_t *draw, float hudScale )
 {
 	float scale, offsetX, offsetY;
 	UI_ScreenTransform( &scale, &offsetX, &offsetY );
 
+	float s = scale * hudScale;
 	float centerX;
 	if ( anchor < 0 )
 	{
-		centerX = ( 320.0f + posX ) * scale;
+		centerX = ( 320.0f + posX ) * s;
 	}
 	else if ( anchor > 0 )
 	{
-		centerX = ui.vidWidth - ( 320.0f - posX ) * scale;
+		centerX = ui.vidWidth - ( 320.0f - posX ) * s;
 	}
 	else
 	{
 		centerX = offsetX + ( 320.0f + posX ) * scale;
 	}
-	float centerY = offsetY + ( 240.0f + posY ) * scale;
+	float centerY = ( anchor != 0 ) ? ( ui.vidHeight * 0.5f + posY * s ) : ( offsetY + ( 240.0f + posY ) * scale );
 
 	memset( draw, 0, sizeof( *draw ) );
-	draw->width = 640.0f * scale;
-	draw->height = 480.0f * scale;
+	draw->width = 640.0f * s;
+	draw->height = 480.0f * s;
 	draw->x = centerX - draw->width * 0.5f;
 	draw->y = centerY - draw->height * 0.5f;
 	draw->fovX = UI_MODEL_FOV;
@@ -95,7 +96,7 @@ void UI_ModelCenter( int model, float size, float origin[3] )
 }
 
 void UI_DrawModel3D( int model, const char *anim, int frame, const float angles[3],
-                     float posX, float posY, float size, int anchor )
+                     float posX, float posY, float size, int anchor, float hudScale )
 {
 	if ( !model || !uii.Model_Draw )
 	{
@@ -103,7 +104,7 @@ void UI_DrawModel3D( int model, const char *anim, int frame, const float angles[
 	}
 
 	uiModelDraw_t draw;
-	UI_ModelView( posX, posY, anchor, &draw );
+	UI_ModelView( posX, posY, anchor, &draw, hudScale );
 	UI_ModelCenter( model, size, draw.origin );
 	draw.model = model;
 	draw.anim = anim;
@@ -157,8 +158,11 @@ struct HudPart
 
 	void Draw( int frame, float yaw = 180.0f )
 	{
+		float hudScale = uii.Cvar_GetValue( "ui_hudScale" );
+		if ( hudScale < 0.25f ) hudScale = 0.25f;
+		if ( hudScale > 2.0f )  hudScale = 2.0f;
 		const float angles[3] = { 0.0f, yaw, 0.0f };
-		UI_DrawModel3D( model.Handle(), HUD_ANIM, frame, angles, posX, posY, size, anchor );
+		UI_DrawModel3D( model.Handle(), HUD_ANIM, frame, angles, posX, posY, size, anchor, hudScale );
 	}
 };
 
@@ -924,6 +928,7 @@ Entry points
 void UI_InitHUD( void )
 {
 	uii.Cvar_Create( "ui_hud", "1", UILIB_CVAR_ARCHIVE );
+	uii.Cvar_Create( "ui_hudScale", "1", UILIB_CVAR_ARCHIVE );
 	if ( ui.game == GAME_ALICE && !s_aliceHud )
 	{
 		s_aliceHud = new AliceHud();

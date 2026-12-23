@@ -34,6 +34,11 @@ Copy `kdrive.exe` and `OpenAL32.dll` (both in `build/`) into a FAKK2 or an Alice
 hazardkdrive keeps its own config, `kdrive.cfg`, so the original's config is left alone.<br>
 For FAKK2, use the game DLLs built from the FAKK2 SDK.
 
+## Notes:
+- ui_hudScale will shrink the UI if set to a value less than 1.0
+- ui_mouseSpeed can increase or decrease the menu movement speed of the mouse
+- ui_hoversounds if 0, silences julie's voice when moving over menu items
+
 ## Third-Party Libraries & Disclaimer
 
 This repository includes the following third-party libraries:

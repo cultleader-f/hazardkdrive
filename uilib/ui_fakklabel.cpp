@@ -369,6 +369,11 @@ void UI_DrawFakkHud( void )
 	SetHudMenu( HUD_HEALTH, true, false );
 	SetHudMenu( HUD_BOSS, uii.Client_GetPlayerStat( FAKK_STAT_BOSSHEALTH ) >= 1, true );
 
+	float hudScale = uii.Cvar_GetValue( "ui_hudScale" );
+	if ( hudScale < 0.25f ) hudScale = 0.25f;
+	if ( hudScale > 2.0f )  hudScale = 2.0f;
+
+	UI_SetDrawScale( hudScale );
 	for ( int i = 0; i < HUD_NUM_MENUS; i++ )
 	{
 		if ( s_hudState[i] == HUD_HIDDEN )
@@ -388,4 +393,5 @@ void UI_DrawFakkHud( void )
 			s_hudState[i] = HUD_HIDDEN;
 		}
 	}
+	UI_SetDrawScale( 1.0f );
 }

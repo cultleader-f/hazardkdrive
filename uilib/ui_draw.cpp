@@ -12,6 +12,7 @@
 #include <map>
 
 static float s_scale = 1.0f;   // virtual to screen pixels
+static float s_drawScale = 1.0f;
 static float s_offsetX = 0.0f; // the virtual screen's corner on the real screen
 static float s_offsetY = 0.0f;
 static float s_originX = 0.0f; // the menu being drawn
@@ -26,9 +27,14 @@ static void UI_UpdateScale( void )
 	float sx = ui.vidWidth / 640.0f;
 	float sy = ui.vidHeight / 480.0f;
 
-	s_scale = sx < sy ? sx : sy;
+	s_scale = ( sx < sy ? sx : sy ) * s_drawScale;
 	s_offsetX = ( ui.vidWidth - 640.0f * s_scale ) * 0.5f;
 	s_offsetY = ( ui.vidHeight - 480.0f * s_scale ) * 0.5f;
+}
+
+void UI_SetDrawScale( float mult )
+{
+	s_drawScale = ( mult > 0.0f ) ? mult : 1.0f;
 }
 
 void UI_ScreenTransform( float *scale, float *offsetX, float *offsetY )

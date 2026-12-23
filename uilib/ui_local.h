@@ -55,6 +55,7 @@ float UI_TextWidth( fontheader_t *font, const char *text );  // virtual pixels a
 float UI_FontHeight( fontheader_t *font );                   // virtual pixels at scale 1
 fontheader_t *UI_DefaultFont( void );
 void  UI_ScreenTransform( float *scale, float *offsetX, float *offsetY ); // virtual to screen: screen = offset + virtual * scale
+void  UI_SetDrawScale( float mult );
 void  UI_ClipToVirtualScreen( bool clip );
 void  UI_ClipToRect( const UIRect &rect );                // the scissor to a virtual rect (under the origin)
 
@@ -100,11 +101,11 @@ void  UI_ListMenus( void );
 /* ui_hud.cpp: 3D models and Alice's HUD */
 int   UI_RegisterModel( const std::string &name );
 // the scene for a model whose centre lands at (320 + posX, 240 + posY) virtual
-void  UI_ModelView( float posX, float posY, int anchor, uiModelDraw_t *draw );
+void  UI_ModelView( float posX, float posY, int anchor, uiModelDraw_t *draw, float hudScale = 1.0f );
 // where a model's centre goes so its largest side is 1/size of the view
 void  UI_ModelCenter( int model, float size, float origin[3] );
 void  UI_DrawModel3D( int model, const char *anim, int frame, const float angles[3],
-                      float posX, float posY, float size, int anchor );
+                      float posX, float posY, float size, int anchor, float hudScale = 1.0f );
 void  UI_InitHUD( void );
 void  UI_ShutdownHUD( void );
 void  UI_DrawHUD( int realtime );
