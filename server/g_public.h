@@ -35,6 +35,7 @@ version 2 or later (see COPYING.txt).
 #define FGAME_PMF_CAMERA_VIEW   ( 1 << 8 )
 #define FGAME_SVF_NOCLIENT      ( 1 << 0 )
 #define FGAME_SVF_BROADCAST     ( 1 << 2 )
+#define FGAME_SVF_PORTAL        ( 1 << 3 )
 #define FGAME_SVF_SENDONCE      ( 1 << 14 )
 #define FGAME_SVF_SENT          ( 1 << 15 )
 

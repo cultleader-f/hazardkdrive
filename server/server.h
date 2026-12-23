@@ -343,7 +343,7 @@ void SV_FGame_GetPlayerState( int clientNum, playerState_t *out );
 void SV_FGame_SetClientPing( int clientNum, int ping );
 void SV_FGame_GetSnapshotOrigin( int clientNum, vec3_t out );
 void SV_FGame_GetEntityState( int entNum, entityState_t *out );
-int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNum, const vec3_t viewOrg );
+int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNum, const vec3_t viewOrg, byte *areabits, int *areabytes );
 void SV_FGame_WritePersistant( const char *filename );
 void SV_FGame_SetPendingPersistant( const char *filename );
 void SV_FGame_WriteLevel( const char *filename, qboolean autosave );

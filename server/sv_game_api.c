@@ -2038,7 +2038,7 @@ void SV_FGame_GetEntityState( int entNum, entityState_t *out )
 	}
 }
 
-int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNum, const vec3_t viewOrg )
+int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNum, const vec3_t viewOrg, byte *areabits, int *areabytes )
 {
 	byte added[MAX_GENTITIES];
 	int i, k, count = 0;
@@ -2236,6 +2236,103 @@ int SV_FGame_GatherSnapshotEntities( int *outNums, int maxNums, int skipClientNu
 		added[i] = 1;
 		outNums[count++] = i;
 	}
+
+	/* Pass 3: for any visible SVF_PORTAL entity, merge its origin2 areabits
+	 * into the snapshot areabits (so the renderer doesn't area-cull the portal
+	 * destination room) and include entities visible from origin2. */
+	{
+		int baseCount = count;
+		int p;
+		for ( p = 0; p < baseCount; p++ )
+		{
+			gentity_t *pent = SV_FGame_GentityNum( outNums[p] );
+			gentity_tail_t *ptail;
+			int pleaf, pcluster, parea;
+			const byte *pbitvector;
+
+			if ( !pent ) continue;
+			ptail = FG_EntTail( pent );
+			if ( !( ptail->svFlags & FGAME_SVF_PORTAL ) ) continue;
+
+			pleaf = CM_PointLeafnum( pent->s.origin2 );
+			pcluster = CM_LeafCluster( pleaf );
+			parea = CM_LeafArea( pleaf );
+			if ( areabits && parea >= 0 )
+			{
+				byte portalBits[MAX_MAP_AREA_BYTES];
+				int pbytes, b;
+				Com_Memset( portalBits, 0, sizeof( portalBits ) );
+				pbytes = CM_WriteAreaBits( portalBits, parea );
+				if ( areabytes && pbytes > *areabytes ) *areabytes = pbytes;
+				for ( b = 0; b < MAX_MAP_AREA_BYTES; b++ )
+				{
+					areabits[b] |= portalBits[b];
+				}
+			}
+			if ( pcluster < 0 ) continue;
+			pbitvector = CM_ClusterPVS( pcluster );
+			if ( !pbitvector ) continue;
+
+			for ( i = 0; i < limit && count < maxNums; i++ )
+			{
+				gentity_t *ent;
+				gentity_tail_t *tail;
+				svEntity_t *svEnt;
+				int parentNum;
+				qboolean vis = qfalse;
+
+				if ( added[i] ) continue;
+				ent = SV_FGame_GentityNum( i );
+				if ( !ent ) continue;
+				tail = FG_EntTail( ent );
+				if ( !tail->inuse || !tail->linked || ( tail->svFlags & FGAME_SVF_NOCLIENT ) ) continue;
+				if ( FG_ParentHidden( ent ) ) continue;
+
+				parentNum = FG_EntParentNum( ent );
+				svEnt = &sv.svEntities[i];
+				if ( parentNum != ENTITYNUM_NONE && parentNum >= 0 && parentNum < limit )
+				{
+					if ( added[parentNum] )
+					{
+						added[i] = 1;
+						outNums[count++] = i;
+						continue;
+					}
+					svEnt = &sv.svEntities[parentNum];
+				}
+				if ( parea >= 0 && svEnt->areanum >= 0 )
+				{
+					if ( !CM_AreasConnected( parea, svEnt->areanum ) &&
+					     ( svEnt->areanum2 < 0 || !CM_AreasConnected( parea, svEnt->areanum2 ) ) )
+					{
+						continue;
+					}
+				}
+				if ( svEnt->numClusters <= 0 )
+				{
+					vis = qtrue;
+				}
+				else
+				{
+					for ( k = 0; k < svEnt->numClusters; k++ )
+					{
+						int c = svEnt->clusternums[k];
+						if ( pbitvector[c >> 3] & ( 1 << ( c & 7 ) ) )
+						{
+							vis = qtrue;
+							break;
+						}
+					}
+				}
+				if ( vis )
+				{
+					added[i] = 1;
+					outNums[count++] = i;
+				}
+			}
+		}
+	}
+
 	s_lastGatheredCount = count;
 	return count;
 }

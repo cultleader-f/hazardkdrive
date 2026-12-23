@@ -346,7 +346,8 @@ static void SV_BuildClientSnapshot( client_t *client )
 	clientarea = CM_LeafArea( leafnum );
 	frame->areabytes = CM_WriteAreaBits( frame->areabits, clientarea );
 	entityNumbers.numSnapshotEntities = SV_FGame_GatherSnapshotEntities(
-		entityNumbers.snapshotEntities, MAX_SNAPSHOT_ENTITIES, clientNum, org );
+		entityNumbers.snapshotEntities, MAX_SNAPSHOT_ENTITIES, clientNum, org,
+		frame->areabits, &frame->areabytes );
 
 	// if there were portals visible, there may be out of order entities
 	// in the list which will need to be resorted for the delta compression
