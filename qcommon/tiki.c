@@ -1460,6 +1460,13 @@ int TIKI_Anim_NumForName( int handle, const char *name )
 	return -1;
 }
 
+static int ( *s_tikiRand )( void ) = rand;
+
+void TIKI_SetRandSource( int ( *fn )( void ) )
+{
+	s_tikiRand = fn ? fn : rand;
+}
+
 int TIKI_Anim_Random( int handle, const char *name )
 {
 	dtiki_t *dt = TIKI_GetTiki( handle );
@@ -1493,7 +1500,7 @@ int TIKI_Anim_Random( int handle, const char *name )
 		return matches[0];
 	}
 	{
-		float r = ( (float)( rand() & 0x7FFF ) / 32768.0f ) * totalWeight;
+		float r = ( (float)( s_tikiRand() & 0x7FFF ) / 32768.0f ) * totalWeight;
 		float acc = 0.0f;
 		for ( i = 0; i < matchCount; i++ )
 		{
@@ -2173,7 +2180,7 @@ const char *TIKI_Alias_FindRandom( int handle, const char *alias )
 		if ( TIKI_AnimNameMatches( slot->aliases[i].alias, alias, nameLen ) ) matches++;
 	}
 	if ( matches == 0 ) return NULL;
-	pick = rand() % matches;
+	pick = s_tikiRand() % matches;
 	for ( i = 0; i < slot->numAliases; i++ )
 	{
 		if ( TIKI_AnimNameMatches( slot->aliases[i].alias, alias, nameLen ) && pick-- == 0 )
@@ -2199,6 +2206,8 @@ const char *TIKI_Alias_FindDialog( int handle, const char *alias, int random, in
 	return TIKI_Alias_FindRandom( handle, alias );
 }
 
+static int s_globalAliasGen;
+
 qboolean TIKI_GlobalAlias_Add( const char *alias, const char *name, const char *parameters )
 {
 	tiki_alias_entry_t *e;
@@ -2208,6 +2217,7 @@ qboolean TIKI_GlobalAlias_Add( const char *alias, const char *name, const char *
 	Q_strncpyz( e->alias, alias, sizeof( e->alias ) );
 	Q_strncpyz( e->name, name, sizeof( e->name ) );
 	e->weight = 1.0f;
+	s_globalAliasGen++;
 	return qtrue;
 }
 
@@ -2221,7 +2231,7 @@ const char *TIKI_GlobalAlias_FindRandom( const char *alias )
 		if ( TIKI_AnimNameMatches( s_globalAliases[i].alias, alias, nameLen ) ) matches++;
 	}
 	if ( matches == 0 ) return NULL;
-	pick = rand() % matches;
+	pick = s_tikiRand() % matches;
 	for ( i = 0; i < s_numGlobalAliases; i++ )
 	{
 		if ( TIKI_AnimNameMatches( s_globalAliases[i].alias, alias, nameLen ) && pick-- == 0 )
@@ -2233,4 +2243,19 @@ const char *TIKI_GlobalAlias_FindRandom( const char *alias )
 }
 
 void TIKI_GlobalAlias_Dump( void ) {}
-void TIKI_GlobalAlias_Clear( void ) { s_numGlobalAliases = 0; }
+void TIKI_GlobalAlias_Clear( void )
+{
+	s_numGlobalAliases = 0;
+	s_globalAliasGen++;
+}
+
+int TIKI_GlobalAlias_Generation( void ) { return s_globalAliasGen; }
+int TIKI_GlobalAlias_Count( void ) { return s_numGlobalAliases; }
+
+qboolean TIKI_GlobalAlias_Get( int index, const char **alias, const char **name )
+{
+	if ( index < 0 || index >= s_numGlobalAliases ) return qfalse;
+	*alias = s_globalAliases[index].alias;
+	*name = s_globalAliases[index].name;
+	return qtrue;
+}

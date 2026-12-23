@@ -56,6 +56,8 @@ qboolean         TIKI_InitCommands( int handle, qboolean isServer, tiki_cmd_engi
 const char      *TIKI_Anim_NameForNum( int handle, int animnum );
 int              TIKI_Anim_NumForName( int handle, const char *name );
 int              TIKI_Anim_Random( int handle, const char *name );
+/* random source for the *_Random / FindRandom picks; NULL restores the CRT rand() */
+void             TIKI_SetRandSource( int ( *fn )( void ) );
 int              TIKI_Anim_NumFrames( int handle, int animnum );
 float            TIKI_Anim_Time( int handle, int animnum );
 void             TIKI_Anim_Delta( int handle, int animnum, vec3_t delta );
@@ -98,6 +100,10 @@ const char      *TIKI_Alias_FindDialog( int handle, const char *alias, int rando
 
 qboolean         TIKI_GlobalAlias_Add( const char *alias, const char *name, const char *parameters );
 const char      *TIKI_GlobalAlias_FindRandom( const char *alias );
+/* the table is shared by the game, cgame and UI; the generation changes on every Add and Clear */
+int              TIKI_GlobalAlias_Generation( void );
+int              TIKI_GlobalAlias_Count( void );
+qboolean         TIKI_GlobalAlias_Get( int index, const char **alias, const char **name );
 void             TIKI_GlobalAlias_Dump( void );
 void             TIKI_GlobalAlias_Clear( void );
 

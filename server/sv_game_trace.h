@@ -7,34 +7,48 @@ version 2 or later (see COPYING.txt).
 */
 
 /*
- * sv_game_trace.h — Record/Replay Differential Testing Harness for fgamex86.dll
+ * sv_game_trace.h — Record/Replay Differential Testing Harness for fgamex86.dll (FGT3)
  *
  * Included directly by sv_game_api.c so no build-project file changes are required.
  *
  * Usage:
- *   1. Record under retail fgamex86.dll (e.g. +set com_maxfps 30):
+ *   1. Record under the retail fgamex86.dll (e.g. +set sv_fgame_library <retail dll> +set com_maxfps 30):
  *        set sv_fgame_record gvillage_intro
  *        map gvillage
- *        ... play 15-60 seconds ...
+ *        ... play ...
  *        fgame_stop
  *      Writes: base/fgame_traces/gvillage_intro.fgt
+ *      A level change or a save load during the recording ends the segment and starts the next one:
+ *      gvillage_intro_2.fgt, _3, ... Each segment is self-contained: it carries the persistant data
+ *      and the loaded level it starts from.
  *
- *   2. Replay & diff under SDK fgamex86.dll:
+ *   2. Replay under another fgamex86.dll, on the segment's own map:
  *        map gvillage
- *        fgame_replay gvillage_intro
- *      Writes: base/fgame_traces/gvillage_intro_diff.txt
+ *        fgame_replay gvillage_intro [outname]
+ *      Feeds the recorded inputs to the loaded game and writes what it does, in the same format, to
+ *      base/fgame_traces/<outname>.fgt (default <trace>_replay). alice_sdk/tools/fgame_tracerun.py
+ *      runs the replays and alice_sdk/tools/fgame_tracediff.py compares the traces.
+ *
+ * File format (FGT3): the magic, then records: tag (1 byte), payload length (int), payload.
+ * Values are little-endian ints and floats; a string is a ushort length and its bytes.
+ * The header record lists the entity fields, so readers need no copy of fgt_ent_t.
+ * Each RUNFRAME record holds the player state and the entities that changed since the previous
+ * frame: entnum, a mask of the changed fields, their values; then the entities freed.
+ * The global alias table (sound aliases the game picks from at random) is shared with the client
+ * and UI: a GALIASES record holds the whole table before the game call that first sees it changed.
  */
 
 #ifndef __SV_GAME_TRACE_H__
 #define __SV_GAME_TRACE_H__
 
-#define FGT_MAGIC_V1        0x31544746u /* 'FGT1' */
-#define FGT_MAGIC_V2        0x32544746u /* 'FGT2' */
+#include <stddef.h>
+
+#define FGT_MAGIC_V3        0x33544746u /* 'FGT3' */
+#define FGT_VERSION         3
 #define FGT_PINNED_SEED     12345
-#define FGT_MAX_SOUNDS      16
-#define FGT_MAX_WIDGETS     8
-#define FGT_MAX_CS          8
-#define FGT_MAX_ENTS        128
+#define FGT_MAX_SOUNDS      32
+#define FGT_MAX_WIDGETS     16
+#define FGT_MAX_CS          16
 
 typedef enum
 {
@@ -46,7 +60,11 @@ typedef enum
 	FGT_REC_CLIENTCMD   = 6,
 	FGT_REC_CLIENTTHINK = 7,
 	FGT_REC_RUNFRAME    = 8,
-	FGT_REC_CONSOLECMD  = 9
+	FGT_REC_CONSOLECMD  = 9,
+	FGT_REC_PERSIST     = 10, /* persistant data read at ClientBegin after a level change */
+	FGT_REC_LOADLEVEL   = 11, /* a saved level read after the spawn */
+	FGT_REC_HEADER      = 12,
+	FGT_REC_GALIASES    = 13  /* the global alias table, when something besides the game changed it */
 } fgt_rectype_t;
 
 typedef struct
@@ -55,88 +73,127 @@ typedef struct
 	char val[128];
 } fgt_cs_event_t;
 
+/* One entity as the trace sees it. Fields are listed in s_fgtEntFields. */
 typedef struct
 {
-	short  eType;
-	short  anim;
-	short  torso_anim;
-	short  solid;
+	int    eType;
+	int    eFlags;
+	char   model[64];
+	int    skin;
 	vec3_t origin;
 	vec3_t angles;
-	float  alpha;
+	int    anim;
+	int    frame;
+	int    torso_anim;
+	int    torso_frame;
+	int    parent;
+	int    tag_num;
+	int    bindparent;
+	int    groundEnt;
+	int    ssolid;
 	float  scale;
-	char   model[32]; /* basename of model (e.g. "white_rabbit.tik", "*12") */
-} fgt_ent_snap_t;
+	float  alpha;
+	int    renderfx;
+	int    renderfx2;
+	int    constantLight;
+	char   loopSound[64];
+	int    svflags;
+	int    contents;
+	int    linked;
+	int    bmodel;
+	int    solid;
+	vec3_t mins;
+	vec3_t maxs;
+	int    owner;
+	char   surf[FGAME_MAX_MODEL_SURFS * 6 + 1];
+} fgt_ent_t;
+
+typedef enum { FGT_FT_INT, FGT_FT_FLOAT, FGT_FT_VEC, FGT_FT_STR } fgt_fieldtype_t;
 
 typedef struct
 {
-	vec3_t         origin;
-	vec3_t         velocity;
-	vec3_t         viewangles;
-	vec3_t         camera_origin;
-	vec3_t         camera_angles;
-	float          fov;
-	float          blend[4];
-	int            pm_type;
-	int            pm_flags;
-	int            groundEntityNum;
-	int            stats[12];
-	int            playerAnim;
-	int            playerTorsoAnim;
-	int            numInUseEnts;
+	const char *name;
+	int         ofs;
+	int         size;
+	int         type;
+} fgt_field_t;
 
+#define FGTF( n, t ) { #n, (int)offsetof( fgt_ent_t, n ), (int)sizeof( ( (fgt_ent_t *)0 )->n ), t }
+static const fgt_field_t s_fgtEntFields[] =
+{
+	FGTF( eType, FGT_FT_INT ), FGTF( eFlags, FGT_FT_INT ), FGTF( model, FGT_FT_STR ), FGTF( skin, FGT_FT_INT ),
+	FGTF( origin, FGT_FT_VEC ), FGTF( angles, FGT_FT_VEC ), FGTF( anim, FGT_FT_INT ), FGTF( frame, FGT_FT_INT ),
+	FGTF( torso_anim, FGT_FT_INT ), FGTF( torso_frame, FGT_FT_INT ), FGTF( parent, FGT_FT_INT ),
+	FGTF( tag_num, FGT_FT_INT ), FGTF( bindparent, FGT_FT_INT ), FGTF( groundEnt, FGT_FT_INT ),
+	FGTF( ssolid, FGT_FT_INT ), FGTF( scale, FGT_FT_FLOAT ), FGTF( alpha, FGT_FT_FLOAT ),
+	FGTF( renderfx, FGT_FT_INT ), FGTF( renderfx2, FGT_FT_INT ), FGTF( constantLight, FGT_FT_INT ),
+	FGTF( loopSound, FGT_FT_STR ), FGTF( svflags, FGT_FT_INT ), FGTF( contents, FGT_FT_INT ),
+	FGTF( linked, FGT_FT_INT ), FGTF( bmodel, FGT_FT_INT ), FGTF( solid, FGT_FT_INT ),
+	FGTF( mins, FGT_FT_VEC ), FGTF( maxs, FGT_FT_VEC ), FGTF( owner, FGT_FT_INT ), FGTF( surf, FGT_FT_STR )
+};
+#undef FGTF
+#define FGT_NUM_ENT_FIELDS ( (int)( sizeof( s_fgtEntFields ) / sizeof( s_fgtEntFields[0] ) ) )
+
+typedef struct
+{
+	qboolean  recording;      /* recording the live game */
+	qboolean  replaying;      /* a replay is running (side effects are noted) */
+	qboolean  capturing;      /* the writer is active: recording, or a replay's output */
+	char      recBase[64];    /* sv_fgame_record name of the running recording session */
+	int       recSegment;     /* 1 for <name>.fgt, 2 for <name>_2.fgt, ... */
+	char      fileName[80];   /* file the writer goes to (without folder and extension) */
+	byte     *buf;
+	int       bufLen;
+	int       bufCap;
+	int       frameCount;
+
+	/* entity state written last frame (delta base) */
+	fgt_ent_t prevEnts[MAX_GENTITIES];
+	byte      prevInUse[MAX_GENTITIES];
+
+	/* per-frame side effects (recording and replay) */
 	int            numSounds;
 	char           sounds[FGT_MAX_SOUNDS][96];
 	int            numWidgets;
 	char           widgets[FGT_MAX_WIDGETS][160];
 	int            numCS;
 	fgt_cs_event_t cs[FGT_MAX_CS];
-} fgt_frame_golden_t;
-
-typedef struct
-{
-	qboolean           recording;
-	qboolean           replaying;
-	char               traceName[64];
-	byte              *buf;
-	int                bufLen;
-	int                bufCap;
-	int                frameCount;
-
-	/* Per-frame side-effect accumulator (used during both record and replay) */
-	fgt_frame_golden_t curSideEffects;
 } fgt_state_t;
 
 static fgt_state_t s_fgt;
+static int         s_fgtReplaySeed; /* seed for the game's Init while a replay restarts it */
+static int         s_fgtAliasGen = -1; /* global alias generation the trace holds; -1: none yet */
+static const byte *s_fgtAliasInit;     /* replay: the table for the game's Init (restarting it can clear it) */
+static int         s_fgtAliasInitLen;
 
 static void FGT_ResetSideEffects( void )
 {
-	s_fgt.curSideEffects.numSounds = 0;
-	s_fgt.curSideEffects.numWidgets = 0;
-	s_fgt.curSideEffects.numCS = 0;
+	s_fgt.numSounds = 0;
+	s_fgt.numWidgets = 0;
+	s_fgt.numCS = 0;
 }
 
 static void FGT_NoteSound( const char *sound_name )
 {
-	if ( ( !s_fgt.recording && !s_fgt.replaying ) || !sound_name || !sound_name[0] )
+	if ( !s_fgt.capturing || !sound_name || !sound_name[0] )
 	{
 		return;
 	}
-	if ( s_fgt.curSideEffects.numSounds < FGT_MAX_SOUNDS )
+	if ( s_fgt.numSounds < FGT_MAX_SOUNDS )
 	{
-		Q_strncpyz( s_fgt.curSideEffects.sounds[s_fgt.curSideEffects.numSounds++], sound_name, 96 );
+		Q_strncpyz( s_fgt.sounds[s_fgt.numSounds++], sound_name, 96 );
 	}
 }
 
 static void FGT_NoteWidget( const char *widget, const char *text )
 {
-	if ( !s_fgt.recording && !s_fgt.replaying )
+	if ( !s_fgt.capturing )
 	{
 		return;
 	}
-	if ( s_fgt.curSideEffects.numWidgets < FGT_MAX_WIDGETS )
+	if ( s_fgt.numWidgets < FGT_MAX_WIDGETS )
 	{
-		char *dst = s_fgt.curSideEffects.widgets[s_fgt.curSideEffects.numWidgets++];
+		char *dst = s_fgt.widgets[s_fgt.numWidgets++];
 		Q_strncpyz( dst, widget ? widget : "", 160 );
 		Q_strcat( dst, 160, ":" );
 		Q_strcat( dst, 160, text ? text : "" );
@@ -145,7 +202,7 @@ static void FGT_NoteWidget( const char *widget, const char *text )
 
 static void FGT_NoteConfigstring( int index, const char *val )
 {
-	if ( !s_fgt.recording && !s_fgt.replaying )
+	if ( !s_fgt.capturing )
 	{
 		return;
 	}
@@ -154,19 +211,23 @@ static void FGT_NoteConfigstring( int index, const char *val )
 	{
 		return;
 	}
-	if ( s_fgt.curSideEffects.numCS < FGT_MAX_CS )
+	if ( s_fgt.numCS < FGT_MAX_CS )
 	{
-		fgt_cs_event_t *e = &s_fgt.curSideEffects.cs[s_fgt.curSideEffects.numCS++];
+		fgt_cs_event_t *e = &s_fgt.cs[s_fgt.numCS++];
 		e->index = index;
 		Q_strncpyz( e->val, val ? val : "", sizeof( e->val ) );
 	}
 }
 
-static void FGT_StopRecording( void );
+/* --------------------------------------------------------------------------
+ * Writer
+ * -------------------------------------------------------------------------- */
+
+static void FGT_CloseWriter( qboolean save );
 
 static void FGT_WriteBytes( const void *data, int len )
 {
-	if ( !s_fgt.recording || len <= 0 ) return;
+	if ( !s_fgt.capturing || len <= 0 ) return;
 	if ( s_fgt.bufLen + len > s_fgt.bufCap )
 	{
 		int   newCap = ( s_fgt.bufCap > 0 ) ? ( s_fgt.bufCap * 2 ) : ( 1024 * 1024 );
@@ -175,8 +236,8 @@ static void FGT_WriteBytes( const void *data, int len )
 		newBuf = (byte *)realloc( s_fgt.buf, (size_t)newCap );
 		if ( !newBuf )
 		{
-			Com_Printf( "fgame_record: out of memory growing trace buffer to %d bytes — stopping\n", newCap );
-			FGT_StopRecording();
+			Com_Printf( "fgame trace: out of memory growing the buffer to %d bytes, stopping\n", newCap );
+			FGT_CloseWriter( qtrue );
 			return;
 		}
 		s_fgt.buf = newBuf;
@@ -186,60 +247,123 @@ static void FGT_WriteBytes( const void *data, int len )
 	s_fgt.bufLen += len;
 }
 
-static void FGT_CaptureGolden( fgt_frame_golden_t *out )
+static void FGT_PutInt( int v ) { FGT_WriteBytes( &v, 4 ); }
+static void FGT_PutFloat( float v ) { FGT_WriteBytes( &v, 4 ); }
+static void FGT_PutVec( const vec3_t v ) { FGT_WriteBytes( v, 12 ); }
+
+static void FGT_PutStr( const char *s )
 {
-	fakk_playerState_t *ps = FG_ClientPS( 0 );
-	gentity_t     *pEnt = SV_FGame_GentityNum( 0 );
-	int                  i, limit, inuseCount = 0;
-
-	Com_Memset( out, 0, sizeof( *out ) );
-	if ( ps )
-	{
-		VectorCopy( ps->origin, out->origin );
-		VectorCopy( ps->velocity, out->velocity );
-		VectorCopy( ps->viewangles, out->viewangles );
-		VectorCopy( ps->camera_origin, out->camera_origin );
-		VectorCopy( ps->camera_angles, out->camera_angles );
-		out->fov = ps->fov;
-		for ( i = 0; i < 4; i++ ) out->blend[i] = ps->blend[i];
-		out->pm_type = ps->pm_type;
-		out->pm_flags = ps->pm_flags;
-		out->groundEntityNum = ps->groundEntityNum;
-		for ( i = 0; i < 12; i++ ) out->stats[i] = ps->stats[i];
-	}
-	if ( pEnt )
-	{
-		out->playerAnim = pEnt->s.anim & ~( ( 1 << 9 ) | ( 1 << 10 ) | ( 1 << 12 ) );
-		out->playerTorsoAnim = pEnt->s.torso_anim & ~( ( 1 << 9 ) | ( 1 << 10 ) | ( 1 << 12 ) );
-	}
-	if ( s_fge && s_fge->gentities )
-	{
-		limit = s_fge->num_entities;
-		if ( limit > MAX_GENTITIES ) limit = MAX_GENTITIES;
-		for ( i = 0; i < limit; i++ )
-		{
-			gentity_t *e = SV_FGame_GentityNum( i );
-			if ( e && FG_EntTail( e )->inuse ) inuseCount++;
-		}
-	}
-	out->numInUseEnts = inuseCount;
-
-	out->numSounds = s_fgt.curSideEffects.numSounds;
-	for ( i = 0; i < out->numSounds; i++ )
-	{
-		Q_strncpyz( out->sounds[i], s_fgt.curSideEffects.sounds[i], sizeof( out->sounds[i] ) );
-	}
-	out->numWidgets = s_fgt.curSideEffects.numWidgets;
-	for ( i = 0; i < out->numWidgets; i++ )
-	{
-		Q_strncpyz( out->widgets[i], s_fgt.curSideEffects.widgets[i], sizeof( out->widgets[i] ) );
-	}
-	out->numCS = s_fgt.curSideEffects.numCS;
-	for ( i = 0; i < out->numCS; i++ )
-	{
-		out->cs[i] = s_fgt.curSideEffects.cs[i];
-	}
+	unsigned short n = (unsigned short)( s ? strlen( s ) : 0 );
+	FGT_WriteBytes( &n, 2 );
+	FGT_WriteBytes( s, n );
 }
+
+static void FGT_PutBlob( const void *data, int len )
+{
+	FGT_PutInt( len );
+	FGT_WriteBytes( data, len );
+}
+
+/* starts a record; returns the offset to pass to FGT_EndRec */
+static int FGT_BeginRec( int tag )
+{
+	byte t = (byte)tag;
+	int  start;
+	FGT_WriteBytes( &t, 1 );
+	start = s_fgt.bufLen;
+	FGT_PutInt( 0 );
+	return start;
+}
+
+static void FGT_EndRec( int start )
+{
+	int len;
+	if ( !s_fgt.capturing || start + 4 > s_fgt.bufLen ) return;
+	len = s_fgt.bufLen - start - 4;
+	Com_Memcpy( s_fgt.buf + start, &len, 4 );
+}
+
+/* copies a whole record (tag + length + payload) */
+static void FGT_CopyRec( int tag, const byte *payload, int len )
+{
+	int r = FGT_BeginRec( tag );
+	FGT_WriteBytes( payload, len );
+	FGT_EndRec( r );
+}
+
+/* settings that change what the game does; a replay must run with the recording's values
+   (sv_maxclients 1 makes the game create the player at the spawn, 8 at ClientBegin) */
+static const char *s_fgtCvars[] = { "sv_maxclients", "skill", "sv_cheats", "g_gametype", "sv_fps" };
+
+static void FGT_WriteHeader( void )
+{
+	int  r = FGT_BeginRec( FGT_REC_HEADER );
+	int  i;
+	char cvars[512];
+	FGT_PutInt( FGT_VERSION );
+	FGT_PutStr( s_fgameDllPath );
+	FGT_PutInt( FGT_NUM_ENT_FIELDS );
+	for ( i = 0; i < FGT_NUM_ENT_FIELDS; i++ )
+	{
+		FGT_PutStr( s_fgtEntFields[i].name );
+		FGT_PutInt( s_fgtEntFields[i].type );
+	}
+	cvars[0] = '\0';
+	for ( i = 0; i < (int)( sizeof( s_fgtCvars ) / sizeof( s_fgtCvars[0] ) ); i++ )
+	{
+		Q_strcat( cvars, sizeof( cvars ), va( "%s%s %s", i ? "\n" : "", s_fgtCvars[i], Cvar_VariableString( s_fgtCvars[i] ) ) );
+	}
+	FGT_PutStr( cvars );
+	FGT_EndRec( r );
+}
+
+static void FGT_ResetDelta( void )
+{
+	Com_Memset( s_fgt.prevInUse, 0, sizeof( s_fgt.prevInUse ) );
+}
+
+static void FGT_OpenWriter( const char *fileName )
+{
+	unsigned int magic = FGT_MAGIC_V3;
+	if ( s_fgt.buf )
+	{
+		free( s_fgt.buf );
+		s_fgt.buf = NULL;
+	}
+	s_fgt.bufLen = 0;
+	s_fgt.bufCap = 0;
+	s_fgt.frameCount = 0;
+	s_fgt.capturing = qtrue;
+	Q_strncpyz( s_fgt.fileName, fileName, sizeof( s_fgt.fileName ) );
+	FGT_ResetSideEffects();
+	FGT_ResetDelta();
+	FGT_WriteBytes( &magic, sizeof( magic ) );
+	FGT_WriteHeader();
+}
+
+static void FGT_CloseWriter( qboolean save )
+{
+	char path[MAX_QPATH];
+	if ( !s_fgt.capturing ) return;
+	s_fgt.capturing = qfalse;
+	if ( save && s_fgt.buf && s_fgt.bufLen > 4 )
+	{
+		Com_sprintf( path, sizeof( path ), "fgame_traces/%s.fgt", s_fgt.fileName );
+		FS_WriteFile( path, s_fgt.buf, s_fgt.bufLen );
+		Com_Printf( "fgame trace: wrote '%s' (%d frames, %d bytes)\n", path, s_fgt.frameCount, s_fgt.bufLen );
+	}
+	if ( s_fgt.buf )
+	{
+		free( s_fgt.buf );
+		s_fgt.buf = NULL;
+	}
+	s_fgt.bufLen = 0;
+	s_fgt.bufCap = 0;
+}
+
+/* --------------------------------------------------------------------------
+ * Capture
+ * -------------------------------------------------------------------------- */
 
 static void FGT_ModelBasename( const char *full, char *out, int outSize )
 {
@@ -257,229 +381,436 @@ static void FGT_ModelBasename( const char *full, char *out, int outSize )
 	Q_strncpyz( out, slash, outSize );
 }
 
-static int FGT_CaptureEntities( fgt_ent_snap_t *outEnts, int maxEnts )
+#define FGT_ANIM_MASK( a ) ( ( a ) & ~( ( 1 << 9 ) | ( 1 << 10 ) | ( 1 << 12 ) ) ) /* toggle bits off */
+
+static void FGT_CaptureEnt( gentity_t *e, fgt_ent_t *o )
 {
-	int      i, limit, count = 0;
-	qboolean isAlice = ( Com_TargetGame() == GAME_ALICE );
+	gentity_tail_t *t = FG_EntTail( e );
+	qboolean        isAlice = ( Com_TargetGame() == GAME_ALICE );
+	const byte     *surfaces;
+	const char     *s;
+	int             k, so = 0, loop;
 
-	if ( !s_fge || !s_fge->gentities || !outEnts || maxEnts <= 0 ) return 0;
+	Com_Memset( o, 0, sizeof( *o ) );
+	o->eType = e->s.eType;
+	o->eFlags = e->s.eFlags;
+	s = ( e->s.modelindex > 0 ) ? SV_FGame_GetConfigstringByIndex( FGAME_CS_MODELS + e->s.modelindex ) : "";
+	Q_strncpyz( o->model, s ? s : "", sizeof( o->model ) );
+	VectorCopy( e->s.origin, o->origin );
+	VectorCopy( e->s.angles, o->angles );
+	if ( isAlice )
+	{
+		const alice_entityState_t *as = (const alice_entityState_t *)&e->s;
+		o->skin = as->skinNum;
+		o->anim = FGT_ANIM_MASK( as->anim );
+		o->frame = as->frame;
+		o->torso_anim = FGT_ANIM_MASK( as->torso_anim );
+		o->torso_frame = as->torso_frame;
+		o->parent = as->parent;
+		o->tag_num = as->tag_num;
+		o->bindparent = as->bindparent;
+		o->groundEnt = as->groundEntityNum;
+		o->ssolid = as->solid;
+		o->scale = as->scale;
+		o->alpha = as->alpha;
+		o->renderfx = as->renderfx;
+		o->renderfx2 = as->renderfx2;
+		o->constantLight = as->constantLight;
+		loop = as->loopSound;
+		surfaces = as->surfaces;
+	}
+	else
+	{
+		o->skin = e->s.skinNum;
+		o->anim = FGT_ANIM_MASK( e->s.anim );
+		o->frame = e->s.frame;
+		o->torso_anim = FGT_ANIM_MASK( e->s.torso_anim );
+		o->torso_frame = e->s.torso_frame;
+		o->parent = e->s.parent;
+		o->tag_num = e->s.tag_num;
+		o->bindparent = e->s.bindparent;
+		o->groundEnt = e->s.groundEntityNum;
+		o->ssolid = e->s.solid;
+		o->scale = e->s.scale;
+		o->alpha = e->s.alpha;
+		o->renderfx = e->s.renderfx;
+		o->constantLight = e->s.constantLight;
+		loop = e->s.loopSound;
+		surfaces = e->s.surfaces;
+	}
+	if ( loop > 0 )
+	{
+		s = SV_FGame_GetConfigstringByIndex( ( isAlice ? ALICE_CS_SOUNDS : FGAME_CS_SOUNDS ) + loop );
+		Q_strncpyz( o->loopSound, s ? s : "", sizeof( o->loopSound ) );
+	}
+	o->svflags = t->svFlags;
+	o->contents = t->contents;
+	o->linked = t->linked ? 1 : 0;
+	o->bmodel = t->bmodel ? 1 : 0;
+	o->solid = (int)t->solid;
+	VectorCopy( t->mins, o->mins );
+	VectorCopy( t->maxs, o->maxs );
+	o->owner = t->ownerNum;
+	for ( k = 0; k < FGAME_MAX_MODEL_SURFS && so < (int)sizeof( o->surf ) - 8; k++ )
+	{
+		if ( surfaces[k] )
+		{
+			Com_sprintf( o->surf + so, (int)sizeof( o->surf ) - so, "%s%d:%x", so ? "," : "", k, surfaces[k] );
+			so += (int)strlen( o->surf + so );
+		}
+	}
+}
 
-	limit = s_fge->num_entities;
+static qboolean FGT_FieldSame( const fgt_field_t *f, const fgt_ent_t *a, const fgt_ent_t *b )
+{
+	const byte *pa = (const byte *)a + f->ofs;
+	const byte *pb = (const byte *)b + f->ofs;
+	if ( f->type == FGT_FT_STR )
+	{
+		return strcmp( (const char *)pa, (const char *)pb ) == 0 ? qtrue : qfalse;
+	}
+	return memcmp( pa, pb, f->size ) == 0 ? qtrue : qfalse;
+}
+
+static void FGT_PutField( const fgt_field_t *f, const fgt_ent_t *e )
+{
+	const byte *p = (const byte *)e + f->ofs;
+	if ( f->type == FGT_FT_STR )
+	{
+		FGT_PutStr( (const char *)p );
+	}
+	else
+	{
+		FGT_WriteBytes( p, f->size );
+	}
+}
+
+/* player state and side effects of this frame */
+static void FGT_WritePlayer( void )
+{
+	fakk_playerState_t *ps = FG_ClientPS( 0 );
+	gentity_t          *pEnt = SV_FGame_GentityNum( 0 );
+	vec3_t              zero = { 0, 0, 0 };
+	int                 i, limit, inuse = 0;
+
+	FGT_PutInt( ps ? 1 : 0 );
+	FGT_PutVec( ps ? ps->origin : zero );
+	FGT_PutVec( ps ? ps->velocity : zero );
+	FGT_PutVec( ps ? ps->viewangles : zero );
+	FGT_PutVec( ps ? ps->camera_origin : zero );
+	FGT_PutVec( ps ? ps->camera_angles : zero );
+	FGT_PutFloat( ps ? ps->fov : 0.0f );
+	for ( i = 0; i < 4; i++ ) FGT_PutFloat( ps ? ps->blend[i] : 0.0f );
+	FGT_PutInt( ps ? ps->pm_type : 0 );
+	FGT_PutInt( ps ? ps->pm_flags : 0 );
+	FGT_PutInt( ps ? ps->groundEntityNum : ENTITYNUM_NONE );
+	FGT_PutInt( FGAME_MAX_STATS );
+	for ( i = 0; i < FGAME_MAX_STATS; i++ ) FGT_PutInt( ps ? ps->stats[i] : 0 );
+	FGT_PutInt( pEnt ? FGT_ANIM_MASK( pEnt->s.anim ) : 0 );
+	FGT_PutInt( pEnt ? FGT_ANIM_MASK( pEnt->s.torso_anim ) : 0 );
+
+	limit = ( s_fge && s_fge->gentities ) ? s_fge->num_entities : 0;
+	if ( limit > MAX_GENTITIES ) limit = MAX_GENTITIES;
+	for ( i = 0; i < limit; i++ )
+	{
+		gentity_t *e = SV_FGame_GentityNum( i );
+		if ( e && FG_EntTail( e )->inuse ) inuse++;
+	}
+	FGT_PutInt( inuse );
+
+	FGT_PutInt( s_fgt.numSounds );
+	for ( i = 0; i < s_fgt.numSounds; i++ ) FGT_PutStr( s_fgt.sounds[i] );
+	FGT_PutInt( s_fgt.numWidgets );
+	for ( i = 0; i < s_fgt.numWidgets; i++ ) FGT_PutStr( s_fgt.widgets[i] );
+	FGT_PutInt( s_fgt.numCS );
+	for ( i = 0; i < s_fgt.numCS; i++ )
+	{
+		FGT_PutInt( s_fgt.cs[i].index );
+		FGT_PutStr( s_fgt.cs[i].val );
+	}
+}
+
+/* every entity that changed since the last frame, then the entities freed */
+static void FGT_WriteEntities( void )
+{
+	static fgt_ent_t cur;
+	int              i, f, limit, countPos, count = 0, removed = 0;
+
+	limit = ( s_fge && s_fge->gentities ) ? s_fge->num_entities : 0;
 	if ( limit > MAX_GENTITIES ) limit = MAX_GENTITIES;
 
-	for ( i = 1; i < limit && count < maxEnts; i++ )
+	countPos = s_fgt.bufLen;
+	FGT_PutInt( 0 );
+	for ( i = 0; i < limit; i++ )
 	{
-		gentity_t      *e = SV_FGame_GentityNum( i );
-		gentity_tail_t *t;
-		const char           *mname;
-		fgt_ent_snap_t       *dst;
-		int                   solidVal;
-		float                 alphaVal, scaleVal;
-
-		if ( !e ) continue;
-		t = FG_EntTail( e );
-		if ( !t->inuse ) continue;
-		if ( t->svFlags & FGAME_SVF_NOCLIENT ) continue;
-		if ( e->s.modelindex <= 0 && e->s.eType != 5 /* ET_BEAM */ ) continue;
-
-		if ( isAlice )
+		gentity_t    *e = SV_FGame_GentityNum( i );
+		unsigned int  mask = 0;
+		if ( !e || !FG_EntTail( e )->inuse ) continue;
+		FGT_CaptureEnt( e, &cur );
+		for ( f = 0; f < FGT_NUM_ENT_FIELDS; f++ )
 		{
-			const alice_entityState_t *as = (const alice_entityState_t *)&e->s;
-			solidVal = as->solid;
-			alphaVal = as->alpha;
-			scaleVal = as->scale;
+			if ( !s_fgt.prevInUse[i] || !FGT_FieldSame( &s_fgtEntFields[f], &cur, &s_fgt.prevEnts[i] ) )
+			{
+				mask |= 1u << f;
+			}
 		}
-		else
+		if ( !mask ) continue;
+		FGT_PutInt( i );
+		FGT_WriteBytes( &mask, 4 );
+		for ( f = 0; f < FGT_NUM_ENT_FIELDS; f++ )
 		{
-			solidVal = e->s.solid;
-			alphaVal = e->s.alpha;
-			scaleVal = e->s.scale;
+			if ( mask & ( 1u << f ) ) FGT_PutField( &s_fgtEntFields[f], &cur );
 		}
-
-		dst = &outEnts[count++];
-		Com_Memset( dst, 0, sizeof( *dst ) );
-		dst->eType = (short)e->s.eType;
-		dst->anim = (short)( e->s.anim & ~( ( 1 << 9 ) | ( 1 << 10 ) | ( 1 << 12 ) ) );
-		dst->torso_anim = (short)( e->s.torso_anim & ~( ( 1 << 9 ) | ( 1 << 10 ) | ( 1 << 12 ) ) );
-		dst->solid = (short)( solidVal ? 1 : 0 );
-		VectorCopy( e->s.origin, dst->origin );
-		VectorCopy( e->s.angles, dst->angles );
-		dst->alpha = alphaVal;
-		dst->scale = scaleVal;
-
-		mname = ( e->s.modelindex > 0 )
-		        ? SV_FGame_GetConfigstringByIndex( FGAME_CS_MODELS + e->s.modelindex )
-		        : ( e->s.eType == 5 ? "<beam>" : "" );
-		FGT_ModelBasename( mname, dst->model, sizeof( dst->model ) );
+		s_fgt.prevEnts[i] = cur;
+		s_fgt.prevInUse[i] = 1;
+		count++;
 	}
-	return count;
+	if ( s_fgt.capturing ) Com_Memcpy( s_fgt.buf + countPos, &count, 4 );
+
+	countPos = s_fgt.bufLen;
+	FGT_PutInt( 0 );
+	for ( i = 0; i < MAX_GENTITIES; i++ )
+	{
+		gentity_t *e;
+		if ( !s_fgt.prevInUse[i] ) continue;
+		e = ( i < limit ) ? SV_FGame_GentityNum( i ) : NULL;
+		if ( e && FG_EntTail( e )->inuse ) continue;
+		FGT_PutInt( i );
+		s_fgt.prevInUse[i] = 0;
+		removed++;
+	}
+	if ( s_fgt.capturing ) Com_Memcpy( s_fgt.buf + countPos, &removed, 4 );
 }
 
-static void FGT_StartRecording( const char *name )
+static void FGT_WriteFrame( int levelTime, int frameTime )
 {
-	unsigned int magic = FGT_MAGIC_V2;
-	if ( !name || !name[0] ) return;
-
-	if ( s_fgt.buf )
-	{
-		free( s_fgt.buf );
-		s_fgt.buf = NULL;
-	}
-	s_fgt.bufLen = 0;
-	s_fgt.bufCap = 0;
-	s_fgt.frameCount = 0;
-	s_fgt.recording = qtrue;
-	Q_strncpyz( s_fgt.traceName, name, sizeof( s_fgt.traceName ) );
+	int r;
+	if ( !s_fgt.capturing ) return;
+	r = FGT_BeginRec( FGT_REC_RUNFRAME );
+	FGT_PutInt( levelTime );
+	FGT_PutInt( frameTime );
+	FGT_WritePlayer();
+	FGT_WriteEntities();
+	FGT_EndRec( r );
+	s_fgt.frameCount++;
 	FGT_ResetSideEffects();
-	FGT_WriteBytes( &magic, sizeof( magic ) );
-	Com_Printf( "fgame_record: recording trace '%s' (seed=%d)\n", s_fgt.traceName, FGT_PINNED_SEED );
 }
 
+/* --------------------------------------------------------------------------
+ * Recording
+ * -------------------------------------------------------------------------- */
+
+/* writes the global alias table if it changed outside the game since the trace last held it */
+static void FGT_SyncAliases( void )
+{
+	int r, i, n;
+	if ( !s_fgt.recording || TIKI_GlobalAlias_Generation() == s_fgtAliasGen ) return;
+	n = TIKI_GlobalAlias_Count();
+	r = FGT_BeginRec( FGT_REC_GALIASES );
+	FGT_PutInt( n );
+	for ( i = 0; i < n; i++ )
+	{
+		const char *alias, *name;
+		TIKI_GlobalAlias_Get( i, &alias, &name );
+		FGT_PutStr( alias );
+		FGT_PutStr( name );
+	}
+	FGT_EndRec( r );
+	s_fgtAliasGen = TIKI_GlobalAlias_Generation();
+}
+
+/* the game changed the table itself: a replay repeats that, so the trace needs no copy */
+static void FGT_AliasesChangedByGame( void )
+{
+	if ( s_fgt.recording ) s_fgtAliasGen = TIKI_GlobalAlias_Generation();
+}
+
+/* the running recording segment ends: on fgame_stop, a level change or a save load */
 static void FGT_StopRecording( void )
 {
-	char path[MAX_QPATH];
 	if ( !s_fgt.recording ) return;
-
-	Com_sprintf( path, sizeof( path ), "fgame_traces/%s.fgt", s_fgt.traceName );
-	if ( s_fgt.buf && s_fgt.bufLen > 4 )
-	{
-		FS_WriteFile( path, s_fgt.buf, s_fgt.bufLen );
-		Com_Printf( "fgame_record: wrote '%s' (%d frames, %d bytes)\n",
-		            path, s_fgt.frameCount, s_fgt.bufLen );
-	}
-	if ( s_fgt.buf )
-	{
-		free( s_fgt.buf );
-		s_fgt.buf = NULL;
-	}
-	s_fgt.bufLen = 0;
-	s_fgt.bufCap = 0;
 	s_fgt.recording = qfalse;
-	s_fgt.traceName[0] = '\0';
+	FGT_CloseWriter( qtrue );
+}
+
+/* starts a recording session (segment 1) or its next segment */
+static void FGT_StartRecording( const char *name )
+{
+	char fileName[80];
+	if ( !name || !name[0] ) return;
+	FGT_StopRecording();
+	if ( Q_stricmp( name, s_fgt.recBase ) != 0 )
+	{
+		Q_strncpyz( s_fgt.recBase, name, sizeof( s_fgt.recBase ) );
+		s_fgt.recSegment = 0;
+	}
+	s_fgt.recSegment++;
+	if ( s_fgt.recSegment == 1 )
+	{
+		Q_strncpyz( fileName, name, sizeof( fileName ) );
+	}
+	else
+	{
+		Com_sprintf( fileName, sizeof( fileName ), "%s_%d", name, s_fgt.recSegment );
+	}
+	FGT_OpenWriter( fileName );
+	s_fgt.recording = qtrue;
+	s_fgtAliasGen = -1; /* each segment starts with the whole table */
+	Com_Printf( "fgame_record: recording '%s' (seed=%d)\n", fileName, FGT_PINNED_SEED );
 }
 
 static void FGT_RecordInit( int startTime, int randomSeed )
 {
 	const char *rec = Cvar_VariableString( "sv_fgame_record" );
+	int         r;
 	if ( rec && rec[0] && !s_fgt.recording )
 	{
 		FGT_StartRecording( rec );
 	}
 	if ( !s_fgt.recording ) return;
-	{
-		byte tag = (byte)FGT_REC_INIT;
-		FGT_WriteBytes( &tag, 1 );
-		FGT_WriteBytes( &startTime, sizeof( int ) );
-		FGT_WriteBytes( &randomSeed, sizeof( int ) );
-	}
+	FGT_SyncAliases();
+	FGT_ResetDelta();
+	r = FGT_BeginRec( FGT_REC_INIT );
+	FGT_PutInt( startTime );
+	FGT_PutInt( randomSeed );
+	FGT_EndRec( r );
 }
 
 static void FGT_RecordSpawn( const char *mapname, int levelTime )
 {
-	byte tag = (byte)FGT_REC_SPAWN;
-	char mapBuf[64];
+	int r;
 	if ( !s_fgt.recording ) return;
-	Com_Memset( mapBuf, 0, sizeof( mapBuf ) );
-	Q_strncpyz( mapBuf, mapname ? mapname : "", sizeof( mapBuf ) );
-	FGT_WriteBytes( &tag, 1 );
-	FGT_WriteBytes( mapBuf, sizeof( mapBuf ) );
-	FGT_WriteBytes( &levelTime, sizeof( int ) );
+	FGT_SyncAliases();
+	r = FGT_BeginRec( FGT_REC_SPAWN );
+	FGT_PutStr( mapname ? mapname : "" );
+	FGT_PutInt( levelTime );
+	FGT_EndRec( r );
 	FGT_ResetSideEffects();
 }
 
 static void FGT_RecordConnect( int clientNum, qboolean firstTime )
 {
-	byte tag = (byte)FGT_REC_CONNECT;
-	int  ft = firstTime ? 1 : 0;
+	int r;
 	if ( !s_fgt.recording ) return;
-	FGT_WriteBytes( &tag, 1 );
-	FGT_WriteBytes( &clientNum, sizeof( int ) );
-	FGT_WriteBytes( &ft, sizeof( int ) );
+	FGT_SyncAliases();
+	r = FGT_BeginRec( FGT_REC_CONNECT );
+	FGT_PutInt( clientNum );
+	FGT_PutInt( firstTime ? 1 : 0 );
+	FGT_EndRec( r );
 }
 
 static void FGT_RecordBegin( int clientNum, const fakk_usercmd_t *fcmd )
 {
-	byte tag = (byte)FGT_REC_BEGIN;
+	int r;
 	if ( !s_fgt.recording || !fcmd ) return;
-	FGT_WriteBytes( &tag, 1 );
-	FGT_WriteBytes( &clientNum, sizeof( int ) );
+	FGT_SyncAliases();
+	r = FGT_BeginRec( FGT_REC_BEGIN );
+	FGT_PutInt( clientNum );
 	FGT_WriteBytes( fcmd, sizeof( fakk_usercmd_t ) );
+	FGT_EndRec( r );
 }
 
 static void FGT_RecordUserinfo( int clientNum, const char *userinfo )
 {
-	byte tag = (byte)FGT_REC_USERINFO;
-	char ui[1024];
+	int r;
 	if ( !s_fgt.recording ) return;
-	Com_Memset( ui, 0, sizeof( ui ) );
-	Q_strncpyz( ui, userinfo ? userinfo : "", sizeof( ui ) );
-	FGT_WriteBytes( &tag, 1 );
-	FGT_WriteBytes( &clientNum, sizeof( int ) );
-	FGT_WriteBytes( ui, sizeof( ui ) );
+	FGT_SyncAliases();
+	r = FGT_BeginRec( FGT_REC_USERINFO );
+	FGT_PutInt( clientNum );
+	FGT_PutStr( userinfo ? userinfo : "" );
+	FGT_EndRec( r );
+}
+
+static void FGT_ArgsLine( char *line, int size )
+{
+	int i, argc = Cmd_Argc();
+	line[0] = '\0';
+	for ( i = 0; i < argc; i++ )
+	{
+		if ( i > 0 ) Q_strcat( line, size, " " );
+		Q_strcat( line, size, Cmd_Argv( i ) );
+	}
 }
 
 static void FGT_RecordConsoleCommand( void )
 {
-	byte tag = (byte)FGT_REC_CONSOLECMD;
-	char line[256];
-	int  i, argc = Cmd_Argc();
-	if ( !s_fgt.recording || argc <= 0 ) return;
-	line[0] = '\0';
-	for ( i = 0; i < argc; i++ )
-	{
-		if ( i > 0 ) Q_strcat( line, sizeof( line ), " " );
-		Q_strcat( line, sizeof( line ), Cmd_Argv( i ) );
-	}
-	FGT_WriteBytes( &tag, 1 );
-	FGT_WriteBytes( line, sizeof( line ) );
+	char line[1024];
+	int  r;
+	if ( !s_fgt.recording || Cmd_Argc() <= 0 ) return;
+	FGT_ArgsLine( line, sizeof( line ) );
+	r = FGT_BeginRec( FGT_REC_CONSOLECMD );
+	FGT_PutStr( line );
+	FGT_EndRec( r );
 }
 
 static void FGT_RecordClientCommand( int clientNum )
 {
-	byte tag = (byte)FGT_REC_CLIENTCMD;
-	char line[256];
-	int  i, argc = Cmd_Argc();
+	char line[1024];
+	int  r;
 	if ( !s_fgt.recording ) return;
-	line[0] = '\0';
-	for ( i = 0; i < argc; i++ )
-	{
-		if ( i > 0 ) Q_strcat( line, sizeof( line ), " " );
-		Q_strcat( line, sizeof( line ), Cmd_Argv( i ) );
-	}
-	FGT_WriteBytes( &tag, 1 );
-	FGT_WriteBytes( &clientNum, sizeof( int ) );
-	FGT_WriteBytes( line, sizeof( line ) );
+	FGT_SyncAliases();
+	FGT_ArgsLine( line, sizeof( line ) );
+	r = FGT_BeginRec( FGT_REC_CLIENTCMD );
+	FGT_PutInt( clientNum );
+	FGT_PutStr( line );
+	FGT_EndRec( r );
 }
 
 static void FGT_RecordClientThink( int clientNum, const fakk_usercmd_t *fcmd )
 {
-	byte tag = (byte)FGT_REC_CLIENTTHINK;
+	int r;
 	if ( !s_fgt.recording || !fcmd ) return;
-	FGT_WriteBytes( &tag, 1 );
-	FGT_WriteBytes( &clientNum, sizeof( int ) );
+	FGT_SyncAliases();
+	r = FGT_BeginRec( FGT_REC_CLIENTTHINK );
+	FGT_PutInt( clientNum );
 	FGT_WriteBytes( fcmd, sizeof( fakk_usercmd_t ) );
+	FGT_EndRec( r );
+}
+
+/* the file contents go into the trace, so the segment replays without it */
+static void FGT_PutFile( const char *path )
+{
+	void *data = NULL;
+	int   len = ( path && path[0] ) ? FS_ReadFile( path, &data ) : -1;
+	if ( len > 0 && data )
+	{
+		FGT_PutBlob( data, len );
+	}
+	else
+	{
+		FGT_PutInt( 0 );
+	}
+	if ( data ) FS_FreeFile( data );
+}
+
+static void FGT_RecordPersist( const char *path )
+{
+	int r;
+	if ( !s_fgt.recording ) return;
+	FGT_SyncAliases();
+	r = FGT_BeginRec( FGT_REC_PERSIST );
+	FGT_PutStr( path );
+	FGT_PutFile( path );
+	FGT_EndRec( r );
+}
+
+static void FGT_RecordLoadLevel( const char *path, int savedTime, const char *portals )
+{
+	int r;
+	if ( !s_fgt.recording ) return;
+	FGT_SyncAliases();
+	r = FGT_BeginRec( FGT_REC_LOADLEVEL );
+	FGT_PutStr( path );
+	FGT_PutInt( savedTime );
+	FGT_PutFile( path );
+	FGT_PutFile( portals );
+	FGT_EndRec( r );
 }
 
 static void FGT_RecordRunFrame( int levelTime, int frameTime )
 {
-	byte               tag = (byte)FGT_REC_RUNFRAME;
-	fgt_frame_golden_t g;
-	fgt_ent_snap_t     ents[FGT_MAX_ENTS];
-	int                numEnts;
 	if ( !s_fgt.recording ) return;
-	FGT_CaptureGolden( &g );
-	numEnts = FGT_CaptureEntities( ents, FGT_MAX_ENTS );
-	FGT_WriteBytes( &tag, 1 );
-	FGT_WriteBytes( &levelTime, sizeof( int ) );
-	FGT_WriteBytes( &frameTime, sizeof( int ) );
-	FGT_WriteBytes( &g, sizeof( g ) );
-	FGT_WriteBytes( &numEnts, sizeof( int ) );
-	if ( numEnts > 0 )
-	{
-		FGT_WriteBytes( ents, numEnts * (int)sizeof( fgt_ent_snap_t ) );
-	}
-	s_fgt.frameCount++;
-	FGT_ResetSideEffects();
+	FGT_WriteFrame( levelTime, frameTime );
 }
 
 /* --------------------------------------------------------------------------
@@ -685,134 +1016,138 @@ static void SV_FGame_Snapshot_f( void )
 	}
 	FGT_WriteSnapshot( Cmd_Argv( 1 ), sv_mapname->string, svs.time, -1 );
 }
-
 /* --------------------------------------------------------------------------
- * Differential Replayer
+ * Recording commands
  * -------------------------------------------------------------------------- */
-
-static qboolean FGT_ReadBytes( const byte *data, int totalLen, int *pos, void *out, int len )
-{
-	if ( *pos + len > totalLen ) return qfalse;
-	Com_Memcpy( out, data + *pos, len );
-	*pos += len;
-	return qtrue;
-}
-
-static float FGT_VecDist( const vec3_t a, const vec3_t b )
-{
-	vec3_t d;
-	VectorSubtract( a, b, d );
-	return VectorLength( d );
-}
-
-static float FGT_AngleDiff( float a, float b )
-{
-	float d = fmodf( a - b + 540.0f, 360.0f ) - 180.0f;
-	return d < 0.0f ? -d : d;
-}
-
-static float FGT_MaxAnglesDiff( const vec3_t a, const vec3_t b )
-{
-	float d0 = FGT_AngleDiff( a[0], b[0] );
-	float d1 = FGT_AngleDiff( a[1], b[1] );
-	float d2 = FGT_AngleDiff( a[2], b[2] );
-	float m = d0 > d1 ? d0 : d1;
-	return m > d2 ? m : d2;
-}
-
-static void FGT_AppendDiff( char *logBuf, int logSize, int *diffLines, const char *fmt, ... )
-{
-	va_list ap;
-	char    line[512];
-	if ( *diffLines >= 12000 ) return;
-	va_start( ap, fmt );
-	Q_vsnprintf( line, sizeof( line ), fmt, ap );
-	va_end( ap );
-	Q_strcat( logBuf, logSize, line );
-	(*diffLines)++;
-}
 
 static void SV_FGame_Record_f( void )
 {
 	if ( Cmd_Argc() < 2 )
 	{
-		Com_Printf( "Usage: fgame_record <trace_name> (tip: set sv_fgame_record <name> before 'map' to capture from Init)\n" );
+		Com_Printf( "Usage: fgame_record <trace_name>   (starts at the next map load: map, devmap or a save load)\n" );
 		return;
 	}
+	FGT_StopRecording();
+	s_fgt.recBase[0] = '\0';
+	s_fgt.recSegment = 0;
 	Cvar_Set( "sv_fgame_record", Cmd_Argv( 1 ) );
-	if ( SV_FGame_Active() )
-	{
-		FGT_StartRecording( Cmd_Argv( 1 ) );
-	}
-	else
-	{
-		Com_Printf( "fgame_record: armed '%s' — will start on next map load\n", Cmd_Argv( 1 ) );
-	}
+	Com_Printf( "fgame_record: armed '%s', recording starts at the next map load\n", Cmd_Argv( 1 ) );
 }
 
 static void SV_FGame_Stop_f( void )
 {
+	qboolean was = s_fgt.recording;
 	Cvar_Set( "sv_fgame_record", "" );
-	if ( s_fgt.recording )
+	FGT_StopRecording();
+	if ( !was )
 	{
-		FGT_StopRecording();
+		Com_Printf( "fgame_stop: not recording\n" );
 	}
-	else
+	else if ( s_fgt.recSegment > 1 )
 	{
-		Com_Printf( "fgame_stop: not currently recording\n" );
+		Com_Printf( "fgame_stop: '%s' has %d segments\n", s_fgt.recBase, s_fgt.recSegment );
 	}
+	s_fgt.recBase[0] = '\0';
+	s_fgt.recSegment = 0;
 }
 
-static qboolean FGT_EntSame( const fgt_ent_snap_t *a, const fgt_ent_snap_t *b )
+/* --------------------------------------------------------------------------
+ * Replay
+ * -------------------------------------------------------------------------- */
+
+typedef struct
 {
-	if ( Q_stricmp( a->model, b->model ) != 0 ) return qfalse;
-	if ( a->anim != b->anim || a->torso_anim != b->torso_anim || a->solid != b->solid ) return qfalse;
-	if ( fabsf( a->alpha - b->alpha ) > 0.02f || fabsf( a->scale - b->scale ) > 0.02f ) return qfalse;
-	if ( FGT_VecDist( a->origin, b->origin ) > 0.5f ) return qfalse;
-	if ( FGT_MaxAnglesDiff( a->angles, b->angles ) > 2.0f ) return qfalse;
+	const byte *p;
+	int         left;
+	qboolean    bad;
+} fgt_reader_t;
+
+static void FGT_Get( fgt_reader_t *r, void *out, int len )
+{
+	if ( r->bad || len < 0 || len > r->left )
+	{
+		r->bad = qtrue;
+		if ( out && len > 0 ) Com_Memset( out, 0, len );
+		return;
+	}
+	if ( out ) Com_Memcpy( out, r->p, len );
+	r->p += len;
+	r->left -= len;
+}
+
+static int FGT_GetInt( fgt_reader_t *r )
+{
+	int v = 0;
+	FGT_Get( r, &v, 4 );
+	return v;
+}
+
+static void FGT_GetStr( fgt_reader_t *r, char *out, int outSize )
+{
+	unsigned short n = 0;
+	FGT_Get( r, &n, 2 );
+	if ( r->bad || n > r->left )
+	{
+		r->bad = qtrue;
+		out[0] = '\0';
+		return;
+	}
+	Q_strncpyz( out, (const char *)r->p, ( n + 1 < outSize ) ? n + 1 : outSize );
+	r->p += n;
+	r->left -= n;
+}
+
+/* a blob from the trace written back to a file the game can read */
+static qboolean FGT_GetFileTo( fgt_reader_t *r, const char *qpath )
+{
+	int len = FGT_GetInt( r );
+	if ( r->bad || len <= 0 || len > r->left ) return qfalse;
+	FS_WriteFile( qpath, r->p, len );
+	r->p += len;
+	r->left -= len;
 	return qtrue;
 }
 
-static qboolean FGT_EntInList( const fgt_ent_snap_t *e, const fgt_ent_snap_t *list, int count )
+/* a GALIASES record's table put back in place of the current one */
+static void FGT_RestoreAliases( const byte *p, int len )
 {
-	int k;
-	for ( k = 0; k < count; k++ )
+	fgt_reader_t r;
+	int          i, n;
+	r.p = p;
+	r.left = len;
+	r.bad = qfalse;
+	n = FGT_GetInt( &r );
+	TIKI_GlobalAlias_Clear();
+	for ( i = 0; i < n && !r.bad; i++ )
 	{
-		if ( FGT_EntSame( e, &list[k] ) ) return qtrue;
+		char alias[128], name[128];
+		FGT_GetStr( &r, alias, sizeof( alias ) );
+		FGT_GetStr( &r, name, sizeof( name ) );
+		TIKI_GlobalAlias_Add( alias, name, "" );
 	}
-	return qfalse;
+}
+
+/* replay: the INIT record restarts the game; the table the recording had for its Init goes back first */
+static void FGT_ReplayAliasesForInit( void )
+{
+	if ( s_fgt.replaying && s_fgtAliasInit )
+	{
+		FGT_RestoreAliases( s_fgtAliasInit, s_fgtAliasInitLen );
+	}
 }
 
 static void SV_FGame_Replay_f( void )
 {
-	static fgt_ent_snap_t s_expEnts[FGT_MAX_ENTS];
-	static fgt_ent_snap_t s_actEnts[FGT_MAX_ENTS];
-	static fgt_ent_snap_t s_prevExpEnts[FGT_MAX_ENTS];
-	static fgt_ent_snap_t s_prevActEnts[FGT_MAX_ENTS];
-	static int            s_expMatch[FGT_MAX_ENTS];
-	static qboolean       s_actUsed[FGT_MAX_ENTS];
-	int                   prevExpNumEnts = 0, prevActNumEnts = 0;
-
-	char         traceName[64];
-	char         path[MAX_QPATH], diffPath[MAX_QPATH];
+	char         traceName[64], outName[80], path[MAX_QPATH];
 	void        *raw = NULL;
-	int          len, pos = 0;
+	int          len, pos, frames = 0;
 	unsigned int magic = 0;
-	qboolean     hasEntities = qfalse;
 	const byte  *data;
-	char        *diffLog;
-	int          diffLogSize = 2 * 1024 * 1024;
-	int          diffLines = 0;
-	int          totalFrames = 0, framesWithDiffs = 0;
-	int          dOrg = 0, dVel = 0, dAng = 0, dAnim = 0, dStats = 0, dCam = 0;
-	int          dFov = 0, dBlend = 0, dPm = 0, dEntCount = 0;
-	int          dSound = 0, dWidget = 0, dCS = 0, dEnts = 0;
-	int          prevEntDelta = -99999;
-	char         summaryLine[512];
+	qboolean     ok = qtrue;
 
 	if ( Cmd_Argc() < 2 )
 	{
-		Com_Printf( "Usage: fgame_replay <trace_name>\n" );
+		Com_Printf( "Usage: fgame_replay <trace_name> [outname]   (load the trace's map first)\n" );
 		return;
 	}
 	if ( !SV_FGame_Active() || !s_fge )
@@ -820,548 +1155,233 @@ static void SV_FGame_Replay_f( void )
 		Com_Printf( "fgame_replay: load the target map first before replaying\n" );
 		return;
 	}
-
-	/* Cancel any active recording without saving so replay never overwrites a golden trace */
 	if ( s_fgt.recording )
 	{
-		if ( s_fgt.buf )
-		{
-			free( s_fgt.buf );
-			s_fgt.buf = NULL;
-		}
-		s_fgt.bufLen = 0;
-		s_fgt.bufCap = 0;
+		/* never let a replay end up in a recording */
 		s_fgt.recording = qfalse;
-		s_fgt.traceName[0] = '\0';
+		FGT_CloseWriter( qfalse );
 		Cvar_Set( "sv_fgame_record", "" );
-		Com_Printf( "fgame_replay: cancelled active recording to protect trace file\n" );
+		Com_Printf( "fgame_replay: cancelled the running recording\n" );
 	}
 
 	Q_strncpyz( traceName, Cmd_Argv( 1 ), sizeof( traceName ) );
-	Com_sprintf( path, sizeof( path ), "fgame_traces/%s.fgt", traceName );
+	if ( Cmd_Argc() > 2 )
 	{
-		fileHandle_t fh = 0;
-		len = FS_FOpenFileRead( path, &fh, qtrue );
-		if ( len < 4 || !fh )
-		{
-			if ( fh ) FS_FCloseFile( fh );
-			Com_Printf( "fgame_replay: could not read '%s'\n", path );
-			return;
-		}
-		raw = malloc( (size_t)len );
-		if ( !raw )
-		{
-			FS_FCloseFile( fh );
-			Com_Printf( "fgame_replay: out of memory reading '%s' (%d bytes)\n", path, len );
-			return;
-		}
-		FS_Read( raw, len, fh );
-		FS_FCloseFile( fh );
+		Q_strncpyz( outName, Cmd_Argv( 2 ), sizeof( outName ) );
+	}
+	else
+	{
+		Com_sprintf( outName, sizeof( outName ), "%s_replay", traceName );
+	}
+	Com_sprintf( path, sizeof( path ), "fgame_traces/%s.fgt", traceName );
+	len = FS_ReadFile( path, &raw );
+	if ( len < 4 || !raw )
+	{
+		if ( raw ) FS_FreeFile( raw );
+		Com_Printf( "fgame_replay: could not read '%s'\n", path );
+		return;
 	}
 	data = (const byte *)raw;
-
-	if ( !FGT_ReadBytes( data, len, &pos, &magic, sizeof( magic ) ) ||
-	     ( magic != FGT_MAGIC_V1 && magic != FGT_MAGIC_V2 ) )
+	Com_Memcpy( &magic, data, 4 );
+	if ( magic != FGT_MAGIC_V3 )
 	{
-		free( raw );
-		Com_Printf( "fgame_replay: invalid trace magic in '%s'\n", path );
+		FS_FreeFile( raw );
+		Com_Printf( "fgame_replay: '%s' is not an FGT3 trace (older traces can't be replayed; record it again)\n", path );
 		return;
 	}
-	hasEntities = ( magic == FGT_MAGIC_V2 ) ? qtrue : qfalse;
 
-	diffLog = (char *)malloc( (size_t)diffLogSize );
-	if ( !diffLog )
-	{
-		free( raw );
-		Com_Printf( "fgame_replay: out of memory allocating diff log\n" );
-		return;
-	}
-	diffLog[0] = '\0';
-	Com_sprintf( diffLog, diffLogSize, "=== fgame_replay diff for '%s' (format=%s) ===\n",
-	             traceName, hasEntities ? "FGT2+entities" : "FGT1" );
-
+	FGT_OpenWriter( outName );
 	s_fgt.replaying = qtrue;
-	FGT_ResetSideEffects();
-
-	while ( pos < len )
+	pos = 4;
+	while ( ok && pos + 5 <= len )
 	{
-		byte tag = 0;
-		if ( !FGT_ReadBytes( data, len, &pos, &tag, 1 ) ) break;
+		byte         tag = data[pos];
+		int          recLen;
+		fgt_reader_t r;
 
-		if ( tag == FGT_REC_INIT )
+		Com_Memcpy( &recLen, data + pos + 1, 4 );
+		if ( recLen < 0 || pos + 5 + recLen > len )
 		{
-			int startTime = 0, seed = FGT_PINNED_SEED;
-			if ( !FGT_ReadBytes( data, len, &pos, &startTime, sizeof( int ) ) ||
-			     !FGT_ReadBytes( data, len, &pos, &seed, sizeof( int ) ) ) break;
-			if ( s_fge->Cleanup ) s_fge->Cleanup();
-			if ( s_fge->Init ) s_fge->Init( startTime, seed );
-			if ( s_fge->gentities )
-			{
-				FG_LocateGameData( s_fge->gentities, s_fge->num_entities, s_fge->gentitySize, NULL, 0 );
-			}
+			Com_Printf( "fgame_replay: '%s' is truncated at byte %d\n", path, pos );
+			break;
 		}
-		else if ( tag == FGT_REC_SPAWN )
+		r.p = data + pos + 5;
+		r.left = recLen;
+		r.bad = qfalse;
+		pos += 5 + recLen;
+
+		switch ( tag )
+		{
+		case FGT_REC_HEADER:
+			break; /* the output has its own header */
+
+		case FGT_REC_GALIASES:
+			FGT_RestoreAliases( r.p, r.left );
+			s_fgtAliasInit = r.p; /* again at the game's Init, if an INIT record follows */
+			s_fgtAliasInitLen = r.left;
+			continue;
+
+		case FGT_REC_INIT:
+		{
+			/* restart the game as a map load does: a fresh copy of the DLL (Cleanup and Init on the same
+			   copy aren't supported; the retail DLL loses its event table) */
+			int startTime = FGT_GetInt( &r );
+			s_fgtReplaySeed = FGT_GetInt( &r );
+			FGT_CopyRec( tag, data + pos - recLen, recLen );
+			FGT_ResetDelta();
+			SV_FGame_ShutdownProgs();
+			svs.time = startTime;
+			SV_FGame_InitProgs();
+			if ( !s_fge )
+			{
+				ok = qfalse;
+			}
+			break;
+		}
+		case FGT_REC_SPAWN:
 		{
 			char mapBuf[64];
-			int  levelTime = 0;
-			if ( !FGT_ReadBytes( data, len, &pos, mapBuf, sizeof( mapBuf ) ) ||
-			     !FGT_ReadBytes( data, len, &pos, &levelTime, sizeof( int ) ) ) break;
-			if ( s_fge->SpawnEntities )
+			int  levelTime;
+			FGT_GetStr( &r, mapBuf, sizeof( mapBuf ) );
+			levelTime = FGT_GetInt( &r );
+			if ( Q_stricmp( mapBuf, sv_mapname->string ) != 0 )
 			{
-				s_fge->SpawnEntities( mapBuf, CM_EntityString(), levelTime );
+				Com_Printf( "fgame_replay: '%s' spawns map '%s', but '%s' is loaded; stopping\n",
+				            traceName, mapBuf, sv_mapname->string );
+				ok = qfalse;
+				break;
 			}
-			FGT_ResetSideEffects();
+			FGT_CopyRec( tag, data + pos - recLen, recLen );
+			svs.time = levelTime;
+			FGT_ResetSideEffects(); /* as FGT_RecordSpawn: what the spawn notes belongs to frame 1 */
+			SV_FGame_SpawnEntities( mapBuf );
+			break;
 		}
-		else if ( tag == FGT_REC_CONNECT )
+		case FGT_REC_CONNECT:
 		{
-			int clientNum = 0, ft = 1;
-			if ( !FGT_ReadBytes( data, len, &pos, &clientNum, sizeof( int ) ) ||
-			     !FGT_ReadBytes( data, len, &pos, &ft, sizeof( int ) ) ) break;
-			if ( s_fge->ClientConnect )
-			{
-				s_fge->ClientConnect( clientNum, ft ? qtrue : qfalse );
-			}
+			int clientNum = FGT_GetInt( &r );
+			int ft = FGT_GetInt( &r );
+			if ( s_fge->ClientConnect ) s_fge->ClientConnect( clientNum, ft ? qtrue : qfalse );
+			break;
 		}
-		else if ( tag == FGT_REC_BEGIN )
+		case FGT_REC_BEGIN:
 		{
-			int             clientNum = 0;
+			int             clientNum = FGT_GetInt( &r );
 			fakk_usercmd_t fcmd;
-			gentity_t *ent;
-			if ( !FGT_ReadBytes( data, len, &pos, &clientNum, sizeof( int ) ) ||
-			     !FGT_ReadBytes( data, len, &pos, &fcmd, sizeof( fcmd ) ) ) break;
+			gentity_t      *ent;
+			FGT_Get( &r, &fcmd, sizeof( fcmd ) );
 			ent = SV_FGame_GentityNum( clientNum );
-			if ( s_fge->ClientBegin && ent )
-			{
-				s_fge->ClientBegin( ent, &fcmd );
-			}
+			if ( s_fge->ClientBegin && ent ) s_fge->ClientBegin( ent, &fcmd );
+			break;
 		}
-		else if ( tag == FGT_REC_USERINFO )
+		case FGT_REC_USERINFO:
 		{
-			int              clientNum = 0;
-			char             ui[1024];
+			int        clientNum = FGT_GetInt( &r );
+			char       ui[MAX_INFO_STRING];
 			gentity_t *ent;
-			if ( !FGT_ReadBytes( data, len, &pos, &clientNum, sizeof( int ) ) ||
-			     !FGT_ReadBytes( data, len, &pos, ui, sizeof( ui ) ) ) break;
+			FGT_GetStr( &r, ui, sizeof( ui ) );
 			ent = SV_FGame_GentityNum( clientNum );
-			if ( s_fge->ClientUserinfoChanged && ent )
-			{
-				s_fge->ClientUserinfoChanged( ent, ui );
-			}
+			if ( s_fge->ClientUserinfoChanged && ent ) s_fge->ClientUserinfoChanged( ent, ui );
+			break;
 		}
-		else if ( tag == FGT_REC_CONSOLECMD )
+		case FGT_REC_CONSOLECMD:
 		{
-			char line[256];
-			if ( !FGT_ReadBytes( data, len, &pos, line, sizeof( line ) ) ) break;
+			char line[1024];
+			FGT_GetStr( &r, line, sizeof( line ) );
 			Cmd_TokenizeString( line );
-			if ( s_fge->ConsoleCommand && !s_fge->ConsoleCommand() )
-			{
-				gentity_t *ent = SV_FGame_GentityNum( 0 );
-				if ( s_fge->ClientCommand && ent ) s_fge->ClientCommand( ent );
-			}
+			if ( s_fge->ConsoleCommand ) s_fge->ConsoleCommand();
+			break;
 		}
-		else if ( tag == FGT_REC_CLIENTCMD )
+		case FGT_REC_CLIENTCMD:
 		{
-			int              clientNum = 0;
-			char             line[256];
+			int        clientNum = FGT_GetInt( &r );
+			char       line[1024];
 			gentity_t *ent;
-			if ( !FGT_ReadBytes( data, len, &pos, &clientNum, sizeof( int ) ) ||
-			     !FGT_ReadBytes( data, len, &pos, line, sizeof( line ) ) ) break;
+			FGT_GetStr( &r, line, sizeof( line ) );
 			ent = SV_FGame_GentityNum( clientNum );
 			if ( s_fge->ClientCommand && ent )
 			{
 				Cmd_TokenizeString( line );
 				s_fge->ClientCommand( ent );
 			}
-		}
-		else if ( tag == FGT_REC_CLIENTTHINK )
-		{
-			int              clientNum = 0;
-			fakk_usercmd_t  fcmd;
-			gentity_t *ent;
-			if ( !FGT_ReadBytes( data, len, &pos, &clientNum, sizeof( int ) ) ||
-			     !FGT_ReadBytes( data, len, &pos, &fcmd, sizeof( fcmd ) ) ) break;
-			ent = SV_FGame_GentityNum( clientNum );
-			if ( s_fge->ClientThink && ent )
-			{
-				s_fge->ClientThink( ent, &fcmd );
-			}
-		}
-		else if ( tag == FGT_REC_RUNFRAME )
-		{
-			int                levelTime = 0, frameTime = 50;
-			fgt_frame_golden_t expected, actual;
-			int                expNumEnts = 0, actNumEnts = 0;
-			qboolean           anyDiff = qfalse;
-			int                i, j;
-
-			if ( !FGT_ReadBytes( data, len, &pos, &levelTime, sizeof( int ) ) ||
-			     !FGT_ReadBytes( data, len, &pos, &frameTime, sizeof( int ) ) ||
-			     !FGT_ReadBytes( data, len, &pos, &expected, sizeof( expected ) ) ) break;
-
-			if ( hasEntities )
-			{
-				if ( !FGT_ReadBytes( data, len, &pos, &expNumEnts, sizeof( int ) ) ) break;
-				if ( expNumEnts < 0 || expNumEnts > FGT_MAX_ENTS ) break;
-				if ( expNumEnts > 0 &&
-				     !FGT_ReadBytes( data, len, &pos, s_expEnts, expNumEnts * (int)sizeof( fgt_ent_snap_t ) ) ) break;
-			}
-
-			if ( s_fge->PrepFrame ) s_fge->PrepFrame();
-			if ( s_fge->RunFrame ) s_fge->RunFrame( levelTime, frameTime );
-
-			FGT_CaptureGolden( &actual );
-			if ( hasEntities )
-			{
-				actNumEnts = FGT_CaptureEntities( s_actEnts, FGT_MAX_ENTS );
-			}
-			totalFrames++;
-
-			/* 1. Player origin, velocity, viewangles */
-			if ( FGT_VecDist( expected.origin, actual.origin ) > 2.0f )
-			{
-				FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-				                "[f%d t=%d] origin: retail=(%.1f %.1f %.1f) sdk=(%.1f %.1f %.1f)\n",
-				                totalFrames, levelTime,
-				                expected.origin[0], expected.origin[1], expected.origin[2],
-				                actual.origin[0], actual.origin[1], actual.origin[2] );
-				dOrg++;
-				anyDiff = qtrue;
-			}
-			if ( FGT_VecDist( expected.velocity, actual.velocity ) > 5.0f )
-			{
-				FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-				                "[f%d t=%d] velocity: retail=(%.1f %.1f %.1f) sdk=(%.1f %.1f %.1f)\n",
-				                totalFrames, levelTime,
-				                expected.velocity[0], expected.velocity[1], expected.velocity[2],
-				                actual.velocity[0], actual.velocity[1], actual.velocity[2] );
-				dVel++;
-				anyDiff = qtrue;
-			}
-			if ( FGT_MaxAnglesDiff( expected.viewangles, actual.viewangles ) > 2.0f )
-			{
-				FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-				                "[f%d t=%d] viewangles: retail=(%.1f %.1f %.1f) sdk=(%.1f %.1f %.1f)\n",
-				                totalFrames, levelTime,
-				                expected.viewangles[0], expected.viewangles[1], expected.viewangles[2],
-				                actual.viewangles[0], actual.viewangles[1], actual.viewangles[2] );
-				dAng++;
-				anyDiff = qtrue;
-			}
-
-			/* 2. Player animations */
-			if ( expected.playerAnim != actual.playerAnim || expected.playerTorsoAnim != actual.playerTorsoAnim )
-			{
-				FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-				                "[f%d t=%d] playerAnim: retail=(%d/%d) sdk=(%d/%d)\n",
-				                totalFrames, levelTime,
-				                expected.playerAnim, expected.playerTorsoAnim,
-				                actual.playerAnim, actual.playerTorsoAnim );
-				dAnim++;
-				anyDiff = qtrue;
-			}
-
-			/* 3. Full stats[12] */
-			for ( i = 0; i < 12; i++ )
-			{
-				if ( expected.stats[i] != actual.stats[i] )
-				{
-					FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-					                "[f%d t=%d] stats[%d]: retail=%d sdk=%d\n",
-					                totalFrames, levelTime, i, expected.stats[i], actual.stats[i] );
-					dStats++;
-					anyDiff = qtrue;
-				}
-			}
-
-			/* 4. Camera view, origin, angles, FOV, screen blend */
-			if ( ( ( expected.pm_flags & ( 1 << 8 ) ) != ( actual.pm_flags & ( 1 << 8 ) ) ) ||
-			     ( ( expected.pm_flags & ( 1 << 8 ) ) &&
-			       ( FGT_VecDist( expected.camera_origin, actual.camera_origin ) > 4.0f ||
-			         FGT_MaxAnglesDiff( expected.camera_angles, actual.camera_angles ) > 2.0f ) ) )
-			{
-				FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-				                "[f%d t=%d] camera: retail=(view=%d org=%.1f %.1f %.1f ang=%.1f %.1f %.1f) sdk=(view=%d org=%.1f %.1f %.1f ang=%.1f %.1f %.1f)\n",
-				                totalFrames, levelTime,
-				                ( expected.pm_flags & ( 1 << 8 ) ) ? 1 : 0,
-				                expected.camera_origin[0], expected.camera_origin[1], expected.camera_origin[2],
-				                expected.camera_angles[0], expected.camera_angles[1], expected.camera_angles[2],
-				                ( actual.pm_flags & ( 1 << 8 ) ) ? 1 : 0,
-				                actual.camera_origin[0], actual.camera_origin[1], actual.camera_origin[2],
-				                actual.camera_angles[0], actual.camera_angles[1], actual.camera_angles[2] );
-				dCam++;
-				anyDiff = qtrue;
-			}
-			if ( fabsf( expected.fov - actual.fov ) > 0.5f )
-			{
-				FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-				                "[f%d t=%d] fov: retail=%.1f sdk=%.1f\n",
-				                totalFrames, levelTime, expected.fov, actual.fov );
-				dFov++;
-				anyDiff = qtrue;
-			}
-			if ( fabsf( expected.blend[0] - actual.blend[0] ) > 0.05f ||
-			     fabsf( expected.blend[1] - actual.blend[1] ) > 0.05f ||
-			     fabsf( expected.blend[2] - actual.blend[2] ) > 0.05f ||
-			     fabsf( expected.blend[3] - actual.blend[3] ) > 0.05f )
-			{
-				FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-				                "[f%d t=%d] blend: retail=(%.2f %.2f %.2f %.2f) sdk=(%.2f %.2f %.2f %.2f)\n",
-				                totalFrames, levelTime,
-				                expected.blend[0], expected.blend[1], expected.blend[2], expected.blend[3],
-				                actual.blend[0], actual.blend[1], actual.blend[2], actual.blend[3] );
-				dBlend++;
-				anyDiff = qtrue;
-			}
-
-			/* 5. pm_type & grounded state */
-			{
-				qboolean expAir = ( expected.groundEntityNum == ENTITYNUM_NONE ) ? qtrue : qfalse;
-				qboolean actAir = ( actual.groundEntityNum == ENTITYNUM_NONE ) ? qtrue : qfalse;
-				if ( expected.pm_type != actual.pm_type || expAir != actAir )
-				{
-					FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-					                "[f%d t=%d] pm: retail=(type=%d ground=%d) sdk=(type=%d ground=%d)\n",
-					                totalFrames, levelTime,
-					                expected.pm_type, expected.groundEntityNum,
-					                actual.pm_type, actual.groundEntityNum );
-					dPm++;
-					anyDiff = qtrue;
-				}
-			}
-
-			/* 6. numInUseEnts (log when delta changes) */
-			if ( expected.numInUseEnts != actual.numInUseEnts )
-			{
-				int delta = actual.numInUseEnts - expected.numInUseEnts;
-				if ( delta != prevEntDelta )
-				{
-					FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-					                "[f%d t=%d] numInUseEnts: retail=%d sdk=%d (delta=%+d)\n",
-					                totalFrames, levelTime,
-					                expected.numInUseEnts, actual.numInUseEnts, delta );
-					prevEntDelta = delta;
-				}
-				dEntCount++;
-			}
-
-			/* 7. Sounds */
-			if ( expected.numSounds != actual.numSounds )
-			{
-				FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-				                "[f%d t=%d] sounds: retail=%d('%s') sdk=%d('%s')\n",
-				                totalFrames, levelTime,
-				                expected.numSounds, expected.numSounds > 0 ? expected.sounds[0] : "",
-				                actual.numSounds, actual.numSounds > 0 ? actual.sounds[0] : "" );
-				dSound++;
-				anyDiff = qtrue;
-			}
-			else
-			{
-				for ( i = 0; i < expected.numSounds; i++ )
-				{
-					if ( Q_stricmp( expected.sounds[i], actual.sounds[i] ) != 0 )
-					{
-						FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-						                "[f%d t=%d] sound[%d]: retail='%s' sdk='%s'\n",
-						                totalFrames, levelTime, i, expected.sounds[i], actual.sounds[i] );
-						dSound++;
-						anyDiff = qtrue;
-					}
-				}
-			}
-
-			/* 8. Widgets (count + exact string-by-string) */
-			if ( expected.numWidgets != actual.numWidgets )
-			{
-				FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-				                "[f%d t=%d] widgets: retail=%d('%s') sdk=%d('%s')\n",
-				                totalFrames, levelTime,
-				                expected.numWidgets, expected.numWidgets > 0 ? expected.widgets[0] : "",
-				                actual.numWidgets, actual.numWidgets > 0 ? actual.widgets[0] : "" );
-				dWidget++;
-				anyDiff = qtrue;
-			}
-			else
-			{
-				for ( i = 0; i < expected.numWidgets; i++ )
-				{
-					if ( strcmp( expected.widgets[i], actual.widgets[i] ) != 0 )
-					{
-						FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-						                "[f%d t=%d] widget[%d]: retail='%s' sdk='%s'\n",
-						                totalFrames, levelTime, i, expected.widgets[i], actual.widgets[i] );
-						dWidget++;
-						anyDiff = qtrue;
-					}
-				}
-			}
-
-			/* 9. Configstrings (dynamic indices < 32) */
-			if ( expected.numCS != actual.numCS )
-			{
-				FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-				                "[f%d t=%d] configstrings: retail=%d(cs[%d]='%s') sdk=%d(cs[%d]='%s')\n",
-				                totalFrames, levelTime,
-				                expected.numCS, expected.numCS > 0 ? expected.cs[0].index : -1,
-				                expected.numCS > 0 ? expected.cs[0].val : "",
-				                actual.numCS, actual.numCS > 0 ? actual.cs[0].index : -1,
-				                actual.numCS > 0 ? actual.cs[0].val : "" );
-				dCS++;
-				anyDiff = qtrue;
-			}
-			else
-			{
-				for ( i = 0; i < expected.numCS; i++ )
-				{
-					if ( expected.cs[i].index != actual.cs[i].index ||
-					     strcmp( expected.cs[i].val, actual.cs[i].val ) != 0 )
-					{
-						FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-						                "[f%d t=%d] cs[%d]: retail=(%d:'%s') sdk=(%d:'%s')\n",
-						                totalFrames, levelTime, i,
-						                expected.cs[i].index, expected.cs[i].val,
-						                actual.cs[i].index, actual.cs[i].val );
-						dCS++;
-						anyDiff = qtrue;
-					}
-				}
-			}
-
-			/* 10. Non-player visible entities (FGT2): match by model + nearest origin.
-			 *     Log missing/extra (projectiles/beams/FX) first, and suppress unchanged static diffs. */
-			if ( hasEntities )
-			{
-				int missingLogged = 0, matchedLogged = 0;
-				Com_Memset( s_actUsed, 0, sizeof( qboolean ) * (size_t)actNumEnts );
-
-				/* Pass 1: match retail entities to nearest SDK entity of same model */
-				for ( i = 0; i < expNumEnts; i++ )
-				{
-					const fgt_ent_snap_t *re = &s_expEnts[i];
-					int                   bestIdx = -1;
-					float                 bestDist = 1e9f;
-
-					for ( j = 0; j < actNumEnts; j++ )
-					{
-						float d;
-						if ( s_actUsed[j] ) continue;
-						if ( Q_stricmp( re->model, s_actEnts[j].model ) != 0 ) continue;
-						d = FGT_VecDist( re->origin, s_actEnts[j].origin );
-						if ( d < bestDist )
-						{
-							bestDist = d;
-							bestIdx = j;
-						}
-					}
-					s_expMatch[i] = bestIdx;
-					if ( bestIdx >= 0 ) s_actUsed[bestIdx] = qtrue;
-				}
-
-				/* Pass 2: missing & extra entities FIRST (projectiles, beams, FX) */
-				for ( i = 0; i < expNumEnts; i++ )
-				{
-					if ( s_expMatch[i] < 0 )
-					{
-						const fgt_ent_snap_t *re = &s_expEnts[i];
-						if ( missingLogged < 16 && !FGT_EntInList( re, s_prevExpEnts, prevExpNumEnts ) )
-						{
-							FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-							                "[f%d t=%d] ent missing '%s' at (%.1f %.1f %.1f) ang=(%.0f %.0f %.0f) anim=%d alpha=%.2f\n",
-							                totalFrames, levelTime, re->model,
-							                re->origin[0], re->origin[1], re->origin[2],
-							                re->angles[0], re->angles[1], re->angles[2], re->anim, re->alpha );
-							missingLogged++;
-						}
-						dEnts++;
-						anyDiff = qtrue;
-					}
-				}
-				for ( j = 0; j < actNumEnts; j++ )
-				{
-					if ( !s_actUsed[j] )
-					{
-						const fgt_ent_snap_t *ae = &s_actEnts[j];
-						if ( missingLogged < 16 && !FGT_EntInList( ae, s_prevActEnts, prevActNumEnts ) )
-						{
-							FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-							                "[f%d t=%d] ent extra '%s' at (%.1f %.1f %.1f) ang=(%.0f %.0f %.0f) anim=%d alpha=%.2f\n",
-							                totalFrames, levelTime, ae->model,
-							                ae->origin[0], ae->origin[1], ae->origin[2],
-							                ae->angles[0], ae->angles[1], ae->angles[2], ae->anim, ae->alpha );
-							missingLogged++;
-						}
-						dEnts++;
-						anyDiff = qtrue;
-					}
-				}
-
-				/* Pass 3: matched entities with diffs (suppress unchanged static map entities) */
-				for ( i = 0; i < expNumEnts; i++ )
-				{
-					int bestIdx = s_expMatch[i];
-					if ( bestIdx >= 0 )
-					{
-						const fgt_ent_snap_t *re = &s_expEnts[i];
-						const fgt_ent_snap_t *ae = &s_actEnts[bestIdx];
-						float                 dist = FGT_VecDist( re->origin, ae->origin );
-						qboolean              orgDiff = ( dist > 4.0f ) ? qtrue : qfalse;
-						qboolean              angDiff = ( FGT_MaxAnglesDiff( re->angles, ae->angles ) > 5.0f ) ? qtrue : qfalse;
-						qboolean              animDiff = ( re->anim != ae->anim || re->torso_anim != ae->torso_anim ) ? qtrue : qfalse;
-						qboolean              alphaDiff = ( fabsf( re->alpha - ae->alpha ) > 0.05f ) ? qtrue : qfalse;
-						qboolean              scaleDiff = ( fabsf( re->scale - ae->scale ) > 0.05f ) ? qtrue : qfalse;
-						qboolean              solidDiff = ( re->solid != ae->solid ) ? qtrue : qfalse;
-
-						if ( orgDiff || angDiff || animDiff || alphaDiff || scaleDiff || solidDiff )
-						{
-							if ( re->model[0] != '*' && matchedLogged < 8 &&
-							     ( !FGT_EntInList( re, s_prevExpEnts, prevExpNumEnts ) ||
-							       !FGT_EntInList( ae, s_prevActEnts, prevActNumEnts ) ) )
-							{
-								FGT_AppendDiff( diffLog, diffLogSize, &diffLines,
-								                "[f%d t=%d] ent '%s': retail=(org=%.1f %.1f %.1f ang=%.0f %.0f %.0f anim=%d/%d a=%.2f sc=%.2f sol=%d) sdk=(org=%.1f %.1f %.1f ang=%.0f %.0f %.0f anim=%d/%d a=%.2f sc=%.2f sol=%d)\n",
-								                totalFrames, levelTime, re->model,
-								                re->origin[0], re->origin[1], re->origin[2], re->angles[0], re->angles[1], re->angles[2], re->anim, re->torso_anim, re->alpha, re->scale, re->solid,
-								                ae->origin[0], ae->origin[1], ae->origin[2], ae->angles[0], ae->angles[1], ae->angles[2], ae->anim, ae->torso_anim, ae->alpha, ae->scale, ae->solid );
-								matchedLogged++;
-							}
-							dEnts++;
-							anyDiff = qtrue;
-						}
-					}
-				}
-
-				if ( expNumEnts > 0 ) Com_Memcpy( s_prevExpEnts, s_expEnts, (size_t)expNumEnts * sizeof( fgt_ent_snap_t ) );
-				if ( actNumEnts > 0 ) Com_Memcpy( s_prevActEnts, s_actEnts, (size_t)actNumEnts * sizeof( fgt_ent_snap_t ) );
-				prevExpNumEnts = expNumEnts;
-				prevActNumEnts = actNumEnts;
-			}
-
-			if ( anyDiff ) framesWithDiffs++;
-			FGT_ResetSideEffects();
-		}
-		else
-		{
 			break;
 		}
+		case FGT_REC_CLIENTTHINK:
+		{
+			int             clientNum = FGT_GetInt( &r );
+			fakk_usercmd_t fcmd;
+			gentity_t      *ent;
+			FGT_Get( &r, &fcmd, sizeof( fcmd ) );
+			ent = SV_FGame_GentityNum( clientNum );
+			if ( s_fge->ClientThink && ent ) s_fge->ClientThink( ent, &fcmd );
+			break;
+		}
+		case FGT_REC_PERSIST:
+		{
+			char orig[MAX_QPATH];
+			FGT_GetStr( &r, orig, sizeof( orig ) );
+			FGT_CopyRec( tag, data + pos - recLen, recLen );
+			if ( FGT_GetFileTo( &r, "fgame_traces/replay_tmp/persistant.sav" ) && s_fge->ReadPersistant )
+			{
+				if ( !s_fge->ReadPersistant( "fgame_traces/replay_tmp/persistant.sav" ) )
+				{
+					Com_Printf( "fgame_replay: the game could not read the persistant data from '%s'\n", orig );
+				}
+			}
+			break;
+		}
+		case FGT_REC_LOADLEVEL:
+		{
+			char orig[MAX_QPATH];
+			int  savedTime;
+			FGT_GetStr( &r, orig, sizeof( orig ) );
+			savedTime = FGT_GetInt( &r );
+			FGT_CopyRec( tag, data + pos - recLen, recLen );
+			if ( FGT_GetFileTo( &r, "fgame_traces/replay_tmp/level.sav" ) && s_fge->ReadLevel )
+			{
+				if ( savedTime > 0 ) svs.time = savedTime;
+				if ( !s_fge->ReadLevel( "fgame_traces/replay_tmp/level.sav" ) )
+				{
+					Com_Printf( "fgame_replay: the game could not read the level '%s'; stopping\n", orig );
+					ok = qfalse;
+					break;
+				}
+			}
+			if ( FGT_GetFileTo( &r, "fgame_traces/replay_tmp/portals.dat" ) )
+			{
+				SV_FGame_ReadPortals( "fgame_traces/replay_tmp/portals.dat" );
+			}
+			break;
+		}
+		case FGT_REC_RUNFRAME:
+		{
+			int levelTime = FGT_GetInt( &r );
+			int frameTime = FGT_GetInt( &r );
+			if ( s_fge->PrepFrame ) s_fge->PrepFrame();
+			if ( s_fge->RunFrame ) s_fge->RunFrame( levelTime, frameTime );
+			FGT_WriteFrame( levelTime, frameTime );
+			frames++;
+			break;
+		}
+		default:
+			Com_Printf( "fgame_replay: unknown record %d in '%s' at byte %d; stopping\n", tag, path, pos - recLen - 5 );
+			ok = qfalse;
+			break;
+		}
+		if ( r.bad )
+		{
+			Com_Printf( "fgame_replay: bad record %d in '%s'; stopping\n", tag, path );
+			ok = qfalse;
+		}
+		s_fgtAliasInit = NULL;
 	}
+	s_fgtAliasInit = NULL;
 
 	s_fgt.replaying = qfalse;
-	free( raw );
-
-	Com_sprintf( diffPath, sizeof( diffPath ), "fgame_traces/%s_diff.txt", traceName );
-	Com_sprintf( summaryLine, sizeof( summaryLine ),
-	             "=== SUMMARY '%s': %d frames (%d matched, %d diff: org=%d vel=%d ang=%d anim=%d stats=%d cam=%d fov=%d blend=%d pm=%d entCnt=%d snd=%d wdg=%d cs=%d ents=%d) ===\n",
-	             traceName, totalFrames, totalFrames - framesWithDiffs, framesWithDiffs,
-	             dOrg, dVel, dAng, dAnim, dStats, dCam, dFov, dBlend, dPm, dEntCount,
-	             dSound, dWidget, dCS, dEnts );
-	Q_strcat( diffLog, diffLogSize, summaryLine );
-	FS_WriteFile( diffPath, diffLog, (int)strlen( diffLog ) );
-	free( diffLog );
-
-	Com_Printf( "fgame_replay '%s': %d frames (%d matched, %d diff: org=%d vel=%d ang=%d anim=%d stats=%d cam=%d fov=%d blend=%d pm=%d entCnt=%d snd=%d wdg=%d cs=%d ents=%d) -> %s\n",
-	            traceName, totalFrames, totalFrames - framesWithDiffs, framesWithDiffs,
-	            dOrg, dVel, dAng, dAnim, dStats, dCam, dFov, dBlend, dPm, dEntCount,
-	            dSound, dWidget, dCS, dEnts, diffPath );
+	FGT_CloseWriter( qtrue );
+	FS_FreeFile( raw );
+	Com_Printf( "fgame_replay: '%s' replayed %d frames%s -> fgame_traces/%s.fgt\n",
+	            traceName, frames, ok ? "" : " (stopped early)", outName );
 }
 
 #endif /* __SV_GAME_TRACE_H__ */

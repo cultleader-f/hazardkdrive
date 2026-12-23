@@ -52,6 +52,8 @@ qboolean SV_FGame_GetSkyOrigin( vec3_t origin, vec3_t axis[3] );
 static void FGT_NoteSound( const char *sound_name );
 static void FGT_NoteWidget( const char *widget, const char *text );
 static void FGT_NoteConfigstring( int index, const char *val );
+static void SV_FGame_ReadPortals( const char *path );
+static void FGT_AliasesChangedByGame( void );
 
 static void SV_FGame_ConvertUserCmd( int clientNum, const usercmd_t *src, fakk_usercmd_t *dst )
 {
@@ -1042,7 +1044,24 @@ static void FG_CalculateBounds( int modelindex, float scale, vec3_t mins, vec3_t
 
 static const char *FG_Anim_NameForNum( int m, int a ) { return TIKI_Anim_NameForNum( FG_TikiHandle( m ), a ); }
 static int FG_Anim_NumForName( int m, const char *n ) { return TIKI_Anim_NumForName( FG_TikiHandle( m ), n ); }
-static int FG_Anim_Random( int m, const char *n ) { return TIKI_Anim_Random( FG_TikiHandle( m ), n ); }
+/* The game's random TIKI picks draw from a server-owned generator, seeded with the game at Init:
+   the CRT rand() is shared with the client, cgame and renderer, so recordings could not replay them. */
+static unsigned int s_fgRandSeed = 1;
+
+static int FG_Rand( void )
+{
+	s_fgRandSeed = s_fgRandSeed * 214013u + 2531011u;
+	return (int)( ( s_fgRandSeed >> 16 ) & 0x7FFF );
+}
+
+static int FG_Anim_Random( int m, const char *n )
+{
+	int r;
+	TIKI_SetRandSource( FG_Rand );
+	r = TIKI_Anim_Random( FG_TikiHandle( m ), n );
+	TIKI_SetRandSource( NULL );
+	return r;
+}
 static int FG_Anim_NumFrames( int m, int a ) { return TIKI_Anim_NumFrames( FG_TikiHandle( m ), a ); }
 static float FG_Anim_Time( int m, int a ) { return TIKI_Anim_Time( FG_TikiHandle( m ), a ); }
 static void FG_Anim_Delta( int m, int a, vec3_t d ) { TIKI_Anim_Delta( FG_TikiHandle( m ), a, d ); }
@@ -1142,13 +1161,21 @@ static qboolean FG_Alias_Add( int m, const char *al, const char *n, const char *
 }
 static const char *FG_Alias_FindRandom( int m, const char *al )
 {
-	return TIKI_Alias_FindRandom( FG_TikiHandle( m ), al );
+	const char *s;
+	TIKI_SetRandSource( FG_Rand );
+	s = TIKI_Alias_FindRandom( FG_TikiHandle( m ), al );
+	TIKI_SetRandSource( NULL );
+	return s;
 }
 static void FG_Alias_Dump( int m ) { TIKI_Alias_Dump( FG_TikiHandle( m ) ); }
 static void FG_Alias_Clear( int m ) { TIKI_Alias_Clear( FG_TikiHandle( m ) ); }
 static const char *FG_Alias_FindDialog( int m, const char *al, int r, int e )
 {
-	return TIKI_Alias_FindDialog( FG_TikiHandle( m ), al, r, e );
+	const char *s;
+	TIKI_SetRandSource( FG_Rand );
+	s = TIKI_Alias_FindDialog( FG_TikiHandle( m ), al, r, e );
+	TIKI_SetRandSource( NULL );
+	return s;
 }
 static void *FG_Alias_GetList( int m ) { (void)m; return NULL; }
 static void FG_Alias_UpdateDialog( int m, const char *al, int n, byte b, int t )
@@ -1171,11 +1198,24 @@ static const char *FG_NameForNum( int modelindex )
 
 static qboolean FG_GlobalAlias_Add( const char *al, const char *n, const char *p )
 {
-	return TIKI_GlobalAlias_Add( al, n, p );
+	qboolean ok = TIKI_GlobalAlias_Add( al, n, p );
+	FGT_AliasesChangedByGame();
+	return ok;
 }
-static const char *FG_GlobalAlias_FindRandom( const char *al ) { return TIKI_GlobalAlias_FindRandom( al ); }
+static const char *FG_GlobalAlias_FindRandom( const char *al )
+{
+	const char *s;
+	TIKI_SetRandSource( FG_Rand );
+	s = TIKI_GlobalAlias_FindRandom( al );
+	TIKI_SetRandSource( NULL );
+	return s;
+}
 static void FG_GlobalAlias_Dump( void ) { TIKI_GlobalAlias_Dump(); }
-static void FG_GlobalAlias_Clear( void ) { TIKI_GlobalAlias_Clear(); }
+static void FG_GlobalAlias_Clear( void )
+{
+	TIKI_GlobalAlias_Clear();
+	FGT_AliasesChangedByGame();
+}
 
 static void FG_CenterPrintf( gentity_t *ent, const char *fmt, ... )
 {
@@ -1216,7 +1256,7 @@ static const char *FG_ResolveSoundPath( const char *sound_name )
 	}
 	if ( !strchr( sound_name, '/' ) && !strchr( sound_name, '\\' ) && !strchr( sound_name, '.' ) )
 	{
-		resolved = TIKI_GlobalAlias_FindRandom( sound_name );
+		resolved = FG_GlobalAlias_FindRandom( sound_name );
 		if ( resolved && resolved[0] )
 		{
 			return resolved;
@@ -1230,16 +1270,22 @@ static void FG_Sound( vec3_t *org, int entnum, int channel, const char *sound_na
 	const char *path;
 	sfxHandle_t sfx;
 
-	if ( com_dedicated->integer || !sound_name || !sound_name[0] )
+	if ( !sound_name || !sound_name[0] )
 	{
 		return;
 	}
+	/* resolved on a dedicated server too: the random alias pick keeps the game's random
+	   sequence the same with or without a local client, and traces note the sound */
 	path = FG_ResolveSoundPath( sound_name );
 	if ( !path || !path[0] )
 	{
 		return;
 	}
 	FGT_NoteSound( path );
+	if ( com_dedicated->integer )
+	{
+		return;
+	}
 	sfx = S_RegisterSound( path, qfalse );
 	if ( !sfx )
 	{
@@ -1630,7 +1676,10 @@ void SV_FGame_InitProgs( void )
 	}
 	{
 		const char *rec = Cvar_VariableString( "sv_fgame_record" );
-		int         seed = ( ( rec && rec[0] ) || FGT_SnapshotArmed() ) ? FGT_PINNED_SEED : Com_Milliseconds();
+		int         seed = s_fgt.replaying ? s_fgtReplaySeed
+		                   : ( ( rec && rec[0] ) || FGT_SnapshotArmed() ) ? FGT_PINNED_SEED : Com_Milliseconds();
+		s_fgRandSeed = (unsigned int)seed;
+		FGT_ReplayAliasesForInit();
 		FGT_RecordInit( svs.time, seed );
 		s_fge->Init( svs.time, seed );
 	}
@@ -1707,6 +1756,7 @@ void SV_FGame_ClientBegin( int clientNum )
 			char path[MAX_QPATH];
 			Q_strncpyz( path, s_pendingPersistant, sizeof( path ) );
 			s_pendingPersistant[0] = '\0';
+			FGT_RecordPersist( path );
 			if ( s_fge->ReadPersistant( path ) )
 			{
 				Com_Printf( "SV_FGame: restored persistant data from '%s'\n", path );
@@ -1763,6 +1813,7 @@ void SV_FGame_ClientThink( int clientNum, usercmd_t *cmd )
 void SV_FGame_RunFrame( int levelTime, int frameTime )
 {
 	if ( !s_fge ) return;
+	FGT_SyncAliases(); /* before the frame: its record is written after it */
 	if ( s_fge->PrepFrame )
 	{
 		s_fge->PrepFrame();
@@ -1779,7 +1830,9 @@ qboolean SV_FGame_ConsoleCommand( void )
 {
 	if ( s_fge && s_fge->ConsoleCommand )
 	{
-		qboolean ok = s_fge->ConsoleCommand();
+		qboolean ok;
+		FGT_SyncAliases();
+		ok = s_fge->ConsoleCommand();
 		if ( ok )
 		{
 			FGT_RecordConsoleCommand();
@@ -1887,6 +1940,7 @@ qboolean SV_FGame_ReadPendingLevel( void )
 	{
 		svs.time = savedTime;
 	}
+	FGT_RecordLoadLevel( path, savedTime, portals );
 	if ( !s_fge->ReadLevel( path ) )
 	{
 		Com_Printf( "SV_FGame_ReadPendingLevel: ReadLevel('%s') failed\n", path );
