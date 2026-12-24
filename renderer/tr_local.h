@@ -909,6 +909,7 @@ extern backEndData_t *backEndData[2];
 extern int r_sequencenumber;
 extern int qglTextureEnvCombineExists;
 extern float gl_maxAnisotropy;
+extern char gl_extensions_string[32768];
 
 extern cvar_t *r_glDriver;
 extern cvar_t *r_allowExtensions;

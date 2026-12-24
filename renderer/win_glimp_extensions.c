@@ -15,6 +15,7 @@ version 2 or later (see COPYING.txt).
 /* what the driver supports; GLimp_Init fills in the extensions string */
 int qglTextureEnvCombineExists = 0;
 float gl_maxAnisotropy = 1.0f;
+char gl_extensions_string[32768];
 
 /* the SDL build looks the extension functions up through SDL, sets
  * the swap interval through SDL (sdl_glimp.c) and has no 3Dfx gamma */
@@ -33,12 +34,12 @@ void GLW_InitExtensions(void)
     if (!r_allowExtensions->integer) { ri.Printf(0, "*** IGNORING OPENGL EXTENSIONS ***\n"); return; }
     ri.Printf(0, "Initializing OpenGL extensions\n");
     glConfig.textureCompression = 0;
-    if (strstr(glConfig.extensions_string, "GL_S3_s3tc")) {
+    if (strstr(gl_extensions_string, "GL_S3_s3tc")) {
         if (r_ext_compressed_textures->integer) { glConfig.textureCompression = 1; ri.Printf(0, "...using GL_S3_s3tc\n"); }
         else ri.Printf(0, "...ignoring GL_S3_s3tc\n");
     } else ri.Printf(0, "...GL_S3_s3tc not found\n");
     glConfig.textureEnvAddAvailable = 0;
-    if (strstr(glConfig.extensions_string, "EXT_texture_env_add")) {
+    if (strstr(gl_extensions_string, "EXT_texture_env_add")) {
         if (r_ext_texture_env_add->integer) { glConfig.textureEnvAddAvailable = 1; ri.Printf(0, "...using GL_EXT_texture_env_add\n"); }
         else ri.Printf(0, "...ignoring GL_EXT_texture_env_add\n");
     } else ri.Printf(0, "...GL_EXT_texture_env_add not found\n");
@@ -50,7 +51,7 @@ void GLW_InitExtensions(void)
     else ri.Printf(0, "...WGL_EXT_swap_control not found\n");
 #endif
     qglMultiTexCoord2fARB = NULL; qglActiveTextureARB = NULL; qglClientActiveTextureARB = NULL;
-    if (strstr(glConfig.extensions_string, "GL_ARB_multitexture")) {
+    if (strstr(gl_extensions_string, "GL_ARB_multitexture")) {
         if (r_ext_multitexture->integer) {
             qglMultiTexCoord2fARB = (void (APIENTRY *)(GLenum,GLfloat,GLfloat))GLW_GetProcAddress("glMultiTexCoord2fARB");
             qglActiveTextureARB = (void (APIENTRY *)(GLenum))GLW_GetProcAddress("glActiveTextureARB");
@@ -66,13 +67,13 @@ void GLW_InitExtensions(void)
         } else ri.Printf(0, "...ignoring GL_ARB_multitexture\n");
     } else ri.Printf(0, "...GL_ARB_multitexture not found\n");
     qglTextureEnvCombineExists = 0;
-    if (strstr(glConfig.extensions_string, "GL_EXT_texture_env_combine") && strstr(glConfig.extensions_string, "GL_NV_texture_env_combine4")) {
+    if (strstr(gl_extensions_string, "GL_EXT_texture_env_combine") && strstr(gl_extensions_string, "GL_NV_texture_env_combine4")) {
         if (r_ext_texture_env_combine->value != 0.0f && qglActiveTextureARB) {
             qglTextureEnvCombineExists = 1; ri.Printf(0, "...using GL_EXT_texture_env_combine\n");
         } else ri.Printf(0, "...ignoring GL_EXT_texture_env_combine\n");
     } else ri.Printf(0, "...GL_EXT_texture_env_combine not found\n");
     qglLockArraysEXT = NULL; qglUnlockArraysEXT = NULL;
-    if (strstr(glConfig.extensions_string, "GL_EXT_compiled_vertex_array") && glConfig.hardwareType != 2) {
+    if (strstr(gl_extensions_string, "GL_EXT_compiled_vertex_array") && glConfig.hardwareType != 2) {
         if (r_ext_compiled_vertex_array->integer) {
             ri.Printf(0, "...using GL_EXT_compiled_vertex_array\n");
             qglLockArraysEXT = (void (APIENTRY *)(GLint,GLsizei))GLW_GetProcAddress("glLockArraysEXT");
@@ -82,7 +83,7 @@ void GLW_InitExtensions(void)
     } else ri.Printf(0, "...GL_EXT_compiled_vertex_array not found\n");
 #ifndef USE_SDL
     qwglGetDeviceGammaRamp3DFX = NULL; qwglSetDeviceGammaRamp3DFX = NULL;
-    if (strstr(glConfig.extensions_string, "WGL_3DFX_gamma_control")) {
+    if (strstr(gl_extensions_string, "WGL_3DFX_gamma_control")) {
         if (!r_ignorehwgamma->integer && r_ext_gamma_control->integer) {
             qwglGetDeviceGammaRamp3DFX = (BOOL (WINAPI *)(HDC,LPVOID))qwglGetProcAddress("wglGetDeviceGammaRamp3DFX");
             qwglSetDeviceGammaRamp3DFX = (BOOL (WINAPI *)(HDC,LPVOID))qwglGetProcAddress("wglSetDeviceGammaRamp3DFX");
@@ -91,8 +92,8 @@ void GLW_InitExtensions(void)
         } else ri.Printf(0, "...ignoring WGL_3DFX_gamma_control\n");
     } else ri.Printf(0, "...WGL_3DFX_gamma_control not found\n");
 #endif
-    if (strstr(glConfig.extensions_string, "GL_EXT_texture_filter_anisotropic") ||
-        strstr(glConfig.extensions_string, "GL_ARB_texture_filter_anisotropic")) {
+    if (strstr(gl_extensions_string, "GL_EXT_texture_filter_anisotropic") ||
+        strstr(gl_extensions_string, "GL_ARB_texture_filter_anisotropic")) {
         float hwMax = 1.0f;
         qglGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &hwMax);
         if (hwMax >= 1.0f) gl_maxAnisotropy = hwMax;

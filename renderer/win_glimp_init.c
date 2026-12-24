@@ -52,6 +52,7 @@ void GLimp_Init(void)
     text = (const char *)qglGetString(GL_EXTENSIONS);
     if (!text) ri.Error(0, "GLimp_Init() - OPENGL Extensions string is NULL\n");
     Q_strncpyz(glConfig.extensions_string, text, sizeof(glConfig.extensions_string));
+    Q_strncpyz(gl_extensions_string, text, sizeof(gl_extensions_string));
     memcpy(renderer, glConfig.renderer_string, strlen(glConfig.renderer_string) + 1);
     Q_strlwr(renderer);
     if (Q_stricmp(lastRenderer->string, glConfig.renderer_string)) {
