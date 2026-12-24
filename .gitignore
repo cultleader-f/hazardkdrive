@@ -1,4 +1,16 @@
 build/
+Release/
+Debug/
+.vs/
 .waf*
 .lock*
 *.pyc
+*.user
+*.obj
+*.tlog
+*.recipe
+*.exp
+*.ilk
+*.dll
+*.pdb
+*.lib

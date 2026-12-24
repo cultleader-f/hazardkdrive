@@ -1223,7 +1223,10 @@ void CL_KeyEvent( int key, qboolean down, unsigned time )
 		if( cls.keyCatchers & KEYCATCH_CGAME )
 		{
 			cls.keyCatchers &= ~KEYCATCH_CGAME;
-			VM_Call( cgvm, CG_EVENT_HANDLING, CGAME_EVENT_NONE );
+			if ( cgvm )
+			{
+				VM_Call( cgvm, CG_EVENT_HANDLING, CGAME_EVENT_NONE );
+			}
 			return;
 		}
 

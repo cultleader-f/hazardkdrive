@@ -1182,9 +1182,120 @@ WinMain
 
 ==================
 */
+#include <dbghelp.h>
+#pragma comment(lib, "dbghelp.lib")
+
+static LONG WINAPI EngineUnhandledExceptionFilter( EXCEPTION_POINTERS *ep )
+{
+	HANDLE hFile = CreateFileA( "hazard_crash.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
+	if ( hFile != INVALID_HANDLE_VALUE )
+	{
+		char buf[1024];
+		DWORD written = 0;
+		PVOID addr = ep->ExceptionRecord->ExceptionAddress;
+		HMODULE hMod = NULL;
+		char modName[MAX_PATH] = "unknown";
+		DWORD offset = 0;
+
+		GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		                    (LPCSTR)addr, &hMod );
+		if ( hMod )
+		{
+			GetModuleFileNameA( hMod, modName, sizeof( modName ) );
+			offset = (DWORD)((BYTE *)addr - (BYTE *)hMod);
+		}
+
+		SymInitialize( GetCurrentProcess(), NULL, TRUE );
+		{
+			char symBuf[sizeof( SYMBOL_INFO ) + 256];
+			PSYMBOL_INFO pSym = (PSYMBOL_INFO)symBuf;
+			DWORD64 disp = 0;
+			IMAGEHLP_LINE64 line;
+			DWORD lineDisp = 0;
+			const char *symName = "unknown";
+			const char *fileName = "unknown";
+			DWORD lineNum = 0;
+
+			ZeroMemory( symBuf, sizeof( symBuf ) );
+			pSym->SizeOfStruct = sizeof( SYMBOL_INFO );
+			pSym->MaxNameLen = 255;
+			if ( SymFromAddr( GetCurrentProcess(), (DWORD64)(uintptr_t)addr, &disp, pSym ) )
+			{
+				symName = pSym->Name;
+			}
+			ZeroMemory( &line, sizeof( line ) );
+			line.SizeOfStruct = sizeof( line );
+			if ( SymGetLineFromAddr64( GetCurrentProcess(), (DWORD64)(uintptr_t)addr, &lineDisp, &line ) )
+			{
+				fileName = line.FileName;
+				lineNum = line.LineNumber;
+			}
+
+			wsprintfA( buf,
+			           "Exception: 0x%08lX at 0x%08lX\r\nModule: %s + 0x%08lX\r\nSymbol: %s + 0x%lX\r\nSource: %s:%lu\r\n"
+			           "EAX=%08lX EBX=%08lX ECX=%08lX EDX=%08lX ESI=%08lX EDI=%08lX EBP=%08lX ESP=%08lX\r\n\r\nBacktrace:\r\n",
+			           ep->ExceptionRecord->ExceptionCode, (DWORD)(uintptr_t)addr,
+			           modName, offset, symName, (DWORD)disp, fileName, lineNum,
+			           ep->ContextRecord->Eax, ep->ContextRecord->Ebx, ep->ContextRecord->Ecx, ep->ContextRecord->Edx,
+			           ep->ContextRecord->Esi, ep->ContextRecord->Edi, ep->ContextRecord->Ebp, ep->ContextRecord->Esp );
+			WriteFile( hFile, buf, (DWORD)lstrlenA( buf ), &written, NULL );
+
+			{
+				STACKFRAME64 sf;
+				CONTEXT ctx = *ep->ContextRecord;
+				int fi;
+
+				ZeroMemory( &sf, sizeof( sf ) );
+				sf.AddrPC.Offset = ctx.Eip;
+				sf.AddrPC.Mode = AddrModeFlat;
+				sf.AddrFrame.Offset = ctx.Ebp;
+				sf.AddrFrame.Mode = AddrModeFlat;
+				sf.AddrStack.Offset = ctx.Esp;
+				sf.AddrStack.Mode = AddrModeFlat;
+
+				for ( fi = 0; fi < 16; fi++ )
+				{
+					DWORD64 fdisp = 0;
+					IMAGEHLP_LINE64 fline;
+					DWORD flineDisp = 0;
+					const char *fsym = "unknown";
+					const char *ffile = "unknown";
+					DWORD flineNum = 0;
+
+					if ( !StackWalk64( IMAGE_FILE_MACHINE_I386, GetCurrentProcess(), GetCurrentThread(),
+					                   &sf, &ctx, NULL, SymFunctionTableAccess64, SymGetModuleBase64, NULL ) )
+						break;
+					if ( sf.AddrPC.Offset == 0 )
+						break;
+
+					ZeroMemory( symBuf, sizeof( symBuf ) );
+					pSym->SizeOfStruct = sizeof( SYMBOL_INFO );
+					pSym->MaxNameLen = 255;
+					if ( SymFromAddr( GetCurrentProcess(), sf.AddrPC.Offset, &fdisp, pSym ) )
+						fsym = pSym->Name;
+					ZeroMemory( &fline, sizeof( fline ) );
+					fline.SizeOfStruct = sizeof( fline );
+					if ( SymGetLineFromAddr64( GetCurrentProcess(), sf.AddrPC.Offset, &flineDisp, &fline ) )
+					{
+						ffile = fline.FileName;
+						flineNum = fline.LineNumber;
+					}
+					wsprintfA( buf, "  [%d] 0x%08lX %s+0x%lX (%s:%lu)\r\n",
+					           fi, (DWORD)sf.AddrPC.Offset, fsym, (DWORD)fdisp, ffile, flineNum );
+					WriteFile( hFile, buf, (DWORD)lstrlenA( buf ), &written, NULL );
+				}
+			}
+		}
+		CloseHandle( hFile );
+	}
+	return EXCEPTION_EXECUTE_HANDLER;
+}
+
 int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
 	char		cwd[MAX_OSPATH];
 	int			startTime, endTime;
+
+	SetUnhandledExceptionFilter( EngineUnhandledExceptionFilter );
 
     // should never get a previous instance in Win32
     if ( hPrevInstance ) {

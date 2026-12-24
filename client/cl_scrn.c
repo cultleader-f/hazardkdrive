@@ -463,6 +463,7 @@ This will be called twice if rendering in stereo mode
 void SCR_DrawScreenField( stereoFrame_t stereoFrame )
 {
 	re.BeginFrame( stereoFrame );
+	re.SetFull2DWindow();
 
 	// wide aspect ratio screens need to have the sides cleared
 	// unless they are displaying game renderings
@@ -504,8 +505,11 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame )
 		case CA_CONNECTED:
 			// connecting clients will only show the connection dialog
 			// refresh to update the time
-			VM_Call( uivm, UI_REFRESH, cls.realtime );
-			VM_Call( uivm, UI_DRAW_CONNECT_SCREEN, qfalse );
+			if ( uivm )
+			{
+				VM_Call( uivm, UI_REFRESH, cls.realtime );
+				VM_Call( uivm, UI_DRAW_CONNECT_SCREEN, qfalse );
+			}
 			break;
 		case CA_LOADING:
 		case CA_PRIMED:
@@ -515,8 +519,11 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame )
 			// also draw the connection information, so it doesn't
 			// flash away too briefly on local or lan games
 			// refresh to update the time
-			VM_Call( uivm, UI_REFRESH, cls.realtime );
-			VM_Call( uivm, UI_DRAW_CONNECT_SCREEN, qtrue );
+			if ( uivm )
+			{
+				VM_Call( uivm, UI_REFRESH, cls.realtime );
+				VM_Call( uivm, UI_DRAW_CONNECT_SCREEN, qtrue );
+			}
 			break;
 		case CA_ACTIVE:
 			CL_CGameRendering( stereoFrame );
@@ -526,6 +533,7 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame )
 	}
 
 	// the menu draws next
+	re.SetFull2DWindow();
 	if( cls.keyCatchers & KEYCATCH_UI && uivm )
 	{
 		VM_Call( uivm, UI_REFRESH, cls.realtime );

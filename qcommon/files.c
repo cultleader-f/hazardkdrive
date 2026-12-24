@@ -1539,18 +1539,27 @@ int FS_Seek( fileHandle_t f, long offset, int origin )
 
 	if( fsh[f].zipFile == qtrue )
 	{
-		if( offset == 0 && origin == FS_SEEK_SET )
+		if( offset >= 0 && origin == FS_SEEK_SET )
 		{
+			long remaining = offset;
+
 			// set the file position in the zip file (also sets the current file info)
 			unzSetCurrentFileInfoPosition( fsh[f].handleFiles.file.z, fsh[f].zipFilePos );
-			return unzOpenCurrentFile( fsh[f].handleFiles.file.z );
-		}
-		else if( offset < 65536 )
-		{
-			// set the file position in the zip file (also sets the current file info)
-			unzSetCurrentFileInfoPosition( fsh[f].handleFiles.file.z, fsh[f].zipFilePos );
-			unzOpenCurrentFile( fsh[f].handleFiles.file.z );
-			return FS_Read( foo, offset, f );
+			if( unzOpenCurrentFile( fsh[f].handleFiles.file.z ) != UNZ_OK )
+			{
+				return -1;
+			}
+			while( remaining > 0 )
+			{
+				int chunk = remaining > (long)sizeof( foo ) ? (int)sizeof( foo ) : (int)remaining;
+				int got = FS_Read( foo, chunk, f );
+				if( got <= 0 )
+				{
+					return -1;
+				}
+				remaining -= got;
+			}
+			return 0;
 		}
 		else
 		{

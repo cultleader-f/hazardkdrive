@@ -523,7 +523,7 @@ Skips until a matching close brace is found.
 Internal brace depths are properly skipped.
 =================
 */
-void SkipBracedSection( char **program )
+qboolean SkipBracedSection( char **program )
 {
 	char *token;
 	int  depth;
@@ -545,6 +545,8 @@ void SkipBracedSection( char **program )
 		}
 	}
 	while( depth && *program );
+
+	return ( depth == 0 ) ? qtrue : qfalse;
 }
 
 /*

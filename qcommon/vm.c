@@ -586,7 +586,8 @@ int QDECL VM_Call( vm_t *vm, int callnum, ... )
 
 	if( !vm || !vm->entryPoint )
 	{
-		Com_Error( ERR_FATAL, "VM_Call with NULL vm" );
+		Com_Error( ERR_FATAL, "VM_Call with NULL vm (vm=%p, entry=%p, callnum=%i)",
+		           vm, vm ? (void *)vm->entryPoint : NULL, callnum );
 	}
 
 	oldVM = currentVM;

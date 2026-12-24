@@ -804,14 +804,14 @@ static void CG_LoadClientInfo( clientInfo_t *ci )
 			}
 			if( !CG_RegisterClientModelname( ci, DEFAULT_TEAM_MODEL, ci->skinName, DEFAULT_TEAM_HEAD, ci->skinName, teamname ))
 			{
-				CG_Error( "DEFAULT_TEAM_MODEL / skin (%s/%s) failed to register", DEFAULT_TEAM_MODEL, ci->skinName );
+				CG_Printf( "WARNING: DEFAULT_TEAM_MODEL / skin (%s/%s) failed to register\n", DEFAULT_TEAM_MODEL, ci->skinName );
 			}
 		}
 		else
 		{
 			if( !CG_RegisterClientModelname( ci, DEFAULT_MODEL, "default", DEFAULT_MODEL, "default", teamname ))
 			{
-				CG_Error( "DEFAULT_MODEL (%s) failed to register", DEFAULT_MODEL );
+				CG_Printf( "WARNING: DEFAULT_MODEL (%s) failed to register\n", DEFAULT_MODEL );
 			}
 		}
 		modelloaded = qfalse;

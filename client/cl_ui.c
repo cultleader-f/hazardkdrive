@@ -966,7 +966,7 @@ int CL_UISystemCalls( int *args )
 		return 0;
 
 	case UI_R_ADDREFENTITYTOSCENE:
-		re.AddRefEntityToScene( VMA( 1 ));
+		CL_AddRefEntityToScene( VMA( 1 ) );
 		return 0;
 
 	case UI_R_ADDPOLYTOSCENE:
@@ -1135,7 +1135,8 @@ int CL_UISystemCalls( int *args )
 		return 0;
 
 	case UI_R_REGISTERFONT:
-		re.RegisterFont( VMA( 1 ), args[2], VMA( 3 ));
+		/* Q3A Team Arena font trap; not in Alice's refexport_t (Alice uses LoadFont/DrawString). */
+		//re.RegisterFont( VMA( 1 ), args[2], VMA( 3 ));
 		return 0;
 
 	case UI_MEMSET:
@@ -1196,7 +1197,8 @@ int CL_UISystemCalls( int *args )
 		return 0;
 
 	case UI_R_REMAP_SHADER:
-		re.RemapShader( VMA( 1 ), VMA( 2 ), VMA( 3 ));
+		/* Q3A 1.32 shader-remapping trap; not in Alice's refexport_t. */
+		//re.RemapShader( VMA( 1 ), VMA( 2 ), VMA( 3 ));
 		return 0;
 
 	case UI_VERIFY_CDKEY:

@@ -587,12 +587,15 @@ int CL_CgameSystemCalls( int *args )
 	case CG_R_REGISTERSHADERNOMIP:
 		return re.RegisterShaderNoMip( VMA( 1 ));
 	case CG_R_REGISTERFONT:
-		re.RegisterFont( VMA( 1 ), args[2], VMA( 3 ));
+		/* Q3A Team Arena font trap; not in Alice's refexport_t (Alice uses LoadFont/DrawString).
+		 * Not needed once Q3A cgame VM syscalls are replaced in Milestone 3/4. */
+		//re.RegisterFont( VMA( 1 ), args[2], VMA( 3 ));
+		return 0;
 	case CG_R_CLEARSCENE:
 		re.ClearScene();
 		return 0;
 	case CG_R_ADDREFENTITYTOSCENE:
-		re.AddRefEntityToScene( VMA( 1 ));
+		CL_AddRefEntityToScene( VMA( 1 ) );
 		return 0;
 	case CG_R_ADDPOLYTOSCENE:
 		re.AddPolyToScene( args[1], args[2], VMA( 3 ), 1 );
@@ -601,15 +604,19 @@ int CL_CgameSystemCalls( int *args )
 		re.AddPolyToScene( args[1], args[2], VMA( 3 ), args[4] );
 		return 0;
 	case CG_R_LIGHTFORPOINT:
-		return re.LightForPoint( VMA( 1 ), VMA( 2 ), VMA( 3 ), VMA( 4 ));
+		/* Q3A 1.32 light-grid query; not in Alice's refexport_t (Alice lights entities in renderer). */
+		//return re.LightForPoint( VMA( 1 ), VMA( 2 ), VMA( 3 ), VMA( 4 ));
+		return 0;
 	case CG_R_ADDLIGHTTOSCENE:
 		re.AddLightToScene( VMA( 1 ), VMF( 2 ), VMF( 3 ), VMF( 4 ), VMF( 5 ));
 		return 0;
 	case CG_R_ADDADDITIVELIGHTTOSCENE:
-		re.AddAdditiveLightToScene( VMA( 1 ), VMF( 2 ), VMF( 3 ), VMF( 4 ), VMF( 5 ));
+		/* Alice's refexport_t has no separate AddAdditiveLightToScene; route to AddLightToScene for Q3A cgame. */
+		re.AddLightToScene( VMA( 1 ), VMF( 2 ), VMF( 3 ), VMF( 4 ), VMF( 5 ));
 		return 0;
 	case CG_R_RENDERSCENE:
 		re.RenderScene( VMA( 1 ));
+		re.SetFull2DWindow();
 		return 0;
 	case CG_R_SETCOLOR:
 		re.SetColor( VMA( 1 ));
@@ -718,9 +725,13 @@ int CL_CgameSystemCalls( int *args )
         		return getCameraInfo(args[1], VMA(2), VMA(3));
         */
 	case CG_GET_ENTITY_TOKEN:
-		return re.GetEntityToken( VMA( 1 ), args[2] );
+		/* Q3A renderer entity-string parser; not in Alice's refexport_t (FAKK2/Alice cgame does not use it). */
+		//return re.GetEntityToken( VMA( 1 ), args[2] );
+		return qfalse;
 	case CG_R_INPVS:
-		return re.inPVS( VMA( 1 ), VMA( 2 ));
+		/* Q3A 1.32 PVS query; not in Alice's refexport_t (return qtrue so Q3A cgame doesn't cull entities). */
+		//return re.inPVS( VMA( 1 ), VMA( 2 ));
+		return qtrue;
 
 	default:
 		assert( 0 ); // bk010102

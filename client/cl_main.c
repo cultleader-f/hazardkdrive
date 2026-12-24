@@ -2195,14 +2195,20 @@ void CL_Frame( int msec )
 	{
 		// bring up the cd error dialog if needed
 		cls.cddialog = qfalse;
-		VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_NEED_CD );
+		if ( uivm )
+		{
+			VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_NEED_CD );
+		}
 	}
 	else if( cls.state == CA_DISCONNECTED && !( cls.keyCatchers & KEYCATCH_UI )
 		 && !com_sv_running->integer )
 	{
 		// if disconnected, bring up the menu
 		S_StopAllSounds();
-		VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_MAIN );
+		if ( uivm )
+		{
+			VM_Call( uivm, UI_SET_ACTIVE_MENU, UIMENU_MAIN );
+		}
 	}
 
 	// if recording an avi, lock to a fixed fps
@@ -2394,12 +2400,91 @@ int CL_ScaledMilliseconds( void )
 CL_InitRef
 ============
 */
+static void CL_RefHunkClearStub( void )
+{
+	/* the engine manages Hunk_Clear / Hunk_ClearToMark in CL_FlushMemory and SV_SpawnServer;
+	 * letting Alice's renderer call Hunk_Clear() shuts down gvm while com_sv_running is 1. */
+}
+
+static void *CL_RefHunkAlloc( int size )
+{
+	return Hunk_Alloc( size, h_high );
+}
+
+static int CL_RefFS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE, int flags )
+{
+	(void)flags;
+	return FS_FOpenFileRead( filename, file, uniqueFILE );
+}
+
+void CL_AddRefEntityToScene( const refEntity_t *ent )
+{
+	refEntity_t scaled;
+
+	scaled = *ent;
+	if ( scaled.scale == 0.0f )
+	{
+		scaled.scale = 1.0f;
+	}
+
+	if ( scaled.reType == RT_SPRITE )
+	{
+		re.AddRefSpriteToScene( &scaled );
+	}
+	else
+	{
+		re.AddRefEntityToScene( &scaled );
+	}
+}
+
+static void CL_RefSetPerformanceCountersStub( int a, int b, int c, int d, int e, int f )
+{
+	(void)a; (void)b; (void)c; (void)d; (void)e; (void)f;
+}
+
+static void CL_RefShadowTraceStub( void *results, const float *start, const float *mins, const float *maxs,
+                                   const float *end, int passEntityNum, int contentMask, int cylinder,
+                                   int type, const char *caller )
+{
+	(void)start; (void)mins; (void)maxs; (void)end;
+	(void)passEntityNum; (void)contentMask; (void)cylinder; (void)type; (void)caller;
+	if ( results )
+	{
+		Com_Memset( results, 0, 64 );
+	}
+}
+
+static void *CL_RefGetTraceInterfaceStub( void )
+{
+	static void *traceVtbl[8];
+	traceVtbl[0x1c / sizeof( void * )] = (void *)CL_RefShadowTraceStub;
+	return traceVtbl;
+}
+
+static void *CL_RefTikiNullPtr( int h ) { (void)h; return NULL; }
+static void  CL_RefTikiFree( int h ) { (void)h; }
+static int   CL_RefTikiRegister( const char *p ) { (void)p; return -1; }
+static void  CL_RefTikiBounds( int h, float s, vec3_t mins, vec3_t maxs )
+{
+	(void)h; (void)s;
+	VectorClear( mins );
+	VectorClear( maxs );
+}
+static float CL_RefTikiRadius( int h ) { (void)h; return 0.0f; }
+static void  CL_RefCMBoxTrace( trace_t *results, float *start, float *end, float *mins, float *maxs,
+                               clipHandle_t model, int brushmask, int capsule )
+{
+	CM_BoxTrace( results, start, end, mins, maxs, model, brushmask, capsule );
+}
+
 void CL_InitRef( void )
 {
 	refimport_t ri;
 	refexport_t *ret;
 
 	Com_Printf( "----- Initializing Renderer ----\n" );
+
+	Com_Memset( &ri, 0, sizeof( ri ) );
 
 	ri.Cmd_AddCommand = Cmd_AddCommand;
 	ri.Cmd_RemoveCommand = Cmd_RemoveCommand;
@@ -2411,23 +2496,33 @@ void CL_InitRef( void )
 	ri.Milliseconds = CL_ScaledMilliseconds;
 	ri.Malloc = CL_RefMalloc;
 	ri.Free = Z_Free;
-#ifdef HUNK_DEBUG
-	ri.Hunk_AllocDebug = Hunk_AllocDebug;
-#else
-	ri.Hunk_Alloc = Hunk_Alloc;
-#endif
+	ri.Hunk_Clear = CL_RefHunkClearStub;
+	ri.Hunk_Alloc = CL_RefHunkAlloc;
 	ri.Hunk_AllocateTempMemory = Hunk_AllocateTempMemory;
 	ri.Hunk_FreeTempMemory = Hunk_FreeTempMemory;
 	ri.CM_DrawDebugSurface = CM_DrawDebugSurface;
+	ri.FS_FOpenFileRead = CL_RefFS_FOpenFileRead;
+	ri.FS_Read = FS_Read;
+	ri.FS_FCloseFile = FS_FCloseFile;
+	ri.FS_Seek = FS_Seek;
 	ri.FS_ReadFile = FS_ReadFile;
 	ri.FS_FreeFile = FS_FreeFile;
 	ri.FS_WriteFile = FS_WriteFile;
 	ri.FS_FreeFileList = FS_FreeFileList;
 	ri.FS_ListFiles = FS_ListFiles;
 	ri.FS_FileIsInPAK = FS_FileIsInPAK;
-	ri.FS_FileExists = FS_FileExists;
 	ri.Cvar_Get = Cvar_Get;
 	ri.Cvar_Set = Cvar_Set;
+	ri.CM_EntityString = CM_EntityString;
+	ri.CM_BoxTrace = CL_RefCMBoxTrace;
+	ri.CL_RefSetPerformanceCounters = CL_RefSetPerformanceCountersStub;
+	ri.GetTraceInterface = CL_RefGetTraceInterfaceStub;
+	ri.TIKI_GetAnim = CL_RefTikiNullPtr;
+	ri.TIKI_GetTiki = (dtiki_t *(*)(int))CL_RefTikiNullPtr;
+	ri.TIKI_FreeTiki = CL_RefTikiFree;
+	ri.TIKI_RegisterTiki = CL_RefTikiRegister;
+	ri.TIKI_CalculateBounds = CL_RefTikiBounds;
+	ri.TIKI_GlobalRadius = CL_RefTikiRadius;
 
 
 	ret = GetRefAPI( REF_API_VERSION, &ri );

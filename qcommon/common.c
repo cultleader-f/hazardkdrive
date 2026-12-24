@@ -45,8 +45,8 @@ int demo_protocols[] =
 #define DEF_COMHUNKMEGS "64"
 #define DEF_COMZONEMEGS "24"
 #else
-#define DEF_COMHUNKMEGS "56"
-#define DEF_COMZONEMEGS "16"
+#define DEF_COMHUNKMEGS "128"
+#define DEF_COMZONEMEGS "64"
 #endif
 
 int          com_argc;
@@ -203,6 +203,10 @@ void QDECL Com_Printf( const char *fmt, ... )
 		if( logfile && FS_Initialized())
 		{
 			FS_Write( msg, strlen( msg ), logfile );
+			if( com_logfile->integer > 1 )
+			{
+				FS_ForceFlush( logfile );
+			}
 		}
 	}
 }
@@ -1563,9 +1567,9 @@ void Com_InitZoneMemory( void )
 	// allocate the random block zone
 	cv = Cvar_Get( "com_zoneMegs", DEF_COMZONEMEGS, CVAR_LATCH | CVAR_ARCHIVE );
 
-	if( cv->integer < 20 )
+	if( cv->integer < 64 )
 	{
-		s_zoneTotal = 1024 * 1024 * 16;
+		s_zoneTotal = 1024 * 1024 * 64;
 	}
 	else
 	{

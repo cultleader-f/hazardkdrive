@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <ProjectGuid>{D454C4C7-7765-4149-ABAD-05FDEB9D94F8}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>q3_ui</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>MultiByte</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>MultiByte</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(SolutionDir)build\$(Configuration)\baseq3\</OutDir>
+    <IntDir>$(SolutionDir)build\intermediate\$(ProjectName)\$(Configuration)\</IntDir>
+    <TargetName>uix86</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>Disabled</Optimization>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <PreprocessorDefinitions>_WIN32;WIN32;_DEBUG;_WINDOWS;_USRDLL;UI;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)..\game;$(ProjectDir)..\qcommon;$(ProjectDir)..\ui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <DisableSpecificWarnings>4996;4244;4018;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <ModuleDefinitionFile>ui.def</ModuleDefinitionFile>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>MaxSpeed</Optimization>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <PreprocessorDefinitions>_WIN32;WIN32;NDEBUG;_WINDOWS;_USRDLL;UI;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)..\game;$(ProjectDir)..\qcommon;$(ProjectDir)..\ui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <DisableSpecificWarnings>4996;4244;4018;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <ModuleDefinitionFile>ui.def</ModuleDefinitionFile>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="ui_addbots.c" />
+    <ClCompile Include="ui_atoms.c" />
+    <ClCompile Include="ui_cdkey.c" />
+    <ClCompile Include="ui_cinematics.c" />
+    <ClCompile Include="ui_confirm.c" />
+    <ClCompile Include="ui_connect.c" />
+    <ClCompile Include="ui_controls2.c" />
+    <ClCompile Include="ui_credits.c" />
+    <ClCompile Include="ui_demo2.c" />
+    <ClCompile Include="ui_display.c" />
+    <ClCompile Include="ui_gameinfo.c" />
+    <ClCompile Include="ui_ingame.c" />
+    <ClCompile Include="ui_loadconfig.c" />
+    <ClCompile Include="ui_main.c" />
+    <ClCompile Include="ui_menu.c" />
+    <ClCompile Include="ui_mfield.c" />
+    <ClCompile Include="ui_mods.c" />
+    <ClCompile Include="ui_network.c" />
+    <ClCompile Include="ui_options.c" />
+    <ClCompile Include="ui_playermodel.c" />
+    <ClCompile Include="ui_players.c" />
+    <ClCompile Include="ui_playersettings.c" />
+    <ClCompile Include="ui_preferences.c" />
+    <ClCompile Include="ui_qmenu.c" />
+    <ClCompile Include="ui_removebots.c" />
+    <ClCompile Include="ui_saveconfig.c" />
+    <ClCompile Include="ui_serverinfo.c" />
+    <ClCompile Include="ui_servers2.c" />
+    <ClCompile Include="ui_setup.c" />
+    <ClCompile Include="ui_sound.c" />
+    <ClCompile Include="ui_sparena.c" />
+    <ClCompile Include="ui_specifyserver.c" />
+    <ClCompile Include="ui_splevel.c" />
+    <ClCompile Include="ui_sppostgame.c" />
+    <ClCompile Include="ui_spreset.c" />
+    <ClCompile Include="ui_spskill.c" />
+    <ClCompile Include="ui_startserver.c" />
+    <ClCompile Include="ui_team.c" />
+    <ClCompile Include="ui_teamorders.c" />
+    <ClCompile Include="ui_video.c" />
+    <ClCompile Include="..\ui\ui_syscalls.c" />
+    <ClCompile Include="..\game\bg_misc.c" />
+    <ClCompile Include="..\game\q_math.c" />
+    <ClCompile Include="..\game\q_shared.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="ui.def" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
