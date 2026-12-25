@@ -347,6 +347,8 @@ rescan:
 		// the restart to the cgame
 		Con_ClearNotify();
 		Com_Memset( cl.cmds, 0, sizeof( cl.cmds ));
+		// no gamestate follows, so CL_ClearState doesn't end FAKK2's fadesound
+		S_FadeSound( 0 );
 		return qtrue;
 	}
 

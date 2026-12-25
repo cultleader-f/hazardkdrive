@@ -517,6 +517,9 @@ void CL_ParseGamestate( msg_t *msg )
 
 	// a gamestate always marks a server command sequence
 	clc.serverCommandSequence = MSG_ReadLong( msg );
+	// the commands before it are the old level's: a fadesound left pending by the
+	// menu's pause would otherwise run in the new level and mute it
+	clc.lastExecutedServerCommand = clc.serverCommandSequence;
 
 	// parse all the configstrings and baselines
 	cl.gameState.dataCount = 1; // leave a 0 at the beginning for uninitialized configstrings
