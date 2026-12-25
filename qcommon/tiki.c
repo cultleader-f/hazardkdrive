@@ -971,6 +971,57 @@ static const float *TIKI_SkelTotalDelta( const skelAnimHeader_t *sah )
  * Registration & Cache
  * ------------------------------------------------------------------------- */
 
+static void TIKI_MergeSurfaceDefaults( dtikisurface_t *dst, const dtikisurface_t *src )
+{
+	dst->flags |= src->flags;
+	if ( dst->numskins == 0 && src->numskins > 0 )
+	{
+		int sk;
+		for ( sk = 0; sk < src->numskins && sk < TIKI_MAX_SKINS; sk++ )
+		{
+			Q_strncpyz( dst->shader[sk], src->shader[sk], 64 );
+		}
+		dst->numskins = src->numskins;
+	}
+	if ( dst->damage_multiplier == 1.0f && src->damage_multiplier != 1.0f )
+	{
+		dst->damage_multiplier = src->damage_multiplier;
+	}
+}
+
+static void TIKI_BuildOrderedSurface( dtikisurface_t *dst, const char *geomName, const tiki_parse_state_t *ps )
+{
+	int sj;
+	qboolean matched = qfalse;
+
+	for ( sj = 0; sj < ps->numSurfs; sj++ )
+	{
+		if ( !Q_stricmp( ps->surfs[sj].name, geomName ) )
+		{
+			*dst = ps->surfs[sj];
+			matched = qtrue;
+			break;
+		}
+	}
+	if ( !matched )
+	{
+		Q_strncpyz( dst->name, geomName, sizeof( dst->name ) );
+		dst->damage_multiplier = 1.0f;
+	}
+	for ( sj = 0; sj < ps->numSurfs; sj++ )
+	{
+		if ( ( strchr( ps->surfs[sj].name, '*' ) || strchr( ps->surfs[sj].name, '?' ) ) &&
+		     Com_Filter( (char *)ps->surfs[sj].name, (char *)geomName, qfalse ) )
+		{
+			TIKI_MergeSurfaceDefaults( dst, &ps->surfs[sj] );
+		}
+	}
+	if ( ps->hasAllSurf )
+	{
+		TIKI_MergeSurfaceDefaults( dst, &ps->allSurf );
+	}
+}
+
 int TIKI_RegisterTiki( const char *name )
 {
 	char norm[128], tok[256];
@@ -1022,9 +1073,10 @@ int TIKI_RegisterTiki( const char *name )
 	}
 	TIKI_Lexer_Destroy( &lex );
 
-	/* For skeletal (.skb) TIKIs, reorder ps->surfs[] to match skel->ofsSurfaces
-	 * and apply deferred `surface all` shaders/flags (Alice .tik files often declare
-	 * `surface ...` or `surface all shader ...` before `skelmodel`). */
+	/* For skeletal (.skb) TIKIs, reorder ps->surfs[] to match skel->ofsSurfaces,
+	 * apply wildcard `surface leg*` entries, and apply deferred `surface all`
+	 * shaders/flags (Alice .tik files often declare `surface ...` or
+	 * `surface all shader ...` before `skelmodel`). */
 	if ( ps->skelIndex >= 0 )
 	{
 		const skelHeader_t *skel = (const skelHeader_t *)TIKI_GetSkel( ps->skelIndex );
@@ -1032,39 +1084,12 @@ int TIKI_RegisterTiki( const char *name )
 		{
 			dtikisurface_t ordered[TIKI_MAX_SURFS_PARSE];
 			const uint8_t *sp = (const uint8_t *)skel + skel->ofsSurfaces;
-			int si, sj;
+			int si;
 			Com_Memset( ordered, 0, sizeof( ordered ) );
 			for ( si = 0; si < skel->numsurfaces; si++ )
 			{
 				const skelSurface_t *ss = (const skelSurface_t *)sp;
-				qboolean matched = qfalse;
-				for ( sj = 0; sj < ps->numSurfs; sj++ )
-				{
-					if ( !Q_stricmp( ps->surfs[sj].name, ss->name ) )
-					{
-						ordered[si] = ps->surfs[sj];
-						matched = qtrue;
-						break;
-					}
-				}
-				if ( !matched )
-				{
-					Q_strncpyz( ordered[si].name, ss->name, sizeof( ordered[si].name ) );
-					ordered[si].damage_multiplier = 1.0f;
-				}
-				if ( ps->hasAllSurf )
-				{
-					ordered[si].flags |= ps->allSurf.flags;
-					if ( ordered[si].numskins == 0 && ps->allSurf.numskins > 0 )
-					{
-						int sk;
-						for ( sk = 0; sk < ps->allSurf.numskins && sk < TIKI_MAX_SKINS; sk++ )
-						{
-							Q_strncpyz( ordered[si].shader[sk], ps->allSurf.shader[sk], 64 );
-						}
-						ordered[si].numskins = ps->allSurf.numskins;
-					}
-				}
+				TIKI_BuildOrderedSurface( &ordered[si], ss->name, ps );
 				sp += ss->ofsEnd;
 			}
 			Com_Memcpy( ps->surfs, ordered, skel->numsurfaces * sizeof( dtikisurface_t ) );
@@ -1082,39 +1107,12 @@ int TIKI_RegisterTiki( const char *name )
 		{
 			dtikisurface_t ordered[TIKI_MAX_SURFS_PARSE];
 			const uint8_t *sp = (const uint8_t *)th + th->ofsSurfaces;
-			int si, sj;
+			int si;
 			Com_Memset( ordered, 0, sizeof( ordered ) );
 			for ( si = 0; si < th->numSurfaces; si++ )
 			{
 				const tikiSurface_t *ts = (const tikiSurface_t *)sp;
-				qboolean matched = qfalse;
-				for ( sj = 0; sj < ps->numSurfs; sj++ )
-				{
-					if ( !Q_stricmp( ps->surfs[sj].name, ts->name ) )
-					{
-						ordered[si] = ps->surfs[sj];
-						matched = qtrue;
-						break;
-					}
-				}
-				if ( !matched )
-				{
-					Q_strncpyz( ordered[si].name, ts->name, sizeof( ordered[si].name ) );
-					ordered[si].damage_multiplier = 1.0f;
-				}
-				if ( ps->hasAllSurf )
-				{
-					ordered[si].flags |= ps->allSurf.flags;
-					if ( ordered[si].numskins == 0 && ps->allSurf.numskins > 0 )
-					{
-						int sk;
-						for ( sk = 0; sk < ps->allSurf.numskins && sk < TIKI_MAX_SKINS; sk++ )
-						{
-							Q_strncpyz( ordered[si].shader[sk], ps->allSurf.shader[sk], 64 );
-						}
-						ordered[si].numskins = ps->allSurf.numskins;
-					}
-				}
+				TIKI_BuildOrderedSurface( &ordered[si], ts->name, ps );
 				sp += ts->ofsEnd;
 			}
 			Com_Memcpy( ps->surfs, ordered, th->numSurfaces * sizeof( dtikisurface_t ) );
