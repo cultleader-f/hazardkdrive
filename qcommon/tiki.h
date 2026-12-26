@@ -91,6 +91,23 @@ orientation_t    TIKI_Tag_OrientationEx( int handle, int anim, int frame, int ta
                                          int torso_crossblend_anim, int torso_crossblend_frame,
                                          float torso_crossblend_lerp );
 
+/* the frame a pose is coming from: backlerp is what is left of it (1 = all) */
+typedef struct
+{
+	int   oldanim, oldframe;
+	float backlerp;
+	int   torso_oldanim, torso_oldframe;
+	float torso_backlerp;
+} tiki_lerp_t;
+
+/* TIKI_Tag_OrientationEx between the old and the current frames, as the renderer draws them */
+orientation_t    TIKI_Tag_LerpedOrientation( int handle, int anim, int frame, int tagnum, float scale,
+                                             int *bone_tag, vec4_t *bone_quat, int crossblend_anim,
+                                             int crossblend_frame, float crossblend_lerp, qboolean uselegs,
+                                             qboolean usetorso, int torso_anim, int torso_frame,
+                                             int torso_crossblend_anim, int torso_crossblend_frame,
+                                             float torso_crossblend_lerp, const tiki_lerp_t *lerp );
+
 /* Alias system (per-TIKI & global) */
 qboolean         TIKI_Alias_Add( int handle, const char *alias, const char *name, const char *parameters );
 const char      *TIKI_Alias_FindRandom( int handle, const char *alias );

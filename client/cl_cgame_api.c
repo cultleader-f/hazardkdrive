@@ -1174,34 +1174,49 @@ static orientation_t FCG_Tag_NamedOrientation( int t, int a, int f, float s, con
 }
 static orientation_t FCG_Tag_LerpedOrientation( int t, fakk_refEntity_t *m, int n )
 {
+	const fakk_refEntity_t *e = m;
+	int alice_tags[FGAME_NUM_BONE_CTRLS];
+	vec4_t alice_quats[FGAME_NUM_BONE_CTRLS];
+	int *btags;
+	vec4_t *bquats;
+	tiki_lerp_t lerp;
+
 	if ( !m )
 	{
 		return TIKI_Tag_Orientation( t, 0, 0, n, 1.0f, NULL, NULL );
 	}
-	switch ( Com_TargetGame() )
-	{
-	case GAME_ALICE:
+	if ( Com_TargetGame() == GAME_ALICE )
 	{
 		/* Alice refEntity_t has +4 B unknown08 before hModel..entityNumber, and
 		 * 5 alice_bone_controller_t entries at +0x0f4. */
-		const fakk_refEntity_t *am = (const fakk_refEntity_t *)( (const byte *)m + 4 );
 		const alice_bone_controller_t *ctrls = (const alice_bone_controller_t *)( (const refEntity_t *)m )->controllers;
-		float sc = ( am->scale > 0.0f ) ? am->scale : 1.0f;
-		return FCG_Tag_OrientationExAlice( t, am->anim, am->frame, n, sc, ctrls,
-		                                   am->crossblend_anim, am->crossblend_frame, am->crossblend_lerp,
-		                                   am->uselegs, am->usetorso, am->torso_anim, am->torso_frame,
-		                                   am->torso_crossblend_anim, am->torso_crossblend_frame, am->torso_crossblend_lerp );
+		int k;
+
+		e = (const fakk_refEntity_t *)( (const byte *)m + 4 );
+		for ( k = 0; k < FGAME_NUM_BONE_CTRLS; k++ )
+		{
+			alice_tags[k] = ctrls[k].tag;
+			Vector4Copy( ctrls[k].quat, alice_quats[k] );
+		}
+		btags = alice_tags;
+		bquats = alice_quats;
 	}
-	case GAME_FAKK:
-	default:
+	else
 	{
-		float sc = ( m->scale > 0.0f ) ? m->scale : 1.0f;
-		return TIKI_Tag_OrientationEx( t, m->anim, m->frame, n, sc, m->bone_tag, m->bone_quat,
-		                               m->crossblend_anim, m->crossblend_frame, m->crossblend_lerp,
-		                               m->uselegs, m->usetorso, m->torso_anim, m->torso_frame,
-		                               m->torso_crossblend_anim, m->torso_crossblend_frame, m->torso_crossblend_lerp );
+		btags = m->bone_tag;
+		bquats = m->bone_quat;
 	}
-	}
+
+	lerp.oldanim = e->oldanim;
+	lerp.oldframe = e->oldframe;
+	lerp.backlerp = e->backlerp;
+	lerp.torso_oldanim = e->torso_oldanim;
+	lerp.torso_oldframe = e->torso_oldframe;
+	lerp.torso_backlerp = e->torso_backlerp;
+	return TIKI_Tag_LerpedOrientation( t, e->anim, e->frame, n, ( e->scale > 0.0f ) ? e->scale : 1.0f, btags, bquats,
+	                                   e->crossblend_anim, e->crossblend_frame, e->crossblend_lerp,
+	                                   e->uselegs, e->usetorso, e->torso_anim, e->torso_frame,
+	                                   e->torso_crossblend_anim, e->torso_crossblend_frame, e->torso_crossblend_lerp, &lerp );
 }
 
 static qboolean FCG_TIKI_Alias_Add( int t, const char *al, const char *n, const char *p )
