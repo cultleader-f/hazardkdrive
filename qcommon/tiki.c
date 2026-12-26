@@ -1622,10 +1622,17 @@ int TIKI_Anim_CrossblendTime( int handle, int animnum )
 	return ad ? ad->blendtime : 0;
 }
 
-qboolean TIKI_Anim_HasCommands( int handle, int animnum )
+/*
+ * Each side counts only its own commands. The game restarts an animation for as
+ * long as it has commands, which makes the clients run theirs again: with the
+ * client's counted too, one-frame effects such as the FAKK2 tortoise shield's
+ * impact never ended. (ref: 5be2c8d4)
+ */
+qboolean TIKI_Anim_HasCommands( int handle, int animnum, qboolean isServer )
 {
 	const dtikianimdef_t *ad = TIKI_GetAnimDef( TIKI_GetTiki( handle ), animnum );
-	return ( ad && ( ad->num_server_cmds > 0 || ad->num_client_cmds > 0 ) ) ? qtrue : qfalse;
+	if ( !ad ) return qfalse;
+	return ( ( isServer ? ad->num_server_cmds : ad->num_client_cmds ) > 0 ) ? qtrue : qfalse;
 }
 
 qboolean TIKI_Frame_Commands( int handle, int animnum, int framenum, qboolean isServer, tiki_cmd_engine_t *outCmd )

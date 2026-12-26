@@ -1077,7 +1077,7 @@ static float FCG_Anim_Time( int t, int a ) { return TIKI_Anim_Time( t, a ); }
 static void FCG_Anim_Delta( int t, int a, vec3_t d ) { TIKI_Anim_Delta( t, a, d ); }
 static int FCG_Anim_Flags( int t, int a ) { return TIKI_Anim_Flags( t, a ); }
 static int FCG_Anim_CrossblendTime( int t, int a ) { return TIKI_Anim_CrossblendTime( t, a ); }
-static qboolean FCG_Anim_HasCommands( int t, int a ) { return TIKI_Anim_HasCommands( t, a ); }
+static qboolean FCG_Anim_HasCommands( int t, int a ) { return TIKI_Anim_HasCommands( t, a, qfalse ); }
 
 static qboolean FCG_Frame_Commands( int t, int a, int f, tiki_cmd_t *c )
 {

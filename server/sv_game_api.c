@@ -1089,7 +1089,7 @@ static float FG_Anim_Time( int m, int a ) { return TIKI_Anim_Time( FG_TikiHandle
 static void FG_Anim_Delta( int m, int a, vec3_t d ) { TIKI_Anim_Delta( FG_TikiHandle( m ), a, d ); }
 static void FG_Anim_AbsoluteDelta( int m, int a, vec3_t d ) { TIKI_Anim_AbsoluteDelta( FG_TikiHandle( m ), a, d ); }
 static int FG_Anim_Flags( int m, int a ) { return TIKI_Anim_Flags( FG_TikiHandle( m ), a ); }
-static qboolean FG_Anim_HasCommands( int m, int a ) { return TIKI_Anim_HasCommands( FG_TikiHandle( m ), a ); }
+static qboolean FG_Anim_HasCommands( int m, int a ) { return TIKI_Anim_HasCommands( FG_TikiHandle( m ), a, qtrue ); }
 
 static qboolean FG_Frame_Commands( int m, int a, int f, tiki_cmd_t *c )
 {

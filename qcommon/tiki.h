@@ -64,7 +64,7 @@ void             TIKI_Anim_Delta( int handle, int animnum, vec3_t delta );
 void             TIKI_Anim_AbsoluteDelta( int handle, int animnum, vec3_t delta );
 int              TIKI_Anim_Flags( int handle, int animnum );
 int              TIKI_Anim_CrossblendTime( int handle, int animnum );
-qboolean         TIKI_Anim_HasCommands( int handle, int animnum );
+qboolean         TIKI_Anim_HasCommands( int handle, int animnum, qboolean isServer );
 
 /* Frame queries */
 qboolean         TIKI_Frame_Commands( int handle, int animnum, int framenum, qboolean isServer, tiki_cmd_engine_t *outCmd );
