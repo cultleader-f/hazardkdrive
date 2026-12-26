@@ -1252,9 +1252,11 @@ void __cdecl RB_CalcSpecularAlpha(unsigned char *alphas, float alphaMax, const f
 }
 
 /* RB_CalcDiffuseColor (Alice): without entity lights, the id Tech 3 ambient
- * and directed light; with them, each light that faces the vertex adds
- * min(incoming * colour + ambient, 255), the directed light is not used, and
- * the sum is held at 255. */
+ * and directed light; with them, the ambient light plus incoming * colour of
+ * each light that faces the vertex, held at 255; the directed light is not
+ * used. Deliberate fix: the original adds the ambient once per facing light,
+ * so a vertex facing none is black (FAKK2's weapon bar). Without ambient, as
+ * Alice's menu model, the result is the same. */
 void __cdecl RB_CalcDiffuseColor(unsigned char *colors)
 {
     const trRefEntity_t *ent = CURRENT_ENTITY;
@@ -1263,16 +1265,14 @@ void __cdecl RB_CalcDiffuseColor(unsigned char *colors)
     if (ent->numDlights) {
         for (i = 0; i < tess.numVertices; i++, colors += 4) {
             const float *normal = tess.normals[i];
-            float acc[3] = { 0.0f, 0.0f, 0.0f };
+            float acc[3] = { ent->ambientLight[0], ent->ambientLight[1], ent->ambientLight[2] };
             for (k = 0; k < ent->numDlights; k++) {
                 const float *dir = ent->dlightDirection[k];
                 float incoming = (float)((double)normal[0] * dir[0] + (double)normal[1] * dir[1]
                                          + (double)normal[2] * dir[2]);
                 if (incoming <= 0) continue;
                 for (c = 0; c < 3; c++) {
-                    float t = (float)((double)incoming * ent->dlightColor[k][c] + ent->ambientLight[c]);
-                    if (t > 255.0) t = 255.0f;
-                    acc[c] = acc[c] + t;
+                    acc[c] += (float)((double)incoming * ent->dlightColor[k][c]);
                 }
             }
             for (c = 0; c < 3; c++) {

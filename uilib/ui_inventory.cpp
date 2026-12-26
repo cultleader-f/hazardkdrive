@@ -960,6 +960,13 @@ void UI_DrawInventoryModel( FakkItem &item, bool hud, const UIRect &rect, bool a
 	float radius = distance * 2.0f;
 	float level = FAKK_MODEL_LIGHT / ( radius * 30000.0f / ( distance * distance ) );
 	draw.numLights = 1;
+	// the renderer, as Alice's, doesn't turn the light into the model's space:
+	// place it so that its direction is already the eye's as the model sees it
+	for ( int i = 0; i < 3; i++ )
+	{
+		draw.lights[0].origin[i] = draw.origin[i] - ( draw.origin[0] * axis[i][0] +
+		                           draw.origin[1] * axis[i][1] + draw.origin[2] * axis[i][2] );
+	}
 	draw.lights[0].intensity = radius;
 	draw.lights[0].color[0] = draw.lights[0].color[1] = draw.lights[0].color[2] = level;
 	draw.ambient = (int)FAKK_MODEL_LIGHT;
