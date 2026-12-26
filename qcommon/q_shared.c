@@ -395,11 +395,15 @@ char *COM_ParseExt( char **data_p, qboolean allowLineBreaks )
 			c = *data++;
 			if( c == '\"' || !c )
 			{
+				if( !c )
+				{
+					data--; // no closing quote, stay at the end of the text
+				}
 				com_token[len] = 0;
 				*data_p = (char *) data;
 				return com_token;
 			}
-			if( len < MAX_TOKEN_CHARS )
+			if( len < MAX_TOKEN_CHARS - 1 )
 			{
 				com_token[len] = c;
 				len++;
@@ -559,9 +563,12 @@ void SkipRestOfLine( char **data )
 	char *p;
 	int  c;
 
+	// stop at the end of the text, don't step over it: the caller would go on
+	// parsing whatever is behind it in memory
 	p = *data;
-	while(( c = *p++ ) != 0 )
+	while(( c = *p ) != 0 )
 	{
+		p++;
 		if( c == '\n' )
 		{
 			com_lines++;
