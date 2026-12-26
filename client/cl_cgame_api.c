@@ -284,8 +284,7 @@ static void FCG_S_StartLocalSound( const char *sound_name )
 
 static void FCG_S_StopSound( int entnum, int channel )
 {
-	(void)channel;
-	S_StopLoopingSound( entnum );
+	S_StopSound( entnum, channel );
 }
 
 static void FCG_S_ClearLoopingSounds( void )
@@ -329,8 +328,7 @@ static void FCG_S_EndRegistration( void ) {}
 static void FCG_S_UpdateEntity( int entityNum, const vec3_t origin, const vec3_t velocity, qboolean use_listener )
 {
 	(void)velocity;
-	(void)use_listener;
-	S_UpdateEntityPosition( entityNum, origin );
+	S_UpdateEntityPosition( entityNum, origin, use_listener );
 }
 
 static void FCG_S_SetReverb( int reverb_type, float reverb_level ) { S_SetReverb( reverb_type, reverb_level ); }

@@ -28,6 +28,10 @@ void S_Shutdown( void );
 void S_StartSound( vec3_t origin, int entnum, int entchannel, sfxHandle_t sfx );
 void S_StartSoundEx( vec3_t origin, int entnum, int entchannel, sfxHandle_t sfx, float volume, float min_dist );
 void S_StartLocalSound( sfxHandle_t sfx, int channelNum );
+// an entity's sound at full volume in both ears: dialog, level-wide sounds
+void S_StartEntityLocalSound( int entnum, int entchannel, sfxHandle_t sfx );
+// ends at once what the entity plays on that channel
+void S_StopSound( int entnum, int entchannel );
 // FAKK2's menu channel (SDK q_shared.h): a menu sound stops the one playing
 #define CHAN_MENU 9
 void S_StartMenuSound( sfxHandle_t sfx );
@@ -54,7 +58,8 @@ void S_StopLoopingSound( int entityNum );
 void S_Respatialize( int entityNum, const vec3_t origin, vec3_t axis[3], int inwater );
 
 // let the sound system know where an entity currently is
-void S_UpdateEntityPosition( int entityNum, const vec3_t origin );
+// (atListener: it is where the listener is, as the player's weapons are)
+void S_UpdateEntityPosition( int entityNum, const vec3_t origin, qboolean atListener );
 
 void S_Update( void );
 

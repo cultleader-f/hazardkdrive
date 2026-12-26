@@ -581,6 +581,217 @@ byte *S_GetSoundAmplitudes( const char *name, int *numAmplitudes )
 }
 
 /*
+===============================================================================
+
+Sound infos: global/sound0.txt to sound9.txt
+
+===============================================================================
+*/
+
+#define MAX_SOUND_LOOPS   256
+#define MAX_SOUND_DEFINES 64
+
+typedef struct
+{
+	char name[MAX_QPATH];
+	int  start;             // in bytes of the file's sample data
+	int  end;               // -1: the end of the sound
+} soundLoop_t;
+
+static soundLoop_t s_soundLoops[MAX_SOUND_LOOPS];
+static int         s_numSoundLoops;
+
+typedef struct
+{
+	char name[MAX_QPATH];
+	char value[MAX_QPATH];
+} soundDefine_t;
+
+/* the next word, with the "$name$" of a "$define name value" replaced */
+static void S_SoundInfoToken( char **text, const soundDefine_t *defines, int numDefines, char *out, int size )
+{
+	const char *in = COM_ParseExt( text, qtrue );
+	const char *end;
+	int        i, len;
+
+	out[0] = 0;
+	while( *in )
+	{
+		len = 0;
+		if( in[0] == '$' && ( end = strchr( in + 1, '$' )) != NULL )
+		{
+			len = end - in - 1;
+			for( i = 0; i < numDefines; i++ )
+			{
+				if( (int)strlen( defines[i].name ) == len && !Q_stricmpn( defines[i].name, in + 1, len ))
+				{
+					break;
+				}
+			}
+			if( i < numDefines )
+			{
+				Q_strcat( out, size, defines[i].value );
+				in = end + 1;
+				continue;
+			}
+		}
+		len = strlen( out );
+		if( len + 1 < size )
+		{
+			out[len] = *in;
+			out[len + 1] = 0;
+		}
+		in++;
+	}
+}
+
+/*
+==============
+S_LoadSoundInfos
+
+Which sounds have a loop block: "sound <file>", then "loopstart <byte>" and
+"loopend <byte>", offsets in the file's sample data. The infos' other values
+(mindist, volume, maxnumber, maxfactor, localsound and the defaults) are not
+used yet (ref: 678f7fe7)
+==============
+*/
+void S_LoadSoundInfos( void )
+{
+	static soundDefine_t defines[MAX_SOUND_DEFINES];
+	soundLoop_t *loop;
+	char        *file, *text;
+	char        path[MAX_QPATH], sound[MAX_QPATH], token[MAX_QPATH];
+	qboolean    start;
+	int         i, numDefines;
+
+	s_numSoundLoops = 0;
+	for( i = 0; i < 10; i++ )
+	{
+		Com_sprintf( path, sizeof( path ), "global/sound%d.txt", i );
+		if( FS_ReadFile( path, (void **)&file ) < 0 || !file )
+		{
+			continue;
+		}
+		Com_DPrintf( "Loading %s\n", path );
+
+		text = file;
+		numDefines = 0;
+		sound[0] = 0;
+		loop = NULL;
+		COM_BeginParseSession( path );
+		while( 1 )
+		{
+			S_SoundInfoToken( &text, defines, numDefines, token, sizeof( token ));
+			if( !token[0] )
+			{
+				break;
+			}
+			if( !Q_stricmp( token, "$define" ))
+			{
+				soundDefine_t define;
+
+				S_SoundInfoToken( &text, defines, numDefines, define.name, sizeof( define.name ));
+				S_SoundInfoToken( &text, defines, numDefines, define.value, sizeof( define.value ));
+				if( numDefines < MAX_SOUND_DEFINES )
+				{
+					defines[numDefines++] = define;
+				}
+				else
+				{
+					Com_Printf( S_COLOR_YELLOW "WARNING: too many defines in %s\n", path );
+				}
+			}
+			else if( !Q_stricmp( token, "sound" ))
+			{
+				S_SoundInfoToken( &text, defines, numDefines, sound, sizeof( sound ));
+				loop = NULL;
+			}
+			else if( !Q_stricmp( token, "loopstart" ) || !Q_stricmp( token, "loopend" ))
+			{
+				start = !Q_stricmp( token, "loopstart" );
+				S_SoundInfoToken( &text, defines, numDefines, token, sizeof( token ));
+				if( !loop )
+				{
+					if( !sound[0] || s_numSoundLoops == MAX_SOUND_LOOPS )
+					{
+						Com_Printf( S_COLOR_YELLOW "WARNING: %s: loop of '%s' ignored\n", path, sound );
+						continue;
+					}
+					loop = &s_soundLoops[s_numSoundLoops++];
+					Q_strncpyz( loop->name, sound, sizeof( loop->name ));
+					loop->start = -1;
+					loop->end = -1;
+				}
+				if( start )
+				{
+					loop->start = atoi( token );
+				}
+				else
+				{
+					loop->end = atoi( token );
+				}
+			}
+		}
+		FS_FreeFile( file );
+	}
+	Com_DPrintf( "%i sounds with a loop\n", s_numSoundLoops );
+}
+
+/*
+==============
+S_SetLoopBlock
+
+The sound's loop block, from bytes of its file to samples as loaded. An end
+past the sound's own is its own: some of FAKK2's are.
+==============
+*/
+static void S_SetLoopBlock( sfx_t *sfx, byte *data, int size )
+{
+	const soundLoop_t *loop;
+	wavinfo_t info;
+	int       i, frame;
+	double    scale;
+
+	sfx->loopStart = sfx->loopEnd = 0;
+
+	for( i = 0, loop = s_soundLoops; i < s_numSoundLoops; i++, loop++ )
+	{
+		if( !Q_stricmp( loop->name, sfx->soundName ))
+		{
+			break;
+		}
+	}
+	if( i == s_numSoundLoops || loop->start < 0 || sfx->soundCompressionMethod != 0 )
+	{
+		return;
+	}
+	if( size < 4 || memcmp( data, "RIFF", 4 ))
+	{
+		return;
+	}
+
+	info = GetWavinfo( sfx->soundName, data, size );
+	frame = info.width * info.channels;
+	if( frame <= 0 || info.rate <= 0 )
+	{
+		return;
+	}
+
+	scale = (double)dma.speed / info.rate;
+	sfx->loopStart = (int)( loop->start / frame * scale );
+	sfx->loopEnd = loop->end < 0 ? sfx->soundLength : (int)( loop->end / frame * scale );
+	if( sfx->loopEnd > sfx->soundLength )
+	{
+		sfx->loopEnd = sfx->soundLength;
+	}
+	if( sfx->loopStart >= sfx->loopEnd )
+	{
+		Com_Printf( S_COLOR_YELLOW "WARNING: %s has a bad loop, not looped\n", sfx->soundName );
+		sfx->loopStart = sfx->loopEnd = 0;
+	}
+}
+
+/*
 ==============
 S_LoadSound
 
@@ -684,6 +895,7 @@ qboolean S_LoadSound( sfx_t *sfx )
 		sfx->soundData = NULL;
 		ResampleSfx( sfx, info.rate, info.width, pcmBytes, qfalse );
 	}
+	S_SetLoopBlock( sfx, data, size );
 
 	if ( decodedKind == 1 )
 	{

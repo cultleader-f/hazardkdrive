@@ -1318,7 +1318,7 @@ static void FG_Sound( vec3_t *org, int entnum, int channel, const char *sound_na
 	   BODY is playsound's default, a sound in the world like any other */
 	if ( channel == 6 || channel == 7 || attenuation >= 9000.0f )
 	{
-		S_StartLocalSound( sfx, CHAN_VOICE );
+		S_StartEntityLocalSound( entnum, channel, sfx );
 	}
 	else
 	{
@@ -1356,10 +1356,17 @@ static void FG_Sound( vec3_t *org, int entnum, int channel, const char *sound_na
 			}
 		}
 
-		S_StartSoundEx( useOrg, e, channel & 7, sfx, volume, attenuation );
+		S_StartSoundEx( useOrg, e, channel, sfx, volume, attenuation );
 	}
 }
-static void FG_StopSound( int entnum, int channel ) { (void)entnum; (void)channel; }
+static void FG_StopSound( int entnum, int channel )
+{
+	if ( com_dedicated->integer )
+	{
+		return;
+	}
+	S_StopSound( entnum, channel );
+}
 static float FG_SoundLength( const char *path )
 {
 	const char *resolved = FG_ResolveSoundPath( path );

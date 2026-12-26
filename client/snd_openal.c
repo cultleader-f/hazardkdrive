@@ -97,12 +97,14 @@ typedef struct
 	sfx_t        *sfx;
 	vec3_t       origin;    // loops: where it was last frame, for matching
 	qboolean     matched;   // loops: found again this frame
+	qboolean     repeats;   // never ends by itself
 } alSrc_t;
 
 static alSrc_t al_srcs[AL_MAX_SOURCES];
 static int     al_numSrcs;
 static int     al_channelSrc[MAX_CHANNELS];     // index in al_srcs, or -1
 static qboolean al_sourcesWereOn;
+static LPALBUFFERIV al_bufferiv;                // for AL_SOFT_loop_points, NULL without it
 
 cvar_t *s_alSources;
 
@@ -426,6 +428,12 @@ static void S_AL_CreateSources( void )
 	// doppler
 	qalDistanceModel( AL_NONE );
 	qalDopplerFactor( 0.0f );
+
+	al_bufferiv = NULL;
+	if( qalIsExtensionPresent( "AL_SOFT_loop_points" ))
+	{
+		al_bufferiv = (LPALBUFFERIV)qalGetProcAddress( "alBufferiv" );
+	}
 
 	Com_Memset( al_srcs, 0, sizeof( al_srcs ));
 	for( al_numSrcs = 0; al_numSrcs < AL_MAX_SOURCES; al_numSrcs++ )
@@ -967,6 +975,14 @@ static ALuint S_AL_SfxBuffer( sfx_t *sfx )
 	if( qalGetError() == AL_NO_ERROR )
 	{
 		qalBufferData( sfx->alBuffer, AL_FORMAT_MONO16, pcm, done * sizeof( short ), dma.speed );
+		if( sfx->loopEnd && al_bufferiv )
+		{
+			ALint points[2];
+
+			points[0] = sfx->loopStart;
+			points[1] = sfx->loopEnd;
+			al_bufferiv( sfx->alBuffer, AL_LOOP_POINTS_SOFT, points );
+		}
 		if( !S_AL_CheckError( sfx->soundName ))
 		{
 			qalDeleteBuffers( 1, &sfx->alBuffer );
@@ -1108,6 +1124,7 @@ static qboolean S_AL_Play( alSrc_t *src, sfx_t *sfx, qboolean loop, const vec3_t
 		return qfalse;
 	}
 	src->sfx = sfx;
+	src->repeats = loop;
 	return qtrue;
 }
 
@@ -1115,20 +1132,20 @@ static qboolean S_AL_Play( alSrc_t *src, sfx_t *sfx, qboolean loop, const vec3_t
 =================
 S_AL_ReleaseChannel
 
-The channel ended (it plays out) or its sound is cut (stop)
+The channel ended (it plays out, unless it repeats) or its sound is cut (stop)
 =================
 */
 void S_AL_ReleaseChannel( int channel, qboolean stop )
 {
 	alSrc_t *src;
 
-	if( al_channelSrc[channel] < 0 )
+	if( !al_active || al_channelSrc[channel] < 0 )
 	{
 		return;
 	}
 	src = &al_srcs[al_channelSrc[channel]];
 	al_channelSrc[channel] = -1;
-	if( stop )
+	if( stop || src->repeats )
 	{
 		S_AL_StopSource( src );
 	}
@@ -1154,8 +1171,13 @@ qboolean S_AL_StartChannel( int channel, sfx_t *sfx, const vec3_t pos, float gai
 
 	S_AL_ReleaseChannel( channel, qfalse );
 
+	if( sfx->loopEnd && !al_bufferiv )
+	{
+		return qfalse; // the mixer can repeat a part of a sound
+	}
+
 	src = S_AL_AllocSource();
-	if( !src || !S_AL_Play( src, sfx, qfalse, pos, gain ))
+	if( !src || !S_AL_Play( src, sfx, sfx->loopEnd > 0, pos, gain ))
 	{
 		return qfalse;
 	}

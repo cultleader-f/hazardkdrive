@@ -143,6 +143,16 @@ static int   s_reverbType = -1;
 static float s_reverbLevel = -1.0f;
 
 static loopSound_t    loopSounds[MAX_GENTITIES];
+
+// S_UpdateEntityPosition: cls.realtime of the last one, and whether the
+// entity is where the listener is
+static int            s_entityTime[MAX_GENTITIES];
+static qboolean       s_entityAtListener[MAX_GENTITIES];
+
+// the cgame gives every entity's position each frame; one it left out for
+// this long is gone
+#define ENTITY_GONE_MSEC 250
+
 static channel_t      *freelist = NULL;
 
 int s_rawend;
@@ -506,6 +516,7 @@ void S_BeginRegistration( void )
 		SND_setup();
 
 		s_numSfx = 0;
+		S_LoadSoundInfos();
 		Com_Memset( s_knownSfx, 0, sizeof( s_knownSfx ));
 		Com_Memset( sfxHash, 0, sizeof( sfx_t * ) * LOOP_HASH );
 
@@ -700,16 +711,94 @@ void S_SpatializeOrigin( vec3_t origin, int master_vol, int *left_vol, int *righ
 // Start a sound effect
 // =======================================================================
 
+/* the listener's own sounds, and the local ones: full volume in both ears */
+static qboolean S_ChannelIsLocal( const channel_t *ch )
+{
+	return ch->local || ch->entnum == listener_number;
+}
+
 /*
 ====================
-S_StartSound
+S_ChannelOrigin
+
+Where the channel's sound is. One that repeats starts at the position given
+with it and then goes with its entity, however long it lasts (ref: 61151acb)
+====================
+*/
+static void S_ChannelOrigin( const channel_t *ch, vec3_t origin )
+{
+	qboolean known = ch->entnum >= 0 && ch->entnum < ENTITYNUM_NONE;
+
+	if( ch->fixed_origin && !( ch->loopBlock && known && s_entityTime[ch->entnum] > ch->startTime ))
+	{
+		VectorCopy( ch->origin, origin );
+	}
+	else if( known && s_entityAtListener[ch->entnum] )
+	{
+		VectorCopy( listener_origin, origin );
+	}
+	else
+	{
+		VectorCopy( loopSounds[ch->entnum].origin, origin );
+	}
+}
+
+/* the channel's sound ends now, not when it has played out */
+static void S_StopChannel( channel_t *ch )
+{
+	S_AL_ReleaseChannel( ch - s_channels, qtrue );
+	S_ChannelFree( ch );
+}
+
+/* dialog and the like: the originals stream .mp3 files beside the channels */
+static qboolean S_IsStreamed( const sfx_t *sfx )
+{
+	int len = strlen( sfx->soundName );
+
+	return len > 4 && !Q_stricmp( sfx->soundName + len - 4, ".mp3" );
+}
+
+/*
+====================
+S_StopSound
+
+The "stopsound" of the scripts and the models (ref: b1d986bf)
+====================
+*/
+void S_StopSound( int entityNum, int entchannel )
+{
+	channel_t *ch;
+	int       i;
+
+	if( !s_soundStarted )
+	{
+		return;
+	}
+	for( i = 0, ch = s_channels; i < MAX_CHANNELS; i++, ch++ )
+	{
+		if( ch->thesfx && ch->entnum == entityNum && ch->entchannel == entchannel )
+		{
+			if( s_show->integer == 1 )
+			{
+				Com_Printf( "%i : stopped %s\n", s_paintedtime, ch->thesfx->soundName );
+			}
+			S_StopChannel( ch );
+		}
+	}
+}
+
+/*
+====================
+S_StartChannel
 
 Validates the parms and ques the sound up
 if pos is NULL, the sound will be dynamically sourced from the entity
-Entchannel 0 will never override a playing sound
+A sound stops the one its entity plays on the same channel, but on channel 0
+(CHAN_AUTO) sounds never stop each other, and neither do .mp3 files
+(ref: 254738e0)
 ====================
 */
-void S_StartSoundEx( vec3_t origin, int entityNum, int entchannel, sfxHandle_t sfxHandle, float volume, float min_dist )
+static void S_StartChannel( vec3_t origin, int entityNum, int entchannel, sfxHandle_t sfxHandle, float volume, float min_dist, qboolean local, qboolean replace )
 {
 	channel_t *ch;
 	sfx_t     *sfx;
@@ -760,9 +849,9 @@ void S_StartSoundEx( vec3_t origin, int entityNum, int entchannel, sfxHandle_t s
 	inplay = 0;
 	for( i = 0; i < MAX_CHANNELS; i++, ch++ )
 	{
-		if( ch[i].entnum == entityNum && ch[i].thesfx == sfx )
+		if( ch->entnum == entityNum && ch->thesfx == sfx )
 		{
-			if( time - ch[i].allocTime < 50 )
+			if( time - ch->allocTime < 50 )
 			{
 //				if (Cvar_VariableValue( "cg_showmiss" )) {
 //					Com_Printf("double sound start\n");
@@ -780,6 +869,17 @@ void S_StartSoundEx( vec3_t origin, int entityNum, int entchannel, sfxHandle_t s
 
 	sfx->lastTimeUsed = time;
 
+	if( replace && entchannel != 0 && entityNum >= 0 && entityNum < ENTITYNUM_NONE && !S_IsStreamed( sfx ))
+	{
+		for( i = 0, ch = s_channels; i < MAX_CHANNELS; i++, ch++ )
+		{
+			if( ch->thesfx && ch->entnum == entityNum && ch->entchannel == entchannel && !S_IsStreamed( ch->thesfx ))
+			{
+				S_StopChannel( ch );
+			}
+		}
+	}
+
 	ch = S_ChannelMalloc(); // entityNum, entchannel);
 	if( !ch )
 	{
@@ -789,7 +889,7 @@ void S_StartSoundEx( vec3_t origin, int entityNum, int entchannel, sfxHandle_t s
 		chosen = -1;
 		for( i = 0; i < MAX_CHANNELS; i++, ch++ )
 		{
-			if( ch->entnum != listener_number && ch->entnum == entityNum && ch->allocTime < oldest && ch->entchannel != CHAN_ANNOUNCER )
+			if( !S_ChannelIsLocal( ch ) && ch->entnum == entityNum && ch->allocTime < oldest && ch->entchannel != CHAN_ANNOUNCER )
 			{
 				oldest = ch->allocTime;
 				chosen = i;
@@ -800,7 +900,7 @@ void S_StartSoundEx( vec3_t origin, int entityNum, int entchannel, sfxHandle_t s
 			ch = s_channels;
 			for( i = 0; i < MAX_CHANNELS; i++, ch++ )
 			{
-				if( ch->entnum != listener_number && ch->allocTime < oldest && ch->entchannel != CHAN_ANNOUNCER )
+				if( !S_ChannelIsLocal( ch ) && ch->allocTime < oldest && ch->entchannel != CHAN_ANNOUNCER )
 				{
 					oldest = ch->allocTime;
 					chosen = i;
@@ -808,9 +908,9 @@ void S_StartSoundEx( vec3_t origin, int entityNum, int entchannel, sfxHandle_t s
 			}
 			if( chosen == -1 )
 			{
-				if( ch->entnum == listener_number )
+				if( local || entityNum == listener_number )
 				{
-					for( i = 0; i < MAX_CHANNELS; i++, ch++ )
+					for( i = 0, ch = s_channels; i < MAX_CHANNELS; i++, ch++ )
 					{
 						if( ch->allocTime < oldest )
 						{
@@ -858,8 +958,11 @@ void S_StartSoundEx( vec3_t origin, int entityNum, int entchannel, sfxHandle_t s
 	ch->entchannel = entchannel;
 	ch->doppler = qfalse;
 	ch->output = CH_OUTPUT_UNDECIDED;
+	ch->local = local;
+	ch->loopBlock = sfx->loopEnd > 0;
+	ch->startTime = cls.realtime;
 
-	if( ch->entnum == listener_number )
+	if( S_ChannelIsLocal( ch ))
 	{
 		ch->leftvol = ch->master_vol;
 		ch->rightvol = ch->master_vol;
@@ -867,16 +970,24 @@ void S_StartSoundEx( vec3_t origin, int entityNum, int entchannel, sfxHandle_t s
 	else
 	{
 		vec3_t pos;
-		if( ch->fixed_origin )
-		{
-			VectorCopy( ch->origin, pos );
-		}
-		else
-		{
-			VectorCopy( loopSounds[ ch->entnum ].origin, pos );
-		}
+
+		S_ChannelOrigin( ch, pos );
 		S_SpatializeOriginEx( pos, ch->master_vol, ch->min_dist, &ch->leftvol, &ch->rightvol );
 	}
+}
+
+void S_StartSoundEx( vec3_t origin, int entityNum, int entchannel, sfxHandle_t sfxHandle, float volume, float min_dist )
+{
+	S_StartChannel( origin, entityNum, entchannel, sfxHandle, volume, min_dist, qfalse, qtrue );
+}
+
+void S_StartEntityLocalSound( int entityNum, int entchannel, sfxHandle_t sfxHandle )
+{
+	if( entityNum < 0 || entityNum >= MAX_GENTITIES )
+	{
+		entityNum = ENTITYNUM_NONE;
+	}
+	S_StartChannel( NULL, entityNum, entchannel, sfxHandle, 1.0f, 0.0f, qtrue, qtrue );
 }
 
 void S_StartSound( vec3_t origin, int entityNum, int entchannel, sfxHandle_t sfxHandle )
@@ -931,7 +1042,7 @@ void S_StartLocalSound( sfxHandle_t sfxHandle, int channelNum )
 		return;
 	}
 
-	S_StartSound( NULL, listener_number, channelNum, sfxHandle );
+	S_StartChannel( NULL, listener_number, channelNum, sfxHandle, 1.0f, 0.0f, qtrue, qfalse );
 }
 
 /*
@@ -1502,13 +1613,15 @@ S_UpdateEntityPosition
 let the sound system know where an entity currently is
 ======================
 */
-void S_UpdateEntityPosition( int entityNum, const vec3_t origin )
+void S_UpdateEntityPosition( int entityNum, const vec3_t origin, qboolean atListener )
 {
-	if( entityNum < 0 || entityNum > MAX_GENTITIES )
+	if( entityNum < 0 || entityNum >= MAX_GENTITIES )
 	{
 		Com_Error( ERR_DROP, "S_UpdateEntityPosition: bad entitynum %i", entityNum );
 	}
 	VectorCopy( origin, loopSounds[entityNum].origin );
+	s_entityTime[entityNum] = cls.realtime;
+	s_entityAtListener[entityNum] = atListener;
 }
 
 /*
@@ -1543,23 +1656,23 @@ void S_Respatialize( int entityNum, const vec3_t head, vec3_t axis[3], int inwat
 		{
 			continue;
 		}
+		// a sound that repeats ends with its entity (ref: 61151acb)
+		if( ch->loopBlock && !ch->local && ch->entnum >= 0 && ch->entnum < ENTITYNUM_NONE &&
+		    cls.realtime - s_entityTime[ch->entnum] > ENTITY_GONE_MSEC &&
+		    cls.realtime - ch->startTime > ENTITY_GONE_MSEC )
+		{
+			S_StopChannel( ch );
+			continue;
+		}
 		// anything coming from the view entity will always be full volume
-		if( ch->entnum == listener_number )
+		if( S_ChannelIsLocal( ch ))
 		{
 			ch->leftvol = ch->master_vol;
 			ch->rightvol = ch->master_vol;
 		}
 		else
 		{
-			if( ch->fixed_origin )
-			{
-				VectorCopy( ch->origin, origin );
-			}
-			else
-			{
-				VectorCopy( loopSounds[ ch->entnum ].origin, origin );
-			}
-
+			S_ChannelOrigin( ch, origin );
 			S_SpatializeOriginEx( origin, ch->master_vol, ch->min_dist, &ch->leftvol, &ch->rightvol );
 		}
 	}
@@ -1597,6 +1710,13 @@ qboolean S_ScanChannelStarts( void )
 		{
 			ch->startSample = s_paintedtime;
 			newSamples = qtrue;
+			continue;
+		}
+
+		// one that repeats is never finished; keep its data from being freed
+		if( ch->loopBlock )
+		{
+			ch->thesfx->lastTimeUsed = Com_Milliseconds();
 			continue;
 		}
 
@@ -1790,24 +1910,22 @@ static void S_AL_UpdateWorld( void )
 			continue;
 		}
 
-		if( ch->entnum == listener_number )
+		if( S_ChannelIsLocal( ch ))
 		{
 			VectorClear( pos );
 			gain = volume / AL_WORLD_GAIN * AL_LISTENER_GAIN * ch->master_vol / 127.0f;
 		}
 		else
 		{
-			if( ch->fixed_origin )
-			{
-				VectorCopy( ch->origin, origin );
-			}
-			else
-			{
-				VectorCopy( loopSounds[ ch->entnum ].origin, origin );
-			}
+			S_ChannelOrigin( ch, origin );
 			S_ListenerPosition( origin, pos );
 			gain = volume * ch->master_vol / 127.0f *
 			       S_Attenuation( Distance( origin, listener_origin ), ch->min_dist );
+		}
+
+		if( ch->loopBlock && cl_paused->integer )
+		{
+			gain = 0.0f; // it would go on under the menu that pauses the game
 		}
 
 		if( ch->output == CH_OUTPUT_UNDECIDED )

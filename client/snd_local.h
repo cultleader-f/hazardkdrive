@@ -64,6 +64,8 @@ typedef struct sfx_s
 	int lastTimeUsed;
 	struct sfx_s *next;
 	unsigned int alBuffer;                                  // OpenAL buffer, 0 until it plays on a source
+	int loopStart;                                          // the block that repeats, in samples (S_SetLoopBlock);
+	int loopEnd;                                            // its end is not part of it, 0 = plays once
 } sfx_t;
 
 typedef struct
@@ -111,6 +113,9 @@ typedef struct
 	qboolean doppler;
 	float    min_dist;     // <=0: legacy Q3A linear falloff; >0: FAKK2/Miles 3D min_dist
 	int      output;       // CH_OUTPUT_*: who plays it
+	qboolean local;        // full volume in both ears, whatever its entity
+	qboolean loopBlock;    // repeats its sound's loop block until it is stopped
+	int      startTime;    // cls.realtime when it started
 } channel_t;
 
 // channel_t.output: a new sound is undecided until S_AL_UpdateWorld gives it
@@ -204,6 +209,7 @@ extern cvar_t *s_testsound;
 extern cvar_t *s_separation;
 
 qboolean S_LoadSound( sfx_t *sfx );
+void S_LoadSoundInfos( void );
 
 void SND_free( sndBuffer *v );
 sndBuffer *SND_malloc();

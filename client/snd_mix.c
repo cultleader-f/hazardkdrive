@@ -423,6 +423,43 @@ void S_PaintChannelFromMuLaw( channel_t *ch, sfx_t *sc, int count, int sampleOff
 
 /*
 ===================
+S_PaintLoopBlock
+
+A sound with a loop block, from its start: once up to the end of the block,
+then the block again and again. The menu's pause silences it.
+===================
+*/
+static void S_PaintLoopBlock( channel_t *ch, sfx_t *sc, int end )
+{
+	int ltime, count, sampleOffset;
+
+	if( cl_paused->integer || !sc->soundData || ch->startSample == START_SAMPLE_IMMEDIATE )
+	{
+		return;
+	}
+
+	for( ltime = s_paintedtime; ltime < end; ltime += count )
+	{
+		sampleOffset = ltime - ch->startSample;
+		if( sampleOffset < 0 )
+		{
+			return;
+		}
+		if( sampleOffset >= sc->loopEnd )
+		{
+			sampleOffset = sc->loopStart + ( sampleOffset - sc->loopStart ) % ( sc->loopEnd - sc->loopStart );
+		}
+		count = sc->loopEnd - sampleOffset;
+		if( count > end - ltime )
+		{
+			count = end - ltime;
+		}
+		S_PaintChannelFrom16( ch, sc, count, sampleOffset, ltime - s_paintedtime );
+	}
+}
+
+/*
+===================
 S_PaintChannels
 ===================
 */
@@ -501,8 +538,15 @@ void S_PaintChannels( int endtime )
 				continue; // on an OpenAL source of its own
 			}
 
-			ltime = s_paintedtime;
 			sc = ch->thesfx;
+
+			if( ch->loopBlock )
+			{
+				S_PaintLoopBlock( ch, sc, end );
+				continue;
+			}
+
+			ltime = s_paintedtime;
 
 			sampleOffset = ltime - ch->startSample;
 			count = end - ltime;
