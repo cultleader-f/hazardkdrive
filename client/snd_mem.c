@@ -1241,9 +1241,28 @@ void S_Music_UpdateVolume( float volume, float fade_time )
 	}
 }
 
+/* what the mixer makes of a full volume sound: 127 (master_vol) * 255 (snd_vol) / 65536 */
+#define MUSIC_MIX_SCALE ( 127.0f * 255.0f / 65536.0f )
+
+/*
+ * The music is on the same scale as the sounds. FAKK2's follows s_volume too,
+ * Alice's only s_musicvolume. S_PaintChannels adds fadesound's fade.
+ * (ref: 3c9b71e5)
+ */
+static float S_Music_Volume( void )
+{
+	float volume = Cvar_VariableValue( "s_musicvolume" ) * s_music.trackVol * s_music.masterVol;
+
+	if ( Com_TargetGame() != GAME_ALICE )
+	{
+		volume *= s_volume->value;
+	}
+	return volume * MUSIC_MIX_SCALE;
+}
+
 void S_Music_Update( void )
 {
-	float cvarVol, finalVol, dt;
+	float finalVol, dt;
 	int nowMs, bufferSamples;
 	drmp3_int16 pcmBuf[2048 * 2]; /* up to 2048 stereo frames */
 
@@ -1281,8 +1300,7 @@ void S_Music_Update( void )
 		if ( s_music.masterVol < s_music.masterTargetVol ) s_music.masterVol = s_music.masterTargetVol;
 	}
 
-	cvarVol = Cvar_VariableValue( "s_musicvolume" );
-	finalVol = cvarVol * s_music.trackVol * s_music.masterVol;
+	finalVol = S_Music_Volume();
 	if ( finalVol <= 0.001f )
 	{
 		return;
