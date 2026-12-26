@@ -1181,7 +1181,7 @@ WinMain
 #include <dbghelp.h>
 #pragma comment(lib, "dbghelp.lib")
 
-static LONG WINAPI EngineUnhandledExceptionFilter( EXCEPTION_POINTERS *ep )
+static void WriteCrashReport( EXCEPTION_POINTERS *ep )
 {
 	HANDLE hFile = CreateFileA( "kdrive_crash.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
 	if ( hFile != INVALID_HANDLE_VALUE )
@@ -1301,14 +1301,33 @@ static LONG WINAPI EngineUnhandledExceptionFilter( EXCEPTION_POINTERS *ep )
 		}
 		CloseHandle( hFile );
 	}
-	return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static LONG WINAPI EngineUnhandledExceptionFilter( EXCEPTION_POINTERS *ep )
+{
+	__try
+	{
+		WriteCrashReport( ep );
+	}
+	__except( EXCEPTION_EXECUTE_HANDLER )
+	{
+		// the report itself crashed, still let Windows have the first crash
+	}
+
+	// pass the crash on to Windows Error Reporting: it logs it in the event log and
+	// saves a dump (%LOCALAPPDATA%\CrashDumps) if LocalDumps is set up
+	return EXCEPTION_CONTINUE_SEARCH;
 }
 
 int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
 	char		cwd[MAX_OSPATH];
 	int			startTime, endTime;
 
+	ULONG		crashStack = 128 * 1024;
+
 	SetUnhandledExceptionFilter( EngineUnhandledExceptionFilter );
+	// keep some stack for the filter, or a stack overflow leaves no report
+	SetThreadStackGuarantee( &crashStack );
 
     // should never get a previous instance in Win32
     if ( hPrevInstance ) {
