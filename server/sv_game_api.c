@@ -678,6 +678,28 @@ static void FG_AdjustAreaPortalState( gentity_t *ent, qboolean open )
 	CM_AdjustAreaPortalState( svEnt->areanum, svEnt->areanum2, open );
 }
 
+/* The box around mins/maxs once they are turned by angles. */
+static void FG_RotatedBounds( const vec3_t angles, const vec3_t mins, const vec3_t maxs, vec3_t outmins, vec3_t outmaxs )
+{
+	vec3_t axis[3], corner;
+	float x, y, z;
+	int i, j;
+
+	AnglesToAxis( angles, axis );
+	ClearBounds( outmins, outmaxs );
+	for ( i = 0; i < 8; i++ )
+	{
+		x = ( i & 1 ) ? maxs[0] : mins[0];
+		y = ( i & 2 ) ? maxs[1] : mins[1];
+		z = ( i & 4 ) ? maxs[2] : mins[2];
+		for ( j = 0; j < 3; j++ )
+		{
+			corner[j] = x * axis[0][j] + y * axis[1][j] + z * axis[2][j];
+		}
+		AddPointToBounds( corner, outmins, outmaxs );
+	}
+}
+
 static void FG_LinkEntity( gentity_t *ent )
 {
 	svEntity_t *svEnt;
@@ -694,15 +716,15 @@ static void FG_LinkEntity( gentity_t *ent )
 	if ( tail->bmodel )
 	{
 		*FG_EntSolidPtr( ent ) = SOLID_BMODEL;
-		/* Expand bounds for rotated bmodels (same as SV_LinkEntity) */
+		/* Rotate the bounds, as the original does. Q3's radius around the origin
+		 * is far too big for a bmodel without an origin brush: swamp2's falling
+		 * log got a 3300 unit box, and a claw stuck in the ground far away
+		 * blocked its move for good. */
 		if ( tail->currentAngles[0] || tail->currentAngles[1] || tail->currentAngles[2] )
 		{
-			float max = RadiusFromBounds( tail->mins, tail->maxs );
-			for ( i = 0; i < 3; i++ )
-			{
-				tail->absmin[i] = tail->currentOrigin[i] - max;
-				tail->absmax[i] = tail->currentOrigin[i] + max;
-			}
+			FG_RotatedBounds( tail->currentAngles, tail->mins, tail->maxs, mins, maxs );
+			VectorAdd( tail->currentOrigin, mins, tail->absmin );
+			VectorAdd( tail->currentOrigin, maxs, tail->absmax );
 		}
 		else
 		{
