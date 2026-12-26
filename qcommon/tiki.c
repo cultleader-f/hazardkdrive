@@ -1063,6 +1063,16 @@ int TIKI_RegisterTiki( const char *name )
 	ps->loadScale = 1.0f;
 	ps->lodScale = 1.0f;
 
+	/* until a "path" line, names are relative to the .tik's own folder:
+	 * ammo_gasplant.tik has its surface shader before its path */
+	{
+		char *slash;
+		Q_strncpyz( ps->basePath, norm, sizeof( ps->basePath ) );
+		slash = strrchr( ps->basePath, '/' );
+		if ( slash ) *slash = '\0';
+		else ps->basePath[0] = '\0';
+	}
+
 	while ( TIKI_Lexer_Next( &lex, tok, sizeof( tok ), qtrue ) )
 	{
 		if ( !Q_stricmp( tok, "TIKI" ) ) continue;
