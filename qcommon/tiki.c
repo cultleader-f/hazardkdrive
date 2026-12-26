@@ -136,16 +136,23 @@ static char *TIKI_StrDup( const char *s )
 /* The setup's "path" goes in front of every skelmodel and animation name,
  * subfolders in the name included: item_healthplant.tik's
  * "healthplant/healthplant.tan" under "models/items/health". Taking a name
- * with a slash as already complete left that TIKI with no animations
- * (ref: 3f9bf932). */
+ * with a slash as already complete left that TIKI with no animations.
+ * A "/" is added only if the path does not end in one (ammo_plasma.tik's
+ * does): a second one would not be found in a pk3 (ref: 3f9bf932). */
 static void TIKI_JoinPath( const char *baseDir, const char *file, char *out, int outSize )
 {
+	int len;
+
 	if ( !baseDir || !baseDir[0] )
 	{
 		TIKI_NormalizePath( file, out, outSize );
 		return;
 	}
-	Com_sprintf( out, outSize, "%s/%s", baseDir, file );
+	len = (int)strlen( baseDir );
+	if ( baseDir[len - 1] == '/' || baseDir[len - 1] == '\\' )
+		Com_sprintf( out, outSize, "%s%s", baseDir, file );
+	else
+		Com_sprintf( out, outSize, "%s/%s", baseDir, file );
 	TIKI_NormalizePath( out, out, outSize );
 }
 

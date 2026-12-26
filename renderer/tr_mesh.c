@@ -865,6 +865,18 @@ __declspec(noinline) void __cdecl R_AddTikiSurfaces(trRefEntity_t *ent)
         ri.Printf(PRINT_DEVELOPER_LEVEL, "R_AddTikiSurfaces: couldn't get tiki '%s'\n", model->name);
         return;
     }
+    /* deliberate fix: a TIKI whose animations could not be loaded is skipped;
+     * its ofs_animdefs[0] is not set, and reading through it drew the first
+     * animation in memory, another model's. Warns once per model and map load. */
+    if (tiki->num_anims <= 0) {
+        static int warned[MAX_MOD_KNOWN]; /* the r_sequencenumber of the last warning */
+        const int index = (int)(model - tr.models);
+        if (warned[index] != r_sequencenumber) {
+            warned[index] = r_sequencenumber;
+            ri.Printf(PRINT_WARNING, "WARNING: no animations in '%s', not drawn\n", model->name);
+        }
+        return;
+    }
     if (tiki->skelIndex >= 0) {
         R_AddSkelSurfaces(ent, model, tiki, personalModel);
         return;
