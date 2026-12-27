@@ -2090,6 +2090,8 @@ void S_Update_( void )
 
 	thisTime = Com_Milliseconds();
 
+	S_AL_CheckDevice();
+
 	// Updates s_soundtime
 	S_GetSoundtime();
 

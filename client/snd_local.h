@@ -168,6 +168,7 @@ qboolean S_AL_Active( void );
 void S_AL_Submit( void );
 qboolean S_AL_StreamTimes( int *soundtime, int *paintedtime );
 void S_AL_Info( void );
+void S_AL_CheckDevice( void );
 
 // OpenAL world sound sources (snd_openal.c), driven by snd_dma.c
 qboolean S_AL_SourcesOn( void );

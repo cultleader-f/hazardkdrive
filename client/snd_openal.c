@@ -31,6 +31,10 @@ version 2 or later (see COPYING.txt).
 // the mix. The volume is computed as the mixer does (distance falloff, the
 // sound's volume, s_volume, the fade); OpenAL only places it, so its own
 // distance model is off.
+//
+// The output follows the system's default device, and moves to another one
+// when its own is lost (headphones connected or disconnected): see
+// S_AL_CheckDevice.
 
 #include "snd_local.h"
 #include "qal.h"
@@ -107,6 +111,27 @@ static qboolean al_sourcesWereOn;
 static LPALBUFFERIV al_bufferiv;                // for AL_SOFT_loop_points, NULL without it
 
 cvar_t *s_alSources;
+
+// ---------------------------------------------------------------------------
+// following the output device
+
+#define AL_SWITCH_DELAY 250     // msec the default device must stay the same before moving to it
+#define AL_RETRY_DELAY  1000    // msec between tries when the device is lost and no other opens
+
+// AL_SOFTX_hold_on_disconnect, not in OpenAL Soft's installed headers
+#ifndef AL_STOP_SOURCES_ON_DISCONNECT_SOFT
+#define AL_STOP_SOURCES_ON_DISCONNECT_SOFT 0x19AB
+#endif
+
+static LPALCREOPENDEVICESOFT  al_reopenDevice;  // NULL: the device stays as opened
+static LPALCEVENTCONTROLSOFT  al_eventControl;
+static LPALCEVENTCALLBACKSOFT al_eventCallback;
+static qboolean     al_hasConnected;            // the device can tell it is lost
+static qboolean     al_onDefault;               // the default device is open, not s_alDevice's
+static qboolean     al_lost;
+static volatile int al_defaultChanged;          // set on OpenAL's thread
+static qboolean     al_switching;               // the default changed; move at al_switchTime
+static int          al_switchTime;
 
 extern sfx_t s_knownSfx[];
 extern int   s_numSfx;
@@ -495,11 +520,33 @@ static void S_AL_DeleteSources( void )
 
 /*
 =================
+S_AL_ShutdownDeviceEvents
+
+Before the library is unloaded: no event may come after this
+=================
+*/
+static void S_AL_ShutdownDeviceEvents( void )
+{
+	static const ALCenum events[] = { ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT };
+
+	if( al_eventControl && al_eventCallback )
+	{
+		al_eventControl( 1, events, ALC_FALSE );
+		al_eventCallback( NULL, NULL );
+	}
+	al_eventControl = NULL;
+	al_eventCallback = NULL;
+	al_reopenDevice = NULL;
+}
+
+/*
+=================
 S_AL_Shutdown
 =================
 */
 void S_AL_Shutdown( void )
 {
+	S_AL_ShutdownDeviceEvents();
 	if( al_context )
 	{
 		S_AL_DeleteSources();
@@ -613,6 +660,175 @@ static const char *S_AL_SpeakerTypeName( int type )
 
 /*
 =================
+S_AL_SystemEvent
+
+Runs on a thread of OpenAL's: only leaves a note for S_AL_CheckDevice
+=================
+*/
+static void ALC_APIENTRY S_AL_SystemEvent( ALCenum eventType, ALCenum deviceType, ALCdevice *device,
+                                           ALCsizei length, const ALCchar *message, void *userParam )
+{
+	if( eventType == ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT && deviceType == ALC_PLAYBACK_DEVICE_SOFT )
+	{
+		al_defaultChanged = 1;
+	}
+}
+
+/*
+=================
+S_AL_InitDeviceEvents
+
+Without these extensions the device stays the one opened, until snd_restart
+=================
+*/
+static void S_AL_InitDeviceEvents( void )
+{
+	static const ALCenum events[] = { ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT };
+
+	al_reopenDevice = NULL;
+	al_eventControl = NULL;
+	al_eventCallback = NULL;
+	al_hasConnected = qfalse;
+	al_lost = qfalse;
+	al_switching = qfalse;
+	al_defaultChanged = 0;
+
+	if( !qalcIsExtensionPresent( al_device, "ALC_SOFT_reopen_device" ))
+	{
+		return;
+	}
+	al_reopenDevice = (LPALCREOPENDEVICESOFT)qalcGetProcAddress( al_device, "alcReopenDeviceSOFT" );
+	if( !al_reopenDevice )
+	{
+		return;
+	}
+
+	al_hasConnected = qalcIsExtensionPresent( al_device, "ALC_EXT_disconnect" ) ? qtrue : qfalse;
+	if( al_hasConnected && qalIsExtensionPresent( "AL_SOFTX_hold_on_disconnect" ))
+	{
+		// losing the device pauses the sounds instead of ending them, so
+		// they go on when another one is open
+		qalDisable( AL_STOP_SOURCES_ON_DISCONNECT_SOFT );
+		qalGetError();
+	}
+
+	if( qalcIsExtensionPresent( NULL, "ALC_SOFT_system_events" ))
+	{
+		al_eventControl = (LPALCEVENTCONTROLSOFT)qalcGetProcAddress( NULL, "alcEventControlSOFT" );
+		al_eventCallback = (LPALCEVENTCALLBACKSOFT)qalcGetProcAddress( NULL, "alcEventCallbackSOFT" );
+		if( al_eventControl && al_eventCallback )
+		{
+			al_eventCallback( S_AL_SystemEvent, NULL );
+			al_eventControl( 1, events, ALC_TRUE );
+		}
+	}
+}
+
+/*
+=================
+S_AL_ReopenDevice
+
+Moves the output to s_alDevice, or to the default device when it is not
+set or not there. The context, its sources and buffers stay.
+=================
+*/
+static qboolean S_AL_ReopenDevice( void )
+{
+	ALCint   attribs[8];
+	qboolean opened = qfalse;
+
+	S_AL_ContextAttributes( attribs );
+	if( s_alDevice->string[0] )
+	{
+		opened = al_reopenDevice( al_device, s_alDevice->string, attribs ) ? qtrue : qfalse;
+		if( opened )
+		{
+			al_onDefault = qfalse;
+		}
+	}
+	if( !opened )
+	{
+		opened = al_reopenDevice( al_device, NULL, attribs ) ? qtrue : qfalse;
+		if( opened )
+		{
+			al_onDefault = qtrue;
+		}
+	}
+	qalcGetError( al_device );
+
+	if( opened )
+	{
+		Com_Printf( "OpenAL device: %s\n", qalcGetString( al_device, ALC_ALL_DEVICES_SPECIFIER ));
+	}
+	return opened;
+}
+
+/*
+=================
+S_AL_CheckDevice
+
+Every sound update: moves the output when the system's default device
+changed or when the open one is lost. A device named by s_alDevice is
+left only when it is lost.
+=================
+*/
+void S_AL_CheckDevice( void )
+{
+	ALCint connected = ALC_TRUE;
+	int    now;
+
+	if( !al_active || !al_reopenDevice )
+	{
+		return;
+	}
+	now = Com_Milliseconds();
+
+	if( al_defaultChanged )
+	{
+		al_defaultChanged = 0;
+		if( al_onDefault || al_lost )
+		{
+			// connecting a device can change the default more than once
+			al_switching = qtrue;
+			al_switchTime = now + AL_SWITCH_DELAY;
+		}
+	}
+
+	if( al_hasConnected )
+	{
+		qalcGetIntegerv( al_device, ALC_CONNECTED, 1, &connected );
+	}
+	if( !connected && !al_lost )
+	{
+		Com_Printf( "OpenAL: the device was lost, looking for another one\n" );
+		al_lost = qtrue;
+		al_switching = qtrue;
+		al_switchTime = now + AL_SWITCH_DELAY;
+	}
+
+	if( !al_switching || now - al_switchTime < 0 )
+	{
+		return;
+	}
+
+	if( S_AL_ReopenDevice())
+	{
+		al_lost = qfalse;
+		al_switching = qfalse;
+	}
+	else if( al_lost )
+	{
+		al_switchTime = now + AL_RETRY_DELAY;
+	}
+	else
+	{
+		Com_Printf( "OpenAL: could not move to the new default device\n" );
+		al_switching = qfalse;
+	}
+}
+
+/*
+=================
 S_AL_Init
 
 Opens the OpenAL device and sets dma up as the mixer's ring.
@@ -645,12 +861,14 @@ qboolean S_AL_Init( void )
 	}
 
 	deviceName = s_alDevice->string[0] ? s_alDevice->string : NULL;
+	al_onDefault = deviceName ? qfalse : qtrue;
 	al_device = qalcOpenDevice( deviceName );
 	if( !al_device && deviceName )
 	{
 		Com_Printf( "OpenAL: no device \"%s\", trying the default one. The devices are:\n", deviceName );
 		S_AL_ListDevices( NULL );
 		Com_Printf( "Set one with s_alDevice \"<name>\" and snd_restart, or s_alDevice \"\" for the default.\n" );
+		al_onDefault = qtrue;
 		al_device = qalcOpenDevice( NULL );
 	}
 	if( !al_device )
@@ -712,6 +930,7 @@ qboolean S_AL_Init( void )
 
 	S_AL_InitEFX();
 	S_AL_CreateSources();
+	S_AL_InitDeviceEvents();
 
 	al_active = qtrue;
 
