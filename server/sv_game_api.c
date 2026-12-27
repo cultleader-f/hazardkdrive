@@ -454,8 +454,8 @@ static void FG_SetBrushModel( gentity_t *ent, const char *name )
 	tail->bmodel = qtrue;
 	if ( !tail->contents )
 	{
-	tail->contents = -1;
-}
+		tail->contents = -1;
+	}
 	/* A loaded game links its entities before it sets their models, so without
 	 * bmodel and with the bounds not turned: Julie fell through the rotated
 	 * platforms she was saved on (ref: 9a41c6e8). */
@@ -1747,6 +1747,28 @@ void SV_FGame_ShutdownProgs( void )
 #endif
 }
 
+/* What the player brought into the level, once the game has the player: the
+ * originals make it with the entities when sv_maxclients is 1, so the scripts
+ * that wait for the player find the game's variables set; the Alice SDK makes
+ * it when the client begins (ref: b3d07f52). */
+static void SV_FGame_ReadPendingPersistant( void )
+{
+	char path[MAX_QPATH];
+	gentity_t *player = SV_FGame_GentityNum( 0 );
+
+	if ( !s_pendingPersistant[0] || !s_fge->ReadPersistant || !player || !FG_EntTail( player )->inuse )
+	{
+		return;
+	}
+	Q_strncpyz( path, s_pendingPersistant, sizeof( path ) );
+	s_pendingPersistant[0] = '\0';
+	FGT_RecordPersist( path );
+	if ( s_fge->ReadPersistant( path ) )
+	{
+		Com_Printf( "SV_FGame: restored persistant data from '%s'\n", path );
+	}
+}
+
 void SV_FGame_SpawnEntities( const char *mapname )
 {
 	if ( s_fge && s_fge->SpawnEntities )
@@ -1762,6 +1784,7 @@ void SV_FGame_SpawnEntities( const char *mapname )
 		FGT_RecordSpawn( mapname, svs.time );
 		s_fge->SpawnEntities( mapname, CM_EntityString(), svs.time );
 		FGT_SnapshotOnSpawn();
+		SV_FGame_ReadPendingPersistant();
 	}
 }
 
@@ -1788,16 +1811,9 @@ void SV_FGame_ClientBegin( int clientNum )
 		SV_FGame_ConvertUserCmd( clientNum, &svs.clients[clientNum].lastUsercmd, &fcmd );
 		FGT_RecordBegin( clientNum, &fcmd );
 		s_fge->ClientBegin( ent, &fcmd );
-		if ( clientNum == 0 && s_pendingPersistant[0] && s_fge->ReadPersistant )
+		if ( clientNum == 0 )
 		{
-			char path[MAX_QPATH];
-			Q_strncpyz( path, s_pendingPersistant, sizeof( path ) );
-			s_pendingPersistant[0] = '\0';
-			FGT_RecordPersist( path );
-			if ( s_fge->ReadPersistant( path ) )
-			{
-				Com_Printf( "SV_FGame: restored persistant data from '%s'\n", path );
-			}
+			SV_FGame_ReadPendingPersistant();
 		}
 	}
 }
