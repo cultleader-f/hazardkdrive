@@ -805,6 +805,23 @@ static void SV_KillServer_f( void )
 	SV_Shutdown( "killserver" );
 }
 
+/*
+=================
+SV_PlayerIsDead
+
+The single player has no health left, or isn't in the game (yet).
+(ref: 5af3d1c7)
+=================
+*/
+static qboolean SV_PlayerIsDead( void )
+{
+	if ( !svs.clients || svs.clients[0].state != CS_ACTIVE || !svs.clients[0].gentity )
+	{
+		return qtrue;
+	}
+	return ( SV_FGame_ClientHealth( 0 ) <= 0 ) ? qtrue : qfalse;
+}
+
 static void SV_SaveGame_f( void )
 {
 	char slot[MAX_QPATH];
@@ -822,6 +839,11 @@ static void SV_SaveGame_f( void )
 	if ( !mapname || !mapname[0] )
 	{
 		Com_Printf( "savegame: no active map\n" );
+		return;
+	}
+	if ( SV_PlayerIsDead() )
+	{
+		Com_Printf( "Can't savegame when dead\n" );
 		return;
 	}
 

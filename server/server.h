@@ -340,6 +340,7 @@ void SV_FGame_ClientThink( int clientNum, usercmd_t *cmd );
 void SV_FGame_RunFrame( int levelTime, int frameTime );
 qboolean SV_FGame_ConsoleCommand( void );
 void SV_FGame_GetPlayerState( int clientNum, playerState_t *out );
+int SV_FGame_ClientHealth( int clientNum );
 void SV_FGame_SetClientPing( int clientNum, int ping );
 void SV_FGame_GetSnapshotOrigin( int clientNum, vec3_t out );
 void SV_FGame_GetEntityState( int entNum, entityState_t *out );

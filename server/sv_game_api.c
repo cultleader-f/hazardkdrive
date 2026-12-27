@@ -1980,6 +1980,14 @@ qboolean SV_FGame_ReadPendingLevel( void )
 	return qtrue;
 }
 
+/* stats[0] is STAT_HEALTH in both games (game/bg_public.h) */
+int SV_FGame_ClientHealth( int clientNum )
+{
+	const fakk_playerState_t *fps = FG_ClientPS( clientNum );
+
+	return fps ? fps->stats[0] : 0;
+}
+
 void SV_FGame_GetPlayerState( int clientNum, playerState_t *out )
 {
 	const fakk_playerState_t *fps;
