@@ -142,6 +142,37 @@ static client_t *SV_GetPlayerByNum( void )
 // =========================================================
 
 
+// what the player brought into the level: the inventory, the health and the game's
+// variables. gamemap writes it, map removes it, each save keeps a copy and
+// map_restart reads it again (ref: c81f5e37)
+#define PERSISTANT_FILE "save/current/persistant.sav"
+
+/*
+==================
+SV_CopyPersistant
+
+Without a source file the old destination is removed, so it can't be read later
+==================
+*/
+static void SV_CopyPersistant( const char *from, const char *to )
+{
+	void *data = NULL;
+	int  length = FS_ReadFile( from, &data );
+
+	if( length > 0 && data )
+	{
+		FS_WriteFile( to, data, length );
+	}
+	else
+	{
+		FS_HomeRemove( to );
+	}
+	if( data )
+	{
+		FS_FreeFile( data );
+	}
+}
+
 /*
 ==================
 SV_Map_f
@@ -233,16 +264,23 @@ static void SV_Map_f( void )
 	/* Preserve player inventory/health/gameVars across gamemap transitions */
 	if( !Q_stricmp( cmd, "gamemap" ) && SV_FGame_Active() )
 	{
-		SV_FGame_WritePersistant( "save/current/persistant.sav" );
-		SV_FGame_SetPendingPersistant( "save/current/persistant.sav" );
+		SV_FGame_WritePersistant( PERSISTANT_FILE );
+		SV_FGame_SetPendingPersistant( PERSISTANT_FILE );
 	}
 	else
 	{
+		FS_HomeRemove( PERSISTANT_FILE );
 		SV_FGame_SetPendingPersistant( NULL );
 	}
 
 	// start up the map
 	SV_SpawnServer( mapname, killBots );
+
+	// a level reached from another one is saved at its start (ref: 7d20b9f4)
+	if( !Q_stricmp( cmd, "gamemap" ) && !com_dedicated->integer && !Cvar_VariableIntegerValue( "deathmatch" ))
+	{
+		sv.autosavePending = qtrue;
+	}
 
 	// set the cheat value
 	// if the level was started with "map <levelname>", then
@@ -304,6 +342,9 @@ static void SV_MapRestart_f( void )
 		sv.restartTime = svs.time + delay * 1000;
 		return;
 	}
+
+	// the player starts again with what they brought into the level
+	SV_FGame_SetPendingPersistant( FS_FileExists( PERSISTANT_FILE ) ? PERSISTANT_FILE : NULL );
 
 	// check for changes in variables that can't just be restarted
 	// check for maxclients change
@@ -829,6 +870,7 @@ static void SV_SaveGame_f( void )
 	char levelPath[MAX_QPATH];
 	char metaText[MAX_STRING_CHARS + 256];
 	const char *mapname;
+	qboolean autosave = !Q_stricmp( Cmd_Argv( 0 ), "autosavegame" ) ? qtrue : qfalse;
 
 	if ( !com_sv_running->integer || !SV_FGame_Active() )
 	{
@@ -847,7 +889,23 @@ static void SV_SaveGame_f( void )
 		return;
 	}
 
-	if ( Cmd_Argc() >= 2 && Cmd_Argv( 1 )[0] )
+	if ( autosave )
+	{
+		// one for each level, replaced when the level is entered again; the
+		// originals make a new numbered save each time (ref: 7d20b9f4)
+		char *s;
+
+		Q_strncpyz( slot, mapname, sizeof( slot ) - 6 );
+		for ( s = slot; *s; s++ )
+		{
+			if ( *s == '/' || *s == '\\' )
+			{
+				*s = '_';
+			}
+		}
+		Q_strcat( slot, sizeof( slot ), "_start" );
+	}
+	else if ( Cmd_Argc() >= 2 && Cmd_Argv( 1 )[0] )
 	{
 		Q_strncpyz( slot, Cmd_Argv( 1 ), sizeof( slot ) );
 	}
@@ -908,15 +966,18 @@ static void SV_SaveGame_f( void )
 				*s = ' ';
 			}
 		}
-		Com_sprintf( metaText, sizeof( metaText ), "%s\n%d\n%04d-%02d-%02d %02d:%02d\n%d\n%s\n%d\n", mapname, svs.time,
+		Com_sprintf( metaText, sizeof( metaText ), "%s\n%d\n%04d-%02d-%02d %02d:%02d\n%d\n%s%s\n%d\n", mapname, svs.time,
 					 now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min,
-					 Cvar_VariableIntegerValue( "skill" ), levelName, seconds );
+					 Cvar_VariableIntegerValue( "skill" ), autosave ? "Starting " : "",
+					 ( autosave && !levelName[0] ) ? mapname : levelName, seconds );
 	}
 	Com_sprintf( metaPath, sizeof( metaPath ), "save/%s/meta.txt", slot );
 	Com_sprintf( levelPath, sizeof( levelPath ), "save/%s/level.sav", slot );
 
 	FS_WriteFile( metaPath, metaText, (int)strlen( metaText ) );
 	SV_FGame_WriteLevel( levelPath, qfalse );
+	Com_sprintf( metaPath, sizeof( metaPath ), "save/%s/persistant.sav", slot );
+	SV_CopyPersistant( PERSISTANT_FILE, metaPath );
 
 	{
 		// the area portals, which doors have opened (ref: 01dbe6fd)
@@ -959,7 +1020,7 @@ static void SV_SaveGame_f( void )
 // deletegame <slot>: removes a save's files and folder (the load menu's Delete)
 static void SV_DeleteGame_f( void )
 {
-	static const char *const files[] = { "meta.txt", "level.sav", "portals.dat", "shot.tga" };
+	static const char *const files[] = { "meta.txt", "level.sav", "persistant.sav", "portals.dat", "shot.tga" };
 	char path[MAX_QPATH];
 	const char *slot;
 	int i;
@@ -1047,6 +1108,8 @@ static void SV_LoadGame_f( void )
 	}
 	Com_sprintf( portalPath, sizeof( portalPath ), "save/%s/portals.dat", slot );
 
+	Com_sprintf( metaPath, sizeof( metaPath ), "save/%s/persistant.sav", slot );
+	SV_CopyPersistant( metaPath, PERSISTANT_FILE ); // for a map_restart; the level has its own
 	SV_FGame_SetPendingPersistant( NULL );
 	SV_FGame_SetPendingLoadLevel( levelPath, savedTime, portalPath );
 	SV_SpawnServer( mapname, qtrue );
@@ -1082,6 +1145,7 @@ void SV_AddOperatorCommands( void )
 	Cmd_AddCommand( "map", SV_Map_f );
 	Cmd_AddCommand( "gamemap", SV_Map_f );
 	Cmd_AddCommand( "savegame", SV_SaveGame_f );
+	Cmd_AddCommand( "autosavegame", SV_SaveGame_f );
 	Cmd_AddCommand( "loadgame", SV_LoadGame_f );
 	Cmd_AddCommand( "deletegame", SV_DeleteGame_f );
 	Cmd_AddCommand( "quicksave", SV_SaveGame_f );

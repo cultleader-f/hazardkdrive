@@ -349,7 +349,10 @@ rescan:
 		Com_Memset( cl.cmds, 0, sizeof( cl.cmds ));
 		// no gamestate follows, so CL_ClearState doesn't end FAKK2's fadesound
 		S_FadeSound( 0 );
-		return qtrue;
+		// FAKK2's cgame can't run CG_Init twice without being reloaded: CG_Shutdown frees
+		// the event list its static constructors made. It restarts by itself when the
+		// snapshot's SNAPFLAG_SERVERCOUNT changes (ref: e2904b6d)
+		return Com_TargetGame() != GAME_FAKK;
 	}
 
 	// the clientLevelShot command is used during development

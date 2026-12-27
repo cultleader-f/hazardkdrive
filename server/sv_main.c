@@ -832,6 +832,9 @@ qboolean SV_CheckPaused( void )
 	return qtrue;
 }
 
+// msec from the player's entering a level to its autosave (ref: 7d20b9f4)
+#define AUTOSAVE_DELAY 1500
+
 /*
 ==================
 SV_Frame
@@ -904,6 +907,18 @@ void SV_Frame( int msec )
 		sv.restartTime = 0;
 		Cbuf_AddText( "map_restart 0\n" );
 		return;
+	}
+
+	// the save at the start of a level, once the player has been in it for a while
+	if( sv.autosavePending && svs.clients[0].state == CS_ACTIVE )
+	{
+		sv.autosavePending = qfalse;
+		sv.autosaveTime = svs.time + AUTOSAVE_DELAY;
+	}
+	if( sv.autosaveTime && svs.time >= sv.autosaveTime )
+	{
+		sv.autosaveTime = 0;
+		Cbuf_AddText( "autosavegame\n" );
 	}
 
 	// update infostrings if anything has been changed

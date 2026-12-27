@@ -76,6 +76,10 @@ typedef struct
 	int gameClientSize; // will be > sizeof(fakk_playerState_t) due to game private data
 
 	int restartTime;
+
+	// the save made at the start of a level reached with gamemap
+	qboolean autosavePending;                               // waiting for the player to be in the level
+	int autosaveTime;                                       // svs.time to run autosavegame at, 0 = none
 } server_t;
 
 
