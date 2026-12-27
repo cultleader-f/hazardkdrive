@@ -426,6 +426,9 @@ static char *FG_GetConfigstring( int index )
 	return (char *)SV_FGame_GetConfigstringByIndex( index );
 }
 
+static int FG_AreaEntities( vec3_t mins, vec3_t maxs, int *list, int maxcount );
+static void FG_LinkEntity( gentity_t *ent );
+
 static void FG_SetBrushModel( gentity_t *ent, const char *name )
 {
 	clipHandle_t h;
@@ -449,10 +452,15 @@ static void FG_SetBrushModel( gentity_t *ent, const char *name )
 	VectorCopy( mins, tail->mins );
 	VectorCopy( maxs, tail->maxs );
 	tail->bmodel = qtrue;
+	if ( !tail->contents )
+	{
 	tail->contents = -1;
 }
-
-static int FG_AreaEntities( vec3_t mins, vec3_t maxs, int *list, int maxcount );
+	/* A loaded game links its entities before it sets their models, so without
+	 * bmodel and with the bounds not turned: Julie fell through the rotated
+	 * platforms she was saved on (ref: 9a41c6e8). */
+	FG_LinkEntity( ent );
+}
 
 static clipHandle_t FG_ClipHandleForEntity( const gentity_t *ent )
 {
