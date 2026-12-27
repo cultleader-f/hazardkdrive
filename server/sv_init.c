@@ -221,7 +221,7 @@ SV_BoundMaxClients
 void SV_BoundMaxClients( int minimum )
 {
 	// get the current maxclients value
-	Cvar_Get( "sv_maxclients", "8", 0 );
+	Cvar_Get( "sv_maxclients", "1", 0 );
 
 	sv_maxclients->modified = qfalse;
 
@@ -254,15 +254,8 @@ void SV_Startup( void )
 	SV_BoundMaxClients( 1 );
 
 	svs.clients = Z_Malloc( sizeof( client_t ) * sv_maxclients->integer );
-	if( com_dedicated->integer )
-	{
-		svs.numSnapshotEntities = sv_maxclients->integer * PACKET_BACKUP * 64;
-	}
-	else
-	{
-		// we don't need nearly as many when playing locally
-		svs.numSnapshotEntities = sv_maxclients->integer * 4 * 64;
-	}
+	// the full number when playing locally too (ref: b3d07f52)
+	svs.numSnapshotEntities = sv_maxclients->integer * PACKET_BACKUP * 64;
 	svs.initialized = qtrue;
 
 	Cvar_Set( "sv_running", "1" );
@@ -335,15 +328,8 @@ void SV_ChangeMaxClients( void )
 	Hunk_FreeTempMemory( oldClients );
 
 	// allocate new snapshot entities
-	if( com_dedicated->integer )
-	{
-		svs.numSnapshotEntities = sv_maxclients->integer * PACKET_BACKUP * 64;
-	}
-	else
-	{
-		// we don't need nearly as many when playing locally
-		svs.numSnapshotEntities = sv_maxclients->integer * 4 * 64;
-	}
+	// the full number when playing locally too (ref: b3d07f52)
+	svs.numSnapshotEntities = sv_maxclients->integer * PACKET_BACKUP * 64;
 }
 
 /*
@@ -679,7 +665,9 @@ void SV_Init( void )
 	sv_mapname = Cvar_Get( "mapname", "nomap", CVAR_SERVERINFO | CVAR_ROM );
 	sv_privateClients = Cvar_Get( "sv_privateClients", "0", CVAR_SERVERINFO );
 	sv_hostname = Cvar_Get( "sv_hostname", "noname", CVAR_SERVERINFO | CVAR_ARCHIVE );
-	sv_maxclients = Cvar_Get( "sv_maxclients", "8", CVAR_SERVERINFO | CVAR_LATCH );
+	// with 1 the games create the player with the level, which
+	// SV_FGame_ReadPendingPersistant needs (ref: b3d07f52)
+	sv_maxclients = Cvar_Get( "sv_maxclients", "1", CVAR_SERVERINFO | CVAR_LATCH );
 
 	sv_maxRate = Cvar_Get( "sv_maxRate", "0", CVAR_ARCHIVE | CVAR_SERVERINFO );
 	sv_minPing = Cvar_Get( "sv_minPing", "0", CVAR_ARCHIVE | CVAR_SERVERINFO );
