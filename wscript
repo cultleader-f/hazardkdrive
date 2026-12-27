@@ -92,7 +92,7 @@ def build(bld):
 		'sys/*.c',
 	])
 
-	includes = ['qcommon', 'client', 'server', 'renderer', 'extern/openal-soft/include']
+	includes = ['qcommon', 'client', 'server', 'renderer', 'extern/openal-soft/include', 'extern/dr_libs']
 	compat = ['-include', bld.path.find_node('sys/compat_msvc.h').abspath()]
 
 	bld.program(target = 'kdrive',

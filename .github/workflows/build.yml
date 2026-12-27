@@ -47,6 +47,8 @@ jobs:
     - name: Build FAKK2's game DLLs
       run: msbuild game_sdks/fakk2_sdk/source/source/fakk.sln -p:Configuration=Release -p:Platform=x86 -m -v:m -nologo
     - name: Build Alice's game DLLs
+      # optional: skipped when game_sdks/alice_sdk isn't there
+      if: hashFiles('game_sdks/alice_sdk/build_fgame.bat') != ''
       run: |
         & game_sdks/alice_sdk/build_cgame.bat release
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -54,14 +56,41 @@ jobs:
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     - name: Package
       run: |
-        # the games' folder layout: the game DLLs in fakk/ (FAKK2) and base/ (Alice)
+        # the games' folder layout: the game DLLs in fakk/ (FAKK2) and base/ (Alice),
+        # each program with its .pdb (debug symbols) for crash reports
         $dist = "hazardkdrive-windows-x86"
-        New-Item -ItemType Directory -Force "$dist/fakk", "$dist/base" | Out-Null
-        Copy-Item build/Release/kdrive.exe, build/Release/SDL3.dll, build/Release/OpenAL32.dll $dist
-        Copy-Item game_sdks/fakk2_sdk/source/source/Release/cgamex86.dll, game_sdks/fakk2_sdk/source/source/Release/fgamex86.dll "$dist/fakk"
-        Copy-Item game_sdks/alice_sdk/build/cgamex86.dll, game_sdks/alice_sdk/build/fgamex86.dll "$dist/base"
+        New-Item -ItemType Directory -Force "$dist/fakk" | Out-Null
+        Copy-Item build/Release/kdrive.exe, build/Release/kdrive.pdb, build/Release/SDL3.dll, build/Release/OpenAL32.dll $dist
+        $src = "game_sdks/fakk2_sdk/source/source/Release"
+        Copy-Item $src/cgamex86.dll, $src/cgamex86.pdb, $src/fgamex86.dll, $src/fgamex86.pdb "$dist/fakk"
+        if (Test-Path game_sdks/alice_sdk/build_fgame.bat) {
+          New-Item -ItemType Directory -Force "$dist/base" | Out-Null
+          $src = "game_sdks/alice_sdk/build"
+          Copy-Item $src/cgamex86.dll, $src/cgamex86.pdb, $src/fgamex86.dll, $src/fgamex86.pdb "$dist/base"
+        }
     - name: Upload
       uses: actions/upload-artifact@v4
       with:
         name: hazardkdrive-windows-x86
         path: hazardkdrive-windows-x86
+
+  # a pushed tag v*: both builds as a GitHub release
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - name: Download the builds
+      uses: actions/download-artifact@v4
+    - name: Create the release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        (cd hazardkdrive-windows-x86 && zip -r ../hazardkdrive-windows-x86.zip .)
+        gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+          --title "$GITHUB_REF_NAME" \
+          hazardkdrive-windows-x86.zip \
+          hazardkdrive-linux-i386/hazardkdrive-linux-i386.tar.gz

@@ -49,7 +49,7 @@
       <Optimization>Disabled</Optimization>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <PreprocessorDefinitions>_WIN32;WIN32;_DEBUG;_WINDOWS;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(ProjectDir)qcommon;$(ProjectDir)client;$(ProjectDir)server;$(ProjectDir)renderer;$(ProjectDir)win32;$(ProjectDir)extern\openal-soft\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)qcommon;$(ProjectDir)client;$(ProjectDir)server;$(ProjectDir)renderer;$(ProjectDir)win32;$(ProjectDir)extern\openal-soft\include;$(ProjectDir)extern\dr_libs;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DisableSpecificWarnings>4996;4244;4018;4101;4146;%(DisableSpecificWarnings)</DisableSpecificWarnings>
     </ClCompile>
     <Link>
@@ -64,7 +64,7 @@
       <Optimization>MaxSpeed</Optimization>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <PreprocessorDefinitions>_WIN32;WIN32;NDEBUG;_WINDOWS;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(ProjectDir)qcommon;$(ProjectDir)client;$(ProjectDir)server;$(ProjectDir)renderer;$(ProjectDir)win32;$(ProjectDir)extern\openal-soft\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)qcommon;$(ProjectDir)client;$(ProjectDir)server;$(ProjectDir)renderer;$(ProjectDir)win32;$(ProjectDir)extern\openal-soft\include;$(ProjectDir)extern\dr_libs;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DisableSpecificWarnings>4996;4244;4018;4101;4146;%(DisableSpecificWarnings)</DisableSpecificWarnings>
     </ClCompile>
     <Link>

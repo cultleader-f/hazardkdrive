@@ -14,9 +14,9 @@ Left out of the release: the `.pdb` debug symbols (about 15 MB each, only needed
 debug inside SDL), `SDL3_test.lib`, the `arm64` (Windows on ARM) folder and the
 CMake files.
 
-Not used by the build yet: it is here for the planned SDL3 port (`UPGRADE_PLAN.md`).
-When the port links it, the build copies the `SDL3.dll` for the target platform next
-to `kdrive.exe`.
+hazardkdrive uses it for the window, the OpenGL context, input, controllers and the
+software mixer's output. The build links `SDL3.lib` and copies the `SDL3.dll` for the target platform next to
+`kdrive.exe`, which needs it to start.
 
 Other platforms (planned): Linux uses the distribution's SDL3 package; a
 `linux-x86/` folder only if a 32-bit build needs one built from source. Android uses
