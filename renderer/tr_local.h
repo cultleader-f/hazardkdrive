@@ -1026,6 +1026,7 @@ extern cvar_t *r_skelsubdivision;
 extern cvar_t *r_fps;
 extern cvar_t *r_toggle;
 extern cvar_t *r_texturebits;
+extern cvar_t *r_shadowFadeParms;
 extern cvar_t *r_lensflares;
 extern cvar_t *r_nobind;
 extern cvar_t *r_roundImagesDown;

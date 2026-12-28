@@ -892,7 +892,14 @@ void __cdecl RB_EndSurface(void)
         return;
     }
 
-    ((stage_iterator_t)(uintptr_t)input->currentStageIteratorFunc)();
+    if (input->shader == tr.projectionShadowShader) {
+        /* not in the original: each pixel of one entity's projected shadow is darkened once */
+        int masked = RB_ProjectionShadowMaskBegin();
+        ((stage_iterator_t)(uintptr_t)input->currentStageIteratorFunc)();
+        RB_ProjectionShadowMaskEnd(masked);
+    } else {
+        ((stage_iterator_t)(uintptr_t)input->currentStageIteratorFunc)();
+    }
 
     if (!(tr.refdef.rdflags & RDF_NOWORLDMODEL) && !backEnd.projection2D) {
         if (r_showtris->integer) DrawTris(input, r_showtris->integer);

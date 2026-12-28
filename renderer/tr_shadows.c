@@ -12,6 +12,7 @@ version 2 or later (see COPYING.txt).
  * code: intermediate values are double, rounded to float wherever the
  * original stores them. */
 #include <stdint.h>
+#include <stdio.h>
 #include <stddef.h>
 #include <string.h>
 #include <math.h>
@@ -367,10 +368,11 @@ void __cdecl RB_ShadowFinish(void)
 
     GL_Bind(((void *)(tr.whiteImage)));
 
+    qglPushMatrix();
     qglLoadIdentity();
 
     qglColor3f(0.6f, 0.6f, 0.6f);
-    GL_State(GLS_DEPTHMASK_TRUE | GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO);
+    GL_State(GLS_DEPTHTEST_DISABLE | GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO);
 
     qglBegin(GL_QUADS);
     qglVertex3f(-100.0f, 100.0f, -10.0f);
@@ -379,11 +381,119 @@ void __cdecl RB_ShadowFinish(void)
     qglVertex3f(-100.0f, -100.0f, -10.0f);
     qglEnd();
 
+    qglPopMatrix();
+
     qglColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     qglDisable(GL_STENCIL_TEST);
+    if (backEnd.view.isPortal) {
+        qglEnable(GL_CLIP_PLANE0);
+    }
 }
 
 /* ---- projected shadows (Alice) ------------------------------------------- */
+
+/* Not in the original: the projected shadow is drawn triangle by triangle
+ * with alpha blending, so wherever the flattened triangles of one model
+ * overlap (arm over body, front over back) the ground was darkened again.
+ * Each entity's shadow now writes its own value into the stencil buffer
+ * and only draws where that value isn't there yet, so every pixel is
+ * darkened once per entity. The stencil is cleared at the start of each
+ * view (RB_BeginDrawingView), which also resets the counter. */
+static int      projShadowStencilRef;
+static int      projShadowMaskActive;   /* set while a masked shadow draws */
+static uint32_t projShadowStencilEntity;
+
+void RB_ProjectionShadowMaskReset(void)
+{
+    projShadowStencilRef = 0;
+    projShadowStencilEntity = 0;
+}
+
+/* Also not in the original: the shadow's height fade. FAKK2 and Alice's
+ * cgame wrote it into the model's own shaderRGBA[3] (when that was 255),
+ * which the projectionShadow shader reads through alphaGen entity, but the
+ * model reads it too: characters whose shaders use alphaGen entity (the
+ * Cheshire cat) stayed at about 70% alpha under r_shadows 3. cgame now
+ * leaves the alpha alone when r_shadowFade is set (tr_init.c); the fade is
+ * applied here, for the shadow draw only, from shadowPlane (trace end + 1)
+ * with the game's own trace from cg_shadowFadeParms: start above the
+ * origin, length, alpha scale (Alice 5, 130, 0.7; FAKK2 0, 96, 0.8). */
+static byte projShadowSavedAlpha;
+static int  projShadowAlphaSet;
+
+static void RB_ProjectionShadowAlphaBegin(void)
+{
+    trRefEntity_t *ent = backEnd.currentEntity;
+    double fraction, alpha;
+    static float start = 5.0f, length = 130.0f, scale = 0.7f;   /* Alice's CG_EntityShadow */
+    static int fadeParamsModCount = -1;
+
+    projShadowAlphaSet = 0;
+    if (!ent || ent->e.shaderRGBA[3] != 255 || ent->e.shadowPlane == 0.0f)
+        return;
+    /* the game's own trace and scale (cg_shadowFadeParms, set by its cgame) */
+    if (r_shadowFadeParms && r_shadowFadeParms->string &&
+        r_shadowFadeParms->modificationCount != fadeParamsModCount)
+    {
+        fadeParamsModCount = r_shadowFadeParms->modificationCount;
+        sscanf(r_shadowFadeParms->string, "%f %f %f", &start, &length, &scale);
+    }
+
+    if (length <= 0.0f)
+        length = 130.0f;
+    fraction = ((double)ent->e.origin[2] + start - ((double)ent->e.shadowPlane - 1.0)) / length;
+    if (fraction < 0.0)
+        fraction = 0.0;
+    else if (fraction > 1.0)
+        fraction = 1.0;
+    alpha = (1.0 - fraction) * scale;
+    projShadowSavedAlpha = ent->e.shaderRGBA[3];
+    ent->e.shaderRGBA[3] = (byte)(alpha * 255.0);
+    projShadowAlphaSet = 1;
+}
+
+static void RB_ProjectionShadowAlphaEnd(void)
+{
+    trRefEntity_t *ent = backEnd.currentEntity;
+
+    if (projShadowAlphaSet && ent)
+        ent->e.shaderRGBA[3] = projShadowSavedAlpha;
+    projShadowAlphaSet = 0;
+}
+
+int RB_ProjectionShadowMaskBegin(void)
+{
+    RB_ProjectionShadowAlphaBegin();
+    projShadowMaskActive = 0;
+    if (r_shadows->integer != 3 || glConfig.stencilBits < 8 || r_measureOverdraw->integer)
+        return 0;
+    projShadowMaskActive = 1;
+
+    if (projShadowStencilRef == 0 || (uint32_t)(uintptr_t)backEnd.currentEntity != projShadowStencilEntity) {
+        projShadowStencilEntity = (uint32_t)(uintptr_t)backEnd.currentEntity;
+        if (++projShadowStencilRef > 255) {
+            qglStencilMask(255);
+            qglClear(0x0400 /* GL_STENCIL_BUFFER_BIT */);
+            projShadowStencilRef = 1;
+        }
+    }
+    qglEnable(GL_STENCIL_TEST);
+    qglStencilMask(255);
+    qglStencilFunc(GL_NOTEQUAL, projShadowStencilRef, 255);
+    qglStencilOp(GL_KEEP, GL_KEEP, 0x1e01 /* GL_REPLACE */);
+    return 1;
+}
+
+void RB_ProjectionShadowMaskEnd(int masked)
+{
+    RB_ProjectionShadowAlphaEnd();
+    projShadowMaskActive = 0;
+    if (!masked)
+        return;
+    qglStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+    qglStencilFunc(GL_ALWAYS, 0, 255);
+    qglDisable(GL_STENCIL_TEST);
+}
 
 /* One impact polygon below the entity, from CM_MarkFragments (0xc8 bytes). */
 typedef struct {
@@ -462,8 +572,13 @@ static void RB_CalcShadowImpactPolys(const float *dir, const float *point, float
         CrossProduct(axis[0], axis[2], axis[1]);
     } else {
         VectorNormalize2(dir, axis[0]);
-        tmp[0] = -dir[0];
-        tmp[1] = -dir[1];
+        /* fix: the original takes the angles of (-x, -y, z), which mirrors
+         * the tilt: on a slope the square leans the other way, twice the
+         * slope angle off the surface, and CM_MarkFragments' depth slab
+         * (built from a corner) misses the ground, so the shadow vanished.
+         * Flat ground (0, 0, 1) is unchanged. */
+        tmp[0] = dir[0];
+        tmp[1] = dir[1];
         tmp[2] = dir[2];
         vectoangles(tmp, angles);
         AnglesToAxis(angles, axis);
@@ -626,7 +741,11 @@ void __cdecl RB_ProjectionShadowDeform(void)
     for (i = 0; i < tess.numIndices; i += 3) {
         const float *n = tess.normals[tess.indices[i + 1]];
         double facingLight = (double)n[1] * lightDir[1] + (double)n[0] * lightDir[0] + (double)n[2] * lightDir[2];
-        if (facingLight < -0.2)
+        /* Not in the original: with the stencil mask every pixel is darkened
+         * once, so all triangles are projected. The test only saved work
+         * and overlap, and it trusts the model's vertex normals: models with
+         * bad normals (FAKK2's Julie) lost random triangles. */
+        if (!projShadowMaskActive && facingLight < -0.2)
             continue;
         shadowTris[shadowTriNum].indexes[0] = tess.indices[i];
         shadowTris[shadowTriNum].indexes[1] = tess.indices[i + 1];
@@ -661,6 +780,25 @@ void __cdecl RB_ProjectionShadowDeform(void)
 
     for (p = 0; p < planeNum; p++) {
         const shadowPlane_t *plane = &psPlanes[p];
+        float centroid[3] = { 0.0f, 0.0f, 0.0f }, pmin[2], pmax[2];
+
+        /* fix (see the clip below): the polygon's centroid and xy bounds */
+        pmin[0] = pmax[0] = plane->points[0][0];
+        pmin[1] = pmax[1] = plane->points[0][1];
+        for (i = 0; i < plane->numPoints; i++) {
+            centroid[0] += plane->points[i][0];
+            centroid[1] += plane->points[i][1];
+            centroid[2] += plane->points[i][2];
+            if (plane->points[i][0] < pmin[0]) pmin[0] = plane->points[i][0];
+            if (plane->points[i][0] > pmax[0]) pmax[0] = plane->points[i][0];
+            if (plane->points[i][1] < pmin[1]) pmin[1] = plane->points[i][1];
+            if (plane->points[i][1] > pmax[1]) pmax[1] = plane->points[i][1];
+        }
+        if (plane->numPoints > 0) {
+            centroid[0] /= plane->numPoints;
+            centroid[1] /= plane->numPoints;
+            centroid[2] /= plane->numPoints;
+        }
 
         for (i = 0; i < shadowVertNum; i++)
             shadowVerts[i].inside = PointInPoly(plane->numPoints, (const float (*)[3])plane->points, shadowVerts[i].xyz, 2);
@@ -674,8 +812,20 @@ void __cdecl RB_ProjectionShadowDeform(void)
                 continue;
             tri->insideCount = shadowVerts[tri->indexes[0]].inside + shadowVerts[tri->indexes[1]].inside +
                                shadowVerts[tri->indexes[2]].inside;
-            if (tri->insideCount == 0)
-                continue;
+            if (tri->insideCount == 0) {
+                /* fix: the original skipped these, but a triangle can cover
+                 * part of a small polygon with all three corners outside it;
+                 * clip it when its xy bounds overlap the polygon's */
+                const float *a = shadowVerts[tri->indexes[0]].xyz;
+                const float *b = shadowVerts[tri->indexes[1]].xyz;
+                const float *c = shadowVerts[tri->indexes[2]].xyz;
+                float tmin0 = a[0] < b[0] ? (a[0] < c[0] ? a[0] : c[0]) : (b[0] < c[0] ? b[0] : c[0]);
+                float tmax0 = a[0] > b[0] ? (a[0] > c[0] ? a[0] : c[0]) : (b[0] > c[0] ? b[0] : c[0]);
+                float tmin1 = a[1] < b[1] ? (a[1] < c[1] ? a[1] : c[1]) : (b[1] < c[1] ? b[1] : c[1]);
+                float tmax1 = a[1] > b[1] ? (a[1] > c[1] ? a[1] : c[1]) : (b[1] > c[1] ? b[1] : c[1]);
+                if (tmax0 < pmin[0] || tmin0 > pmax[0] || tmax1 < pmin[1] || tmin1 > pmax[1])
+                    continue;
+            }
 
             if (tri->insideCount == 3) {
                 /* the whole triangle lands on this plane */
@@ -712,6 +862,18 @@ void __cdecl RB_ProjectionShadowDeform(void)
                     CrossProduct(edge, plane->normal, clipNormal);
                     clipDist = (float)((double)a[0] * clipNormal[0] + (double)a[1] * clipNormal[1] +
                                        (double)a[2] * clipNormal[2]);
+                    /* fix: the original trusted the fragment's winding to
+                     * make these normals point inward; if it runs the other
+                     * way every triangle across a polygon edge is clipped
+                     * away, leaving holes along the seams. Point them at the
+                     * centroid (fragments are convex). */
+                    if ((double)centroid[0] * clipNormal[0] + (double)centroid[1] * clipNormal[1] +
+                        (double)centroid[2] * clipNormal[2] < clipDist) {
+                        clipNormal[0] = -clipNormal[0];
+                        clipNormal[1] = -clipNormal[1];
+                        clipNormal[2] = -clipNormal[2];
+                        clipDist = -clipDist;
+                    }
                     ChopWindingInPlace(&w, clipNormal, clipDist, 0.05f);
                 }
                 if (!w)

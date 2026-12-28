@@ -142,6 +142,7 @@ cvar_t *r_skelsubdivision = NULL;
 cvar_t *r_fps = NULL;
 cvar_t *r_toggle = NULL;
 cvar_t *r_texturebits = NULL;
+cvar_t *r_shadowFadeParms = NULL;
 cvar_t *r_lensflares = NULL;
 cvar_t *r_nobind = NULL;
 cvar_t *r_roundImagesDown = NULL;
@@ -748,6 +749,16 @@ __declspec(noinline) void __cdecl R_Register(void)
     r_lockpvs = ri.Cvar_Get("r_lockpvs", "0", CVAR_CHEAT);
     r_noportals = ri.Cvar_Get("r_noportals", "0", CVAR_CHEAT);
     r_shadows = ri.Cvar_Get("cg_shadows", "1", 0);
+    /* Not in the original. r_shadowFade (read-only, always 1) tells cgame
+     * that this renderer fades projected shadows (cg_shadows 3) itself, so
+     * cgame must leave the model's shaderRGBA[3] alone; original renderers
+     * don't register it and cgame keeps writing the fade there. The cvar's
+     * value is the capability, not a setting. cg_shadowFadeParms is set by
+     * each game's cgame: "<start above origin> <trace length> <alpha scale>",
+     * the values its own CG_EntityShadow traces with (Alice "5 130 0.7",
+     * FAKK2 "0 96 0.8"). See RB_ProjectionShadowAlphaBegin. */
+    ri.Cvar_Get("r_shadowFade", "1", CVAR_ROM);
+    r_shadowFadeParms = ri.Cvar_Get("cg_shadowFadeParms", "5 130 0.7", 0);
     r_stipplelines = ri.Cvar_Get("r_stipplelines", "1", CVAR_ARCHIVE);
     r_light_lines = ri.Cvar_Get("r_light_lines", "0", CVAR_ARCHIVE);
     r_light_sun_line = ri.Cvar_Get("r_light_sun_line", "0", CVAR_ARCHIVE);

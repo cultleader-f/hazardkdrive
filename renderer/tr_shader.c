@@ -2030,7 +2030,9 @@ static void CreateInternalShaders(void)
     FinishShader();
 
     Q_strncpyz(shader.p.name, "<stencil shadow>", sizeof(shader.p.name));
-    shader.p.sort = 15.0f;
+    /* Sort right after SS_OPAQUE (4.0) so stencil shadow volumes and
+     * RB_ShadowFinish run before translucent surfaces (water, glass, etc.). */
+    shader.p.sort = 4.5f;
     shader.p.lightmapIndex = -1;
     currentShader = (int32_t)FindShaderText(shader.p.name);
     tr.shadowShader = (shader_t *)FinishShader();

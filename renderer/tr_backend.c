@@ -392,8 +392,10 @@ void __cdecl RB_BeginDrawingView(void)
     if (!backEnd.refdef.refdefTail1bc) {
         clearBits = GL_DEPTH_BUFFER_BIT;
     }
-    if (r_measureOverdraw->integer || r_shadows->integer == 2) {
+    /* not in the original: r_shadows 3 masks each projected shadow in the stencil */
+    if (r_measureOverdraw->integer || r_shadows->integer == 2 || r_shadows->integer == 3) {
         clearBits |= GL_STENCIL_BUFFER_BIT;
+        RB_ProjectionShadowMaskReset();
     }
     if (!(backEnd.refdef.rdflags & RDF_NOWORLDMODEL)) {
         if (full_view()->farplane_distance != 0 && !tr.skyRendered && !tr.portalRendered) {
@@ -452,7 +454,7 @@ void __cdecl RB_RenderDrawSurfList(drawSurf_t *drawSurfs, int numDrawSurfs)
 {
     shader_t *shader = NULL, *oldShader = NULL;
     int fogNum = 0, oldFogNum = -1, entityNum = 0, oldEntityNum = -1, dlighted = 0, oldDlighted = 0;
-    int depthRange = 0, oldDepthRange = 0, i;
+    int depthRange = 0, oldDepthRange = 0, shadowFinished = 0, i;
     unsigned int oldSort = 0xffffffffu;
     float originalTime = backEnd.refdef.floatTime;
     drawSurf_t *drawSurf;
@@ -484,6 +486,10 @@ void __cdecl RB_RenderDrawSurfList(drawSurf_t *drawSurfs, int numDrawSurfs)
             || (entityNum != oldEntityNum && !shader->entityMergable)) {
             if (oldShader) {
                 RB_EndSurface();
+            }
+            if (oldShader == tr.shadowShader && shader != tr.shadowShader && !shadowFinished) {
+                RB_ShadowFinish();
+                shadowFinished = 1;
             }
             RB_BeginSurface(shader, fogNum);
             oldShader = shader;
@@ -545,7 +551,9 @@ void __cdecl RB_RenderDrawSurfList(drawSurf_t *drawSurfs, int numDrawSurfs)
         qglDepthRange(0, 1);
     }
 
-    RB_ShadowFinish();
+    if (!shadowFinished) {
+        RB_ShadowFinish();
+    }
     RB_RenderFlares();
     if (!r_lensflares || r_lensflares->integer) {
         R_DrawLensFlares();
