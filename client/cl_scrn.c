@@ -559,8 +559,12 @@ void SCR_DrawScreenField( stereoFrame_t stereoFrame )
 			SCR_DrawCinematic();
 			break;
 		case CA_DISCONNECTED:
-			// force menu up
-			S_StopAllSounds();
+			// force menu up; one that is up but doesn't cover the screen keeps
+			// its sounds and music
+			if( !( cls.keyCatchers & KEYCATCH_UI ))
+			{
+				S_StopAllSounds();
+			}
 			CL_UI_SetActiveMenu( UIMENU_MAIN );
 			break;
 		case CA_CONNECTING:

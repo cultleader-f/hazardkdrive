@@ -66,6 +66,7 @@ cvar_t *cl_motdString;
 cvar_t *cl_allowDownload;
 cvar_t *cl_conXOffset;
 cvar_t *cl_inGameVideo;
+cvar_t *cl_menuMusic;
 
 cvar_t *cl_serverStatusResendTime;
 cvar_t *cl_trn;
@@ -1356,6 +1357,9 @@ void CL_Vid_Restart_f( void )
 		// send pure checksums
 		CL_SendPureChecksums();
 	}
+
+	// the restart stopped the main menu's music
+	CL_StartMenuMusic();
 }
 
 /*
@@ -2237,6 +2241,20 @@ void CL_Frame( int msec )
 		CL_UI_SetActiveMenu( UIMENU_MAIN );
 	}
 
+	// ui_menumusic changed in the menu
+	if( cl_menuMusic->modified && cls.state == CA_DISCONNECTED )
+	{
+		cl_menuMusic->modified = qfalse;
+		if( cl_menuMusic->integer )
+		{
+			CL_StartMenuMusic();
+		}
+		else
+		{
+			S_Music_Stop();
+		}
+	}
+
 	// if recording an avi, lock to a fixed fps
 	if( cl_avidemo->integer && msec )
 	{
@@ -2677,6 +2695,8 @@ void CL_Init( void )
 
 	cl_showMouseRate = Cvar_Get( "cl_showmouserate", "0", 0 );
 
+	// 0 keeps the main menu silent (CL_StartMenuMusic)
+	cl_menuMusic = Cvar_Get( "ui_menumusic", "1", CVAR_ARCHIVE );
 	cl_allowDownload = Cvar_Get( "cl_allowDownload", "0", CVAR_ARCHIVE );
 
 	cl_conXOffset = Cvar_Get( "cl_conXOffset", "0", 0 );

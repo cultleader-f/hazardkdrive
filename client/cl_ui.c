@@ -795,6 +795,21 @@ qboolean CL_UI_IsFullscreen( void )
 
 static int s_framesSinceMenuClosed = 0;
 
+/*
+   The main menu's music, while no game is running: both games play their
+   "intro" soundtrack from startup and again after a vid_restart. Asking for
+   the soundtrack that is already playing changes nothing. (ref: d84e2f16)
+*/
+void CL_StartMenuMusic( void )
+{
+	if( cls.state != CA_DISCONNECTED || !cl_menuMusic->integer )
+	{
+		return;
+	}
+	S_Music_NewSoundtrack( Com_TargetGame() == GAME_ALICE ? "sound/music/intro.mus" : "music/intro.mus" );
+	S_Music_UpdateMood( 1, 1 ); // normal
+}
+
 void CL_UI_SetActiveMenu( uiMenuCommand_t menu )
 {
 	if( uie )
@@ -813,6 +828,10 @@ void CL_UI_SetActiveMenu( uiMenuCommand_t menu )
 				s_framesSinceMenuClosed = 0;
 			}
 			uie->SetActiveMenu( menu );
+			if( menu == UIMENU_MAIN )
+			{
+				CL_StartMenuMusic();
+			}
 		}
 	}
 }

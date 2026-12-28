@@ -45,6 +45,7 @@ validation:
 - ui_hudScale will shrink the UI if set to a value less than 1.0
 - ui_mouseSpeed can increase or decrease the menu movement speed of the mouse
 - ui_hoversounds if 0, silences julie's voice when moving over menu items
+- ui_menumusic if 0, turns off the music in the main menu
 
 ## Sound:
 With `OpenAL32.dll` sound plays through OpenAL Soft with HRTF and room reverb.

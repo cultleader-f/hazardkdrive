@@ -388,6 +388,7 @@ extern cvar_t *cl_activeAction;
 extern cvar_t *cl_allowDownload;
 extern cvar_t *cl_conXOffset;
 extern cvar_t *cl_inGameVideo;
+extern cvar_t *cl_menuMusic;
 
 // =================================================
 
@@ -566,6 +567,7 @@ qboolean CL_UI_Loaded( void );
 qboolean CL_UI_IsNative( void );
 qboolean CL_UI_IsFullscreen( void );
 void CL_UI_SetActiveMenu( uiMenuCommand_t menu );
+void CL_StartMenuMusic( void );
 void CL_UI_Refresh( int realtime );
 void CL_UI_DrawConnectScreen( qboolean overlay );
 void CL_UI_DrawHUD( int realtime );
