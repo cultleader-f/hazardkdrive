@@ -1,7 +1,7 @@
 ![Logo](./resources/logo.png)
 
 # The Hazard K-Drive
-> **"The evil green orb might have given you the heebie-jeebies - but this in nothing more than a ketogenic funzone."**
+> **"The evil green orb might have given you the heebie-jeebies - but this is nothing more than a ketogenic funzone."**
 
 An open-source patchwork of the id Tech 3 engine powering classic dark-fantasy and third-person action adventures.
 Built on the foundations laid out by the [realice](https://github.com/FWGS/realice) project.
@@ -88,6 +88,16 @@ Settings:
 - in_padDeadzone sets the sticks' dead zone (default 0.2)
 - in_padMoveSnap snaps movement to straight forward, back, left or right within this many degrees (default 20, 0 is off)
 - j_yaw and j_pitch scale the camera speed; a negative value inverts the axis (j_pitch -1 inverts up and down)
+
+## The "Family-Friendly" SFW Initiative (Sponsored by the Normalization Commission)
+Welcome to the new, legally compliant, 100% wholesome [Julie](./resources/fakk/julie_sfw_skins.md)!
+
+After rigorous testing by the Normalization Commission, Julie has been generously retrofitted with the minimum required square inches of non-mesh fabric necessary to prevent immediate planetary censure. Get your SFW skin collection from [here](./resources/fakk/pak8.pk3).
+- **Compliance Status**: Approved (with vigorous eye-rolling from the Oversight Committee).
+- **Objectification Rating**: Officially regulated to bureaucratic standards.
+- **Modesty Level**: We tried. God knows we tried.
+
+Any complaints regarding remaining aerodynamic properties should be submitted in triplicate to the nearest airlock.
 
 ## Third-Party Libraries & Disclaimer
 
