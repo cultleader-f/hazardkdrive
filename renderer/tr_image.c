@@ -93,6 +93,17 @@ static long generateHashValue(const char *fname)
     return hash;
 }
 
+static float GL_GetAnisotropy(void)
+{
+    float val;
+
+    if (gl_maxAnisotropy <= 1.0f) return 0.0f;
+    val = r_ext_max_anisotropy ? r_ext_max_anisotropy->value : 1.0f;
+    if (val < 1.0f) val = 1.0f;
+    if (val > gl_maxAnisotropy) val = gl_maxAnisotropy;
+    return val;
+}
+
 void __cdecl GL_TextureMode(const char *string)
 {
     int i;
@@ -118,12 +129,18 @@ void __cdecl GL_TextureMode(const char *string)
     gl_filter_max = modes[i].maximize;
 
     /* change all the existing mipmap texture objects */
-    for (i = 0; i < tr.numImages; i++) {
-        glt = &IMAGES[i];
-        if (glt->mipmap && glt->texnum) {
-            GL_Bind(glt);
-            qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (float)gl_filter_min);
-            qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (float)gl_filter_max);
+    {
+        float aniso = GL_GetAnisotropy();
+        for (i = 0; i < tr.numImages; i++) {
+            glt = &IMAGES[i];
+            if (glt->mipmap && glt->texnum) {
+                GL_Bind(glt);
+                qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (float)gl_filter_min);
+                qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (float)gl_filter_max);
+                if (aniso >= 1.0f) {
+                    qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, aniso);
+                }
+            }
         }
     }
 }
@@ -504,6 +521,12 @@ static void Upload32(unsigned *data, int width, int height, int mipmap, int picm
 
     qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (float)gl_filter_min);
     qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (float)gl_filter_max);
+    {
+        float aniso = GL_GetAnisotropy();
+        if (aniso >= 1.0f) {
+            qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, aniso);
+        }
+    }
     goto done;
 
 done_linear:

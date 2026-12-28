@@ -14,11 +14,13 @@ version 2 or later (see COPYING.txt).
 
 /* what the driver supports; GLimp_Init fills in the extensions string */
 int qglTextureEnvCombineExists = 0;
+float gl_maxAnisotropy = 1.0f;
 
 #pragma warning(push)
 #pragma warning(disable:4191)
 void GLW_InitExtensions(void)
 {
+    gl_maxAnisotropy = 1.0f;
     if (!r_allowExtensions->integer) { ri.Printf(0, "*** IGNORING OPENGL EXTENSIONS ***\n"); return; }
     ri.Printf(0, "Initializing OpenGL extensions\n");
     glConfig.textureCompression = 0;
@@ -74,5 +76,12 @@ void GLW_InitExtensions(void)
             else { qwglGetDeviceGammaRamp3DFX = NULL; qwglSetDeviceGammaRamp3DFX = NULL; }
         } else ri.Printf(0, "...ignoring WGL_3DFX_gamma_control\n");
     } else ri.Printf(0, "...WGL_3DFX_gamma_control not found\n");
+    if (strstr(glConfig.extensions_string, "GL_EXT_texture_filter_anisotropic") ||
+        strstr(glConfig.extensions_string, "GL_ARB_texture_filter_anisotropic")) {
+        float hwMax = 1.0f;
+        qglGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &hwMax);
+        if (hwMax >= 1.0f) gl_maxAnisotropy = hwMax;
+        ri.Printf(0, "...using GL_EXT_texture_filter_anisotropic (max %g)\n", gl_maxAnisotropy);
+    } else ri.Printf(0, "...GL_EXT_texture_filter_anisotropic not found\n");
 }
 #pragma warning(pop)

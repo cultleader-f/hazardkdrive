@@ -249,11 +249,12 @@ void __cdecl RE_BeginFrame(int stereoFrame)
         r_measureOverdraw->modified = 0;
     }
 
-    /* texturemode stuff */
-    if (r_textureMode->modified) {
+    /* texturemode / anisotropy stuff */
+    if (r_textureMode->modified || (r_ext_max_anisotropy && r_ext_max_anisotropy->modified)) {
         R_SyncRenderThread();
         GL_TextureMode(r_textureMode->string);
         r_textureMode->modified = 0;
+        if (r_ext_max_anisotropy) r_ext_max_anisotropy->modified = 0;
         GLimp_Suspend();
     }
 

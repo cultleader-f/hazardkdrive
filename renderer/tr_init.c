@@ -146,6 +146,7 @@ cvar_t *r_nobind = NULL;
 cvar_t *r_roundImagesDown = NULL;
 cvar_t *r_picmip = NULL;
 cvar_t *r_textureMode = NULL;
+cvar_t *r_ext_max_anisotropy = NULL;
 cvar_t *r_simpleMipMaps = NULL;
 cvar_t *r_skyportal_nocull = NULL;
 
@@ -698,6 +699,7 @@ __declspec(noinline) void __cdecl R_Register(void)
     r_dlightBacks = ri.Cvar_Get("r_dlightBacks", "1", CVAR_ARCHIVE);
     r_finish = ri.Cvar_Get("r_finish", "0", CVAR_ARCHIVE);
     r_textureMode = ri.Cvar_Get("r_textureMode", "GL_LINEAR_MIPMAP_NEAREST", CVAR_ARCHIVE);
+    r_ext_max_anisotropy = ri.Cvar_Get("r_ext_max_anisotropy", "4", CVAR_ARCHIVE);
     r_swapInterval = ri.Cvar_Get("r_swapInterval", "0", CVAR_ARCHIVE);
     r_gamma = ri.Cvar_Get("r_gamma", "1.016006", CVAR_ARCHIVE);
     r_facePlaneCull = ri.Cvar_Get("r_facePlaneCull", "1", CVAR_ARCHIVE);

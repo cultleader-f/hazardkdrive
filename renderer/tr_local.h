@@ -908,6 +908,7 @@ extern volatile int renderThreadActive;
 extern backEndData_t *backEndData[2];
 extern int r_sequencenumber;
 extern int qglTextureEnvCombineExists;
+extern float gl_maxAnisotropy;
 
 extern cvar_t *r_glDriver;
 extern cvar_t *r_allowExtensions;
@@ -1029,6 +1030,7 @@ extern cvar_t *r_nobind;
 extern cvar_t *r_roundImagesDown;
 extern cvar_t *r_picmip;
 extern cvar_t *r_textureMode;
+extern cvar_t *r_ext_max_anisotropy;
 extern cvar_t *r_simpleMipMaps;
 extern cvar_t *r_skyportal_nocull;
 extern cvar_t *r_allowSoftwareGL;

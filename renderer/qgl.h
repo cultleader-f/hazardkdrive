@@ -148,6 +148,13 @@ typedef void ( APIENTRY *PFNGLCLIENTACTIVETEXTUREARBPROC )( GLenum target );
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
+#ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT
+#define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
+#endif
+#ifndef GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
+#define GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT 0x84FF
+#endif
+
 // Texture env combine constants (EXT / ARB / NV)
 #define GL_COMBINE_EXT         0x8570
 #define GL_COMBINE_RGB_EXT     0x8571
