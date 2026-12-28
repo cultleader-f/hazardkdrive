@@ -147,6 +147,7 @@ cvar_t *r_roundImagesDown = NULL;
 cvar_t *r_picmip = NULL;
 cvar_t *r_textureMode = NULL;
 cvar_t *r_simpleMipMaps = NULL;
+cvar_t *r_skyportal_nocull = NULL;
 
 typedef struct vidmode_s {
     const char *description;
@@ -745,6 +746,7 @@ __declspec(noinline) void __cdecl R_Register(void)
     r_light_nolight = ri.Cvar_Get("r_light_nolight", "0", CVAR_ARCHIVE);
     r_skyportal = ri.Cvar_Get("r_skyportal", "0", 0);
     r_skyportal_origin = ri.Cvar_Get("r_skyportal_origin", "0 0 0", 0);
+    r_skyportal_nocull = ri.Cvar_Get("r_skyportal_nocull", "0", CVAR_ARCHIVE);
     r_farplane = ri.Cvar_Get("r_farplane", "0", 0);
     r_farplane_color = ri.Cvar_Get("r_farplane_color", ".5 .5 .5", 0);
     r_farplane_nocull = ri.Cvar_Get("r_farplane_nocull", "0", 0);
@@ -752,9 +754,6 @@ __declspec(noinline) void __cdecl R_Register(void)
     r_farplane_pulse = ri.Cvar_Get("r_farplane_pulse", "0", 0);
     r_farplane_pulseFrequency = ri.Cvar_Get("r_farplane_pulseFrequency", "0", 0);
     r_shaderlod = ri.Cvar_Get("r_shaderlod", "0.5", CVAR_ARCHIVE);
-    /* Alice registers r_skyportal and r_skyportal_origin a second time */
-    r_skyportal = ri.Cvar_Get("r_skyportal", "0", 0);
-    r_skyportal_origin = ri.Cvar_Get("r_skyportal_origin", "0 0 0", 0);
     r_sunflare = ri.Cvar_Get("r_sunflare", "0", 0);
     r_place_sunflare = ri.Cvar_Get("r_place_sunflare", "0", 0);
     r_sunflare_inportalsky = ri.Cvar_Get("r_sunflare_inportalsky", "0", 0);
@@ -813,6 +812,7 @@ __declspec(noinline) void __cdecl RE_Shutdown(int destroyWindow)
     tr.registered = 0;
 
     R_ShutdownShaders();
+    R_FreeTikiSurfArenas();
     if (backEndData[0]) {
         ri.Free(backEndData[0]);
         backEndData[0] = NULL;

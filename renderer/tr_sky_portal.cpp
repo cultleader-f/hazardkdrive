@@ -101,21 +101,24 @@ void __cdecl R_Sky_Render(void)
     viewParms_t savedView, portalView;
     float axes[9];
     int i, count=tr.numSkySurfaces;
+    const int forceSky = (r_skyportal_nocull && r_skyportal_nocull->integer) ? 1 : 0;
     s_sky_lastCount = count;
-    if (!count) { s_sky_lastState = "no_surfs"; return; }
+    if (!count && !forceSky) { s_sky_lastState = "no_surfs"; return; }
     if (!tr.refdef.sky_portal && !r_skyportal->integer) { s_sky_lastState = "disabled"; return; }
     if (tr.skyRendered) { s_sky_lastState = "already_rendered"; return; }
     if (tr.renderingSkyPortal) {
         ri.Printf(3,"WARNING: Recursive skies found!  Make that not happen!\n");
         return;
     }
-    for (i=0; i<count; ++i) {
-        const msurface_t *surface=((const msurface_t *)(tr.skySurfaces[i]));
-        int offscreen=SurfIsOffscreen(((void *)(surface->data)),((void *)(surface->shader)),ENTITYNUM_WORLD);
-        count=tr.numSkySurfaces;
-        if (!offscreen) break;
+    if (!forceSky) {
+        for (i=0; i<count; ++i) {
+            const msurface_t *surface=((const msurface_t *)(tr.skySurfaces[i]));
+            int offscreen=SurfIsOffscreen((const srfSurfaceFace_t *)surface->data,surface->shader,ENTITYNUM_WORLD);
+            count=tr.numSkySurfaces;
+            if (!offscreen) break;
+        }
+        if (i==count) { s_sky_lastState = "all_offscreen"; return; }
     }
-    if (i==count) { s_sky_lastState = "all_offscreen"; return; }
     tr.skyRendered=1;
     memcpy(&savedView,&tr.view,sizeof(savedView));
     memcpy(&portalView,&tr.view,sizeof(portalView));

@@ -1030,6 +1030,7 @@ extern cvar_t *r_roundImagesDown;
 extern cvar_t *r_picmip;
 extern cvar_t *r_textureMode;
 extern cvar_t *r_simpleMipMaps;
+extern cvar_t *r_skyportal_nocull;
 extern cvar_t *r_allowSoftwareGL;
 extern cvar_t *r_maskMinidriver;
 

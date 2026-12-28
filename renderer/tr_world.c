@@ -299,6 +299,8 @@ static const uint8_t *R_ClusterPVS(int cluster)
 
 static void R_MarkLeaves(void)
 {
+    static int s_lastRenderingSkyPortal = -1;
+    static int s_lastNovis = -1;
     const mnode_t *leaf;
     const world_t *world;
     const uint8_t *vis;
@@ -310,8 +312,11 @@ static void R_MarkLeaves(void)
 
     leaf = R_PointInLeaf(tr.view.known.pvsOrigin);
     cluster = leaf->cluster;
-    if (tr.viewCluster == cluster && !tr.refdef.areamaskModified && !r_showcluster->modified)
+    if (tr.viewCluster == cluster && !tr.refdef.areamaskModified && !r_showcluster->modified &&
+        s_lastRenderingSkyPortal == tr.renderingSkyPortal && s_lastNovis == r_novis->integer)
         return;
+    s_lastRenderingSkyPortal = tr.renderingSkyPortal;
+    s_lastNovis = r_novis->integer;
     if (r_showcluster->modified || r_showcluster->integer) {
         r_showcluster->modified = 0;
         if (r_showcluster->integer)
@@ -321,7 +326,9 @@ static void R_MarkLeaves(void)
     tr.visCount++;
     tr.viewCluster = cluster;
 
-    if (r_novis->integer || tr.viewCluster == -1) {
+    /* Even with r_novis 1, keep real PVS for the sky portal so the main world
+     * isn't drawn inside the skybox view. */
+    if ((r_novis->integer && !tr.renderingSkyPortal) || tr.viewCluster == -1) {
         world = ((const world_t *)(tr.world));
         for (i = 0; i < world->numnodes; i++) {
             nodes = ((mnode_t *)(world->nodes));

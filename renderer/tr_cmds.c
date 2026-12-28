@@ -217,6 +217,7 @@ void __cdecl RE_BeginFrame(int stereoFrame)
     glState.finishCalled = 0;
     tr.frameCount++;
     tr.frameSceneNum = 0;
+    R_ResetTikiSurfArena(tr.smpFrame);
 
     /* overdraw measurement */
     if (r_measureOverdraw->integer) {

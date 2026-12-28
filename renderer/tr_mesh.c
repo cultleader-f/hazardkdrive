@@ -9,6 +9,7 @@ version 2 or later (see COPYING.txt).
 /* tr_mesh.c: MD3 and TIKI/SKL mesh submission. */
 #include <stdint.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include "tr_local.h"
@@ -319,14 +320,74 @@ float __cdecl R_CalcLod(const float *origin, float radius, float lodScale, float
 
 enum { RF_FRAMELERP = 1 << 4, PRINT_DEVELOPER_LEVEL = 1 };
 
-/* module state, in the original's BSS order */
+/* module state */
 static int32_t modifier_V2[200];         /* R_AddSkelSurfaces_V2's static modifier */
-static uint32_t tess_surfaces[2048][3];   /* the type 11 TIKI draw-surface ring */
 static float tiki_localorigin[3];
 static float tiki_scale;
 static int32_t modifier[200];             /* R_AddSkelSurfaces's static modifier */
-static int32_t tess_surface_index;
 static const unsigned char *newFrame;
+
+/* Per-frame chunked arena for type 11 (SF_TIKI) 12-byte draw-surface records.
+ * Replaces the fixed 2048-entry tess_surfaces ring so frames with >2048 .tan
+ * surfaces never overwrite queued records; pointer-stable and SMP-safe. */
+#define TIKI_SURF_CHUNK_SIZE 2048
+typedef struct tikiSurfChunk_s {
+    uint32_t records[TIKI_SURF_CHUNK_SIZE][3];
+    struct tikiSurfChunk_s *next;
+} tikiSurfChunk_t;
+
+typedef struct tikiSurfArena_s {
+    tikiSurfChunk_t head;
+    tikiSurfChunk_t *cur;
+    int index;
+} tikiSurfArena_t;
+
+static tikiSurfArena_t s_tikiSurfArena[2];
+
+void __cdecl R_ResetTikiSurfArena(int smpFrame)
+{
+    tikiSurfArena_t *a = &s_tikiSurfArena[smpFrame & 1];
+    a->cur = &a->head;
+    a->index = 0;
+}
+
+void __cdecl R_FreeTikiSurfArenas(void)
+{
+    int f;
+    for (f = 0; f < 2; f++) {
+        tikiSurfChunk_t *c = s_tikiSurfArena[f].head.next;
+        while (c) {
+            tikiSurfChunk_t *next = c->next;
+            free(c);
+            c = next;
+        }
+        s_tikiSurfArena[f].head.next = NULL;
+        s_tikiSurfArena[f].cur = &s_tikiSurfArena[f].head;
+        s_tikiSurfArena[f].index = 0;
+    }
+}
+
+static uint32_t *R_AllocTikiSurfRecord(void)
+{
+    tikiSurfArena_t *a = &s_tikiSurfArena[tr.smpFrame & 1];
+    if (!a->cur) {
+        a->cur = &a->head;
+        a->index = 0;
+    }
+    if (a->index >= TIKI_SURF_CHUNK_SIZE) {
+        if (!a->cur->next) {
+            tikiSurfChunk_t *next = (tikiSurfChunk_t *)calloc(1, sizeof(tikiSurfChunk_t));
+            if (!next) {
+                a->index = 0;
+                return a->cur->records[a->index++];
+            }
+            a->cur->next = next;
+        }
+        a->cur = a->cur->next;
+        a->index = 0;
+    }
+    return a->cur->records[a->index++];
+}
 static const unsigned char *oldFrame;
 int TIKI_Skel_boneindex;
 
@@ -873,13 +934,12 @@ __declspec(noinline) void __cdecl R_AddTikiSurfaces(trRefEntity_t *ent)
         if (surfaceFlags & 4) {
             oldSurface += ((const tikiSurface_t *)(const void *)oldSurface)->ofsEnd;
         } else {
-            uint32_t *record = tess_surfaces[tess_surface_index];
+            uint32_t *record = R_AllocTikiSurfRecord();
             const void *shader = TikiSurfaceShader(ent, dsurf, i, (surfaceFlags & 3) + ent->e.skinNum);
             record[0] = TESS_SURFACE_TIKI;
             record[1] = ((uint32_t)(uintptr_t)(surface));
             record[2] = ((uint32_t)(uintptr_t)(oldSurface));
             AddTikiDrawSurfaces(ent, record, shader, dsurf, surfaceFlags, personalModel, fogNum);
-            tess_surface_index = (tess_surface_index + 1) & 0x7ff;
             oldSurface += ((const tikiSurface_t *)(const void *)oldSurface)->ofsEnd;
         }
         surface += ((const tikiSurface_t *)(const void *)surface)->ofsEnd;
