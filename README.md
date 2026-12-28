@@ -35,11 +35,18 @@ validation:
 - [ ] Alice: full playthrough
 
 ## How to run:
-- Copy `kdrive.exe`, `SDL3.dll` and `OpenAL32.dll` (all in build/Release/) into a FAKK2 or an Alice install and start it.
-- kdrive finds the game from the install's folders (`fakk` for FAKK2, `base` for Alice)
-  - to choose it yourself, start it with `+set com_game fakk` or `+set com_game alice`.
-- kdrive keeps its own config, `kdrive.cfg`, so the original's config is left alone.
-- For FAKK2, use the game DLLs built from the FAKK2 SDK. For Alice use the retail game DLLs.
+1. Make a new game folder and copy the game's asset folder there (`fakk` for FAKK2, `base` for Alice)
+2. **IMPORTANT**: For FAKK2 delete the game dlls: `cgamex86.dll`, `gamex86.dll` and/or `fgamex86.dll`
+   - in my version, they contained a widescreen-fix, which tried to modify the original fakk2.exe, and that fix will crash this engine
+3. For Alice keep those .dll files: I have yet to supply my own version
+4. Unzip the Release archive into that new folder. You should have now:
+   - `fakk` or `base` folder
+   - `kdrive.exe`
+   - `kdrive.pdb`
+   - `OpenAL32.dll`
+   - `SDL3.dll`
+5. Start `kdrive.exe` and play
+   - the engine autodetects the game from those asset folders (`fakk` for FAKK2, `base` for Alice); game can also be forced with `+set com_game fakk` or `+set com_game alice`.
 
 ## Notes:
 - ui_hudScale will shrink the UI if set to a value less than 1.0
