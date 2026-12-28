@@ -547,7 +547,9 @@ void __cdecl RB_RenderDrawSurfList(drawSurf_t *drawSurfs, int numDrawSurfs)
 
     RB_ShadowFinish();
     RB_RenderFlares();
-    R_DrawLensFlares();
+    if (!r_lensflares || r_lensflares->integer) {
+        R_DrawLensFlares();
+    }
 }
 
 /* All with the world entity. A shader starts a new surface when it changes

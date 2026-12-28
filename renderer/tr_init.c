@@ -142,6 +142,7 @@ cvar_t *r_skelsubdivision = NULL;
 cvar_t *r_fps = NULL;
 cvar_t *r_toggle = NULL;
 cvar_t *r_texturebits = NULL;
+cvar_t *r_lensflares = NULL;
 cvar_t *r_nobind = NULL;
 cvar_t *r_roundImagesDown = NULL;
 cvar_t *r_picmip = NULL;
@@ -767,6 +768,7 @@ __declspec(noinline) void __cdecl R_Register(void)
     r_sunflare = ri.Cvar_Get("r_sunflare", "0", 0);
     r_place_sunflare = ri.Cvar_Get("r_place_sunflare", "0", 0);
     r_sunflare_inportalsky = ri.Cvar_Get("r_sunflare_inportalsky", "0", 0);
+    r_lensflares = ri.Cvar_Get("r_lensflares", "1", CVAR_ARCHIVE);
     r_lightcoronasize = ri.Cvar_Get("r_lightcoronasize", ".1", CVAR_ARCHIVE);
     r_useglfog = ri.Cvar_Get("r_useglfog", "1", CVAR_ARCHIVE);
     r_debuglines_depthmask = ri.Cvar_Get("r_debuglines_depthmask", "0", CVAR_ARCHIVE);
