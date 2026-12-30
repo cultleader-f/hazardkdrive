@@ -838,8 +838,9 @@ void IN_Init( void ) {
 	if ( !in_sdlStarted ) {
 #ifdef _WIN32
 		// the window class takes the game's icon (resource 1, IDI_ICON1)
-		SDL_SetHint( SDL_HINT_WINDOWS_INTRESOURCE_ICON, "1" );
-		SDL_SetHint( SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1" );
+		const char *icon = Com_TargetGame() == GAME_FAKK ? "1" : "2";
+		SDL_SetHint( SDL_HINT_WINDOWS_INTRESOURCE_ICON, icon );
+		SDL_SetHint( SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, icon );
 #endif
 		SDL_SetMainReady();
 		if ( SDL_InitSubSystem( SDL_INIT_VIDEO ) ) {

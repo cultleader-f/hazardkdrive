@@ -597,7 +597,7 @@ static qboolean GLW_CreateWindow( const char *drivername, int width, int height,
 		wc.cbClsExtra    = 0;
 		wc.cbWndExtra    = 0;
 		wc.hInstance     = g_wv.hInstance;
-		wc.hIcon         = LoadIcon( g_wv.hInstance, MAKEINTRESOURCE(IDI_ICON1));
+		wc.hIcon         = LoadIcon( g_wv.hInstance, MAKEINTRESOURCE(Com_TargetGame() == GAME_FAKK ? IDI_ICON1 : IDI_ICON2));
 		wc.hCursor       = LoadCursor (NULL,IDC_ARROW);
 		wc.hbrBackground = (void *)COLOR_GRAYTEXT;
 		wc.lpszMenuName  = 0;
