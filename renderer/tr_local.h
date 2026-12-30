@@ -492,33 +492,6 @@ typedef struct flareItem_s {
 	float     alphaScale;
 } flareItem_t;
 
-typedef struct lensFlare_s {
-	void       *vtable;
-	float       dotMin;
-	float       fullScale;
-	int32_t     numFlares;
-	flareItem_t flares[20];
-	shader_t   *fullscreenShader;
-	int32_t     fullFade;
-	int32_t     blendActive;
-	float       tracePosition[3];
-	float       position[3];
-	float       color[3];
-	float       alpha;
-	float       screen[2];
-	float       dot;
-	int32_t     lastTime;
-	float       lastBrightness;
-	uint8_t     inPortalSky;
-	uint8_t     unknown_199[3];
-	int32_t     initialized;
-} lensFlare_t;
-
-typedef struct dlightLensFlare_s {
-	lensFlare_t base;
-	shader_t   *coronaShader;
-} dlightLensFlare_t;
-
 /* ---- Tessellation buffer (shaderCommands_t) ----------------------------- */
 
 typedef struct shaderCommands_s {
