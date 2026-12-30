@@ -924,8 +924,8 @@ void Sys_UnloadDll( void *dllHandle );
 // a game or cgame DLL by file name, under fs_basepath first; path gets the file loaded
 void *Sys_LoadGameLibrary( const char *name, char *path, int pathSize );
 
-// the game libraries' file names: FAKK2's game is GAME_LIBRARY on Windows,
-// Alice's FGAME_LIBRARY; the SDKs' Linux builds both make FGAME_LIBRARY
+// the game libraries' file names: FAKK2's game is GAME_LIBRARY, Alice's
+// FGAME_LIBRARY; each game tries its own name first, then the other
 #ifdef _WIN32
 #define CGAME_LIBRARY "cgamex86.dll"
 #define FGAME_LIBRARY "fgamex86.dll"

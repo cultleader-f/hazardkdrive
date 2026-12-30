@@ -25,7 +25,7 @@ jobs:
     - name: Upload
       uses: actions/upload-artifact@v4
       with:
-        name: hazardkdrive-linux-i386
+        name: hazardkdrive-fakk2-linux-i386
         path: artifacts/*
 
   windows:
@@ -56,25 +56,38 @@ jobs:
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     - name: Package
       run: |
-        # the games' folder layout: the game DLLs in fakk/ (FAKK2) and base/ (Alice),
-        # each program with its .pdb (debug symbols) for crash reports
-        $dist = "hazardkdrive-windows-x86"
-        New-Item -ItemType Directory -Force "$dist/fakk" | Out-Null
-        Copy-Item build/Release/kdrive.exe, build/Release/kdrive.pdb, build/Release/SDL3.dll, build/Release/OpenAL32.dll $dist
+        # one package per game, in the game's folder layout: the engine, and the
+        # game DLLs in fakk/ (FAKK2) or base/ (Alice), each program with its .pdb
+        # (debug symbols) for crash reports
+        $engine = "kdrive.exe", "kdrive.pdb", "SDL3.dll", "OpenAL32.dll" | ForEach-Object { "build/Release/$_" }
+        $fakk2 = "hazardkdrive-fakk2-windows-x86"
+        $alice = "hazardkdrive-alice-windows-x86"
+
+        New-Item -ItemType Directory -Force "$fakk2/fakk" | Out-Null
+        Copy-Item $engine $fakk2
         $src = "game_sdks/fakk2_sdk/source/source/Release"
-        Copy-Item $src/cgamex86.dll, $src/cgamex86.pdb, $src/fgamex86.dll, $src/fgamex86.pdb "$dist/fakk"
+        Copy-Item $src/cgamex86.dll, $src/cgamex86.pdb, $src/gamex86.dll, $src/gamex86.pdb "$fakk2/fakk"
+
+        # without the Alice SDK, Alice runs on the retail game's DLLs
+        New-Item -ItemType Directory -Force $alice | Out-Null
+        Copy-Item $engine $alice
         if (Test-Path game_sdks/alice_sdk/build_fgame.bat) {
-          New-Item -ItemType Directory -Force "$dist/base" | Out-Null
+          New-Item -ItemType Directory -Force "$alice/base" | Out-Null
           $src = "game_sdks/alice_sdk/build"
-          Copy-Item $src/cgamex86.dll, $src/cgamex86.pdb, $src/fgamex86.dll, $src/fgamex86.pdb "$dist/base"
+          Copy-Item $src/cgamex86.dll, $src/cgamex86.pdb, $src/fgamex86.dll, $src/fgamex86.pdb "$alice/base"
         }
-    - name: Upload
+    - name: Upload FAKK2
       uses: actions/upload-artifact@v4
       with:
-        name: hazardkdrive-windows-x86
-        path: hazardkdrive-windows-x86
+        name: hazardkdrive-fakk2-windows-x86
+        path: hazardkdrive-fakk2-windows-x86
+    - name: Upload Alice
+      uses: actions/upload-artifact@v4
+      with:
+        name: hazardkdrive-alice-windows-x86
+        path: hazardkdrive-alice-windows-x86
 
-  # a pushed tag v*: both builds as a GitHub release
+  # a pushed tag v*: the packages as a GitHub release
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
@@ -89,8 +102,11 @@ jobs:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
       run: |
-        (cd hazardkdrive-windows-x86 && zip -r ../hazardkdrive-windows-x86.zip .)
+        for game in fakk2 alice; do
+          (cd hazardkdrive-$game-windows-x86 && zip -r ../hazardkdrive-$game-windows-x86.zip .)
+        done
         gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
           --title "$GITHUB_REF_NAME" \
-          hazardkdrive-windows-x86.zip \
-          hazardkdrive-linux-i386/hazardkdrive-linux-i386.tar.gz
+          hazardkdrive-fakk2-windows-x86.zip \
+          hazardkdrive-alice-windows-x86.zip \
+          hazardkdrive-fakk2-linux-i386/hazardkdrive-fakk2-linux-i386.tar.gz

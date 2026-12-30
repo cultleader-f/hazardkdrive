@@ -19,11 +19,11 @@ software mixer).
 Installing
 ----------
 
-FAKK2: copy kdrive and libSDL3.so.0 into the game's folder (the one with
-fakk/ in it), and fakk/cgame.so and fakk/fgame.so into its fakk/ folder.
+This package is for FAKK2. Copy kdrive and libSDL3.so.0 into the game's folder
+(the one with fakk/ in it), and fakk/cgame.so and fakk/game.so into its fakk/
+folder.
 
-Alice: copy kdrive and libSDL3.so.0 into the game's folder (the one with
-base/ in it), and base/cgame.so and base/fgame.so into its base/ folder.
+Alice doesn't run on Linux yet: it needs its own game libraries.
 
 Running
 -------

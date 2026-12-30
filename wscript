@@ -7,9 +7,9 @@
 #   ./waf build
 #   ./waf install --destdir=<folder>
 #
-# install puts hazardkdrive in <folder>, FAKK2's cgame.so and fgame.so in
-# <folder>/fakk and Alice's in <folder>/base, the layout of the games'
-# folders. Without --sdl3, SDL3 comes from pkg-config.
+# install puts hazardkdrive in <folder>, FAKK2's cgame.so and game.so in
+# <folder>/fakk and Alice's cgame.so and fgame.so in <folder>/base, the
+# layout of the games' folders. Without --sdl3, SDL3 comes from pkg-config.
 
 from waflib import Logs
 import os

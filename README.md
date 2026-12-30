@@ -12,7 +12,7 @@ engine todo:
 - [x] support Alice BSP version 42 maps
 - [x] add tiki model support (`qcommon/tiki.c`: `.tik`, `.skb`, `.ska`, `.tan`, anims, tags, aliases)
 - [x] direct native DLL ABI (`GetGameAPI` / `GetCGameAPI`: `server/sv_game_api.c`, `client/cl_cgame_api.c`)
-- [x] integrate fakk2-sdk DLLs (`fgamex86.dll` + `cgamex86.dll` running live with cutscenes, doors/triggers, gamemap transitions, MP3/ADPCM audio)
+- [x] integrate fakk2-sdk DLLs (`(f)gamex86.dll` + `cgamex86.dll` running live with cutscenes, doors/triggers, gamemap transitions, MP3/ADPCM audio)
 - [x] drop the Q3A harness: Q3A game/cgame/UI, the VM, Q3A assets
 - [x] OpenAL Soft sound: 3D world sounds, HRTF for headphones, speaker layouts, FAKK2's room reverb (software mixer as fallback)
 - [x] controller support through SDL3: analog movement and camera, menus, rebindable buttons
@@ -36,16 +36,14 @@ validation:
 
 ## How to run:
 1. Make a new game folder and copy the game's asset folder there (`fakk` for FAKK2, `base` for Alice)
-2. **IMPORTANT**: For FAKK2 delete the game dlls: `cgamex86.dll`, `gamex86.dll` and/or `fgamex86.dll`
-   - in my version, they contained a widescreen-fix, which tried to modify the original fakk2.exe, and that fix will crash this engine
-3. For Alice keep those .dll files: I have yet to supply my own version
-4. Unzip the Release archive into that new folder. You should have now:
-   - `fakk` or `base` folder
+   - this is needed because I'm supplying my own FAKK2 SDK (cgamex86.dll and gamex86.dll) and they overwrite the originals, which even if compatible, yours may contain widescreen fixes - they break this engine, better keep a copy
+2. Unzip the game's Release archive (`hazardkdrive-fakk2-...` or `hazardkdrive-alice-...`) into that new folder. You should have now:
+   - `fakk` folder, with this engine's `gamex86.dll` and `cgamex86.dll` in it, or `base` folder
    - `kdrive.exe`
    - `kdrive.pdb`
    - `OpenAL32.dll`
    - `SDL3.dll`
-5. Start `kdrive.exe` and play
+3. Start `kdrive.exe` and play
    - the engine autodetects the game from those asset folders (`fakk` for FAKK2, `base` for Alice); game can also be forced with `+set com_game fakk` or `+set com_game alice`.
 
 ## Notes:
