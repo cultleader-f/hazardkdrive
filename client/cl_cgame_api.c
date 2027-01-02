@@ -1468,13 +1468,11 @@ void CL_FCGame_Shutdown( void )
 		}
 		s_fcge = NULL;
 	}
-#ifdef _WIN32
 	if ( s_fcgameDll )
 	{
 		Sys_UnloadDll( s_fcgameDll );
 		s_fcgameDll = NULL;
 	}
-#endif
 }
 
 qboolean CL_FCGame_ConsoleCommand( void )

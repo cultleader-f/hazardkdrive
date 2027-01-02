@@ -53,6 +53,17 @@ def configure(conf):
 	conf.env.append_unique('CFLAGS', flags)
 	conf.env.append_unique('CXXFLAGS', flags + ['-std=gnu++17'])
 
+	# the game libraries are unloaded between maps to get fresh static data.
+	# GCC's unique symbols (static locals of inline functions) make dlclose
+	# keep them loaded. Set here: the SDKs' top wscripts aren't used
+	if conf.env.CXX_NAME == 'gcc':
+		conf.env.append_unique('CXXFLAGS', ['-fno-gnu-unique'])
+
+	# the game libraries must call their own functions: kdrive exports its
+	# symbols (-rdynamic) and ELF would pick its COM_Parse, va, ... over theirs
+	for var in ('LINKFLAGS_cshlib', 'LINKFLAGS_cxxshlib'):
+		conf.env.append_unique(var, ['-Wl,-Bsymbolic'])
+
 	# cgame.so, not libcgame.so
 	for pat in ('cshlib_PATTERN', 'cxxshlib_PATTERN'):
 		if conf.env[pat].startswith('lib'):

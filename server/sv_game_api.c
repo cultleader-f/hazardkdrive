@@ -1738,13 +1738,13 @@ void SV_FGame_ShutdownProgs( void )
 		}
 		s_fge = NULL;
 	}
-#ifdef _WIN32
+	/* the game can't be started twice in the same copy: its Shutdown frees the
+	 * event table that only the DLL's static constructors fill */
 	if ( s_fgameDll )
 	{
 		Sys_UnloadDll( s_fgameDll );
 		s_fgameDll = NULL;
 	}
-#endif
 }
 
 /* What the player brought into the level, once the game has the player: the
